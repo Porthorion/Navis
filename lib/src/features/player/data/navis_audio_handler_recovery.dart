@@ -1716,6 +1716,34 @@ extension _NavisRecovery on NavisAudioHandler {
     }
   }
 
+  bool _isRemoteStreamKind(String? kind) =>
+      kind == PlaybackSourceKind.lockCachedStream.name ||
+      kind == PlaybackSourceKind.directStream.name;
+
+  /// Keeps a failure that a running recovery or a user seek refused, for
+  /// [_rearmHeldRemoteRecovery] once that ends (#1770). A request already held
+  /// for the song stands: it may carry a Play's or a seek's target.
+  void _holdRemoteRecovery() {
+    final seek = _pendingSeek;
+    if (!_remotePlaybackRecoveryInProgress && seek?.isRemoteRecovery != false) {
+      return;
+    }
+    final songId = _resolveCurrentQueueMetadata().mediaItem?.id;
+    if (songId == null ||
+        _isLoading ||
+        !_isRemoteStreamKind(_currentSourceKind) ||
+        _ownsRemoteRecovery(songId)) {
+      return;
+    }
+    _pendingRemoteRecovery = (
+      generation: _transportGeneration,
+      songId: songId,
+      position: seek?.songId == songId ? seek?.position : null,
+      autoPlay: _requestedPlaying,
+      requested: true,
+    );
+  }
+
   /// Replaces the current remote song's recovery request for this transport
   /// intent and starts recovery. False when the current song is not a remote
   /// stream that recovery can reload, or when a load or user seek owns it.
@@ -1729,8 +1757,7 @@ extension _NavisRecovery on NavisAudioHandler {
         _isLoading ||
         _pendingLogicalQueueSongIds != null ||
         _pendingSeek?.isRemoteRecovery == false ||
-        (sourceKind != PlaybackSourceKind.lockCachedStream.name &&
-            sourceKind != PlaybackSourceKind.directStream.name)) {
+        !_isRemoteStreamKind(sourceKind)) {
       return false;
     }
     _seekFailureBlocksRecovery = false;
@@ -1758,6 +1785,7 @@ extension _NavisRecovery on NavisAudioHandler {
         songId == null ||
         !_ownsRemoteRecovery(songId) ||
         _remotePlaybackRecoveryInProgress ||
+        _pendingSeek != null ||
         _isLoading ||
         _pendingLogicalQueueSongIds != null) {
       return;
@@ -1824,7 +1852,9 @@ extension _NavisRecovery on NavisAudioHandler {
         _pendingSeek != null ||
         _seekFailureBlocksRecovery ||
         _remotePlaybackRecoveryInProgress ||
-        !_hasQueue) {
+        !_hasQueue ||
+        // What the player does is not the listed song's.
+        _queueUnheld) {
       _cancelRemotePlaybackStallWatchdog();
       return;
     }
@@ -2038,6 +2068,7 @@ extension _NavisRecovery on NavisAudioHandler {
         _seekFailureBlocksRecovery ||
         _remotePlaybackRecoveryInProgress ||
         _radioStation != null) {
+      _holdRemoteRecovery();
       return;
     }
     final sourceKind = _currentSourceKind;
@@ -2065,10 +2096,7 @@ extension _NavisRecovery on NavisAudioHandler {
         unopenedFile: true,
       );
     }
-    if (sourceKind != PlaybackSourceKind.lockCachedStream.name &&
-        sourceKind != PlaybackSourceKind.directStream.name) {
-      return;
-    }
+    if (!_isRemoteStreamKind(sourceKind)) return;
 
     _remotePlaybackRecoveryInProgress = true;
     _cancelRemotePlaybackStallWatchdog();
@@ -2182,7 +2210,14 @@ extension _NavisRecovery on NavisAudioHandler {
       _remotePlaybackRecoveryInProgress = false;
       // Events during the recovery found the watchdog cancelled (it is held
       // off while one runs): nothing else re-arms it for a song still stalled.
-      if (!_disposeHandlerStarted) _syncRemotePlaybackStallWatchdog();
+      if (!_disposeHandlerStarted) {
+        _syncRemotePlaybackStallWatchdog();
+        // Another song failed meanwhile. Never this one: offline, its own
+        // request stays for the network.
+        if (_pendingRemoteRecovery?.songId != songId) {
+          _rearmHeldRemoteRecovery();
+        }
+      }
     }
     final position = pending.position ?? _player.position;
     // A writer in failure cooldown fails without a request on the proxy path;
@@ -2513,7 +2548,12 @@ extension _NavisRecovery on NavisAudioHandler {
       if (!_disposeHandlerStarted) _syncRemotePlaybackStallWatchdog();
       // A Play during the reload re-armed this song; the reload yielded to it.
       final request = _pendingRemoteRecovery;
-      if (!retryScheduled && request != null && _ownsRemoteRecovery(songId)) {
+      if (request != null && request.songId != songId) {
+        // Another song failed meanwhile.
+        if (!_disposeHandlerStarted) _rearmHeldRemoteRecovery();
+      } else if (!retryScheduled &&
+          request != null &&
+          _ownsRemoteRecovery(songId)) {
         if (_remoteSourceFailed) {
           _rearmHeldRemoteRecovery();
         } else {

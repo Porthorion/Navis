@@ -17,12 +17,17 @@ extension _NavisAndroidAuto on NavisAudioHandler {
 
   Future<bool> _loadAutoRows(
     List<SongsTableData> songs, {
+    required (int, int) ticket,
     required bool autoPlay,
     int startIndex = 0,
     bool expandMatchFlows = true,
     List<String>? originalOrder,
   }) async {
+    // Nothing is awaited from here until the load has taken over. An empty
+    // list loads nothing, so it claims nothing.
+    if (_carOvertaken(ticket)) return true;
     if (songs.isEmpty) return false;
+    _claimCarLoad(ticket);
     _onAndroidAutoQueueReplace?.call();
     try {
       await replaceQueueWithData(
@@ -38,30 +43,65 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     return _hasQueue;
   }
 
+  /// A command from the car cancels nothing by arriving, only by reaching a
+  /// load. Its ticket: what a person had done by then, and its own number.
+  (int, int) get _carTicket => (_carOverrides, _carArrivals);
+
+  /// Taken by a command that selects something, the moment it arrives.
+  (int, int) _takeCarTicket() {
+    _carArrivals++;
+    return _carTicket;
+  }
+
+  /// A person acted since, or a newer command from the car already loads.
+  bool _carOvertaken((int, int) ticket) =>
+      ticket.$1 != _carOverrides || _carLoaded > ticket.$2;
+
+  /// Called directly before the load of [ticket] takes over, which overtakes
+  /// the older commands still looked up. False when this one is overtaken.
+  bool _claimCarLoad((int, int) ticket) {
+    if (_carOvertaken(ticket)) return false;
+    _carLoaded = ticket.$2;
+    return true;
+  }
+
+  Future<bool> _loadAutoRadio(
+    (int, int) ticket, {
+    required bool autoPlay,
+  }) async {
+    var overtaken = false;
+    final started = await _startInstantRadio(
+      autoPlay: autoPlay,
+      isCurrent: () => !(overtaken = !_claimCarLoad(ticket)),
+    );
+    return started || overtaken;
+  }
+
   /// Loads a playlist without the songs that left the server, so that one does
   /// not stop it. A [tapped] song that is itself one of them loads as before.
   Future<bool> _loadAutoPlaylist(
     List<SongsTableData> songs, {
     required bool autoPlay,
+    required (int, int) ticket,
     int startIndex = 0,
     String? tapped,
   }) async {
-    final owner = _activeLoadGeneration;
     final gone = await _goneSongIds(songs, repair: true);
-    // Overtaken while the downloads were looked up: what is coming is newer.
-    if (songs.any((song) => song.serverDeletedAt != null) &&
-        !_isActiveLoadGeneration(owner)) {
-      return true;
-    }
     final (left, start) = gone.contains(tapped)
         ? (songs, startIndex)
         : _withoutSongs(songs, gone, startIndex);
-    return _loadAutoRows(left, startIndex: start, autoPlay: autoPlay);
+    return _loadAutoRows(
+      left,
+      ticket: ticket,
+      startIndex: start,
+      autoPlay: autoPlay,
+    );
   }
 
   Future<bool> _loadFromMediaId(
     String mediaId, {
     required bool autoPlay,
+    required (int, int) ticket,
   }) async {
     // Handle special root-level playable/browsable nodes by raw ID.
     switch (mediaId) {
@@ -71,6 +111,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         final shuffled = List<SongsTableData>.of(songs)
           ..shuffle(_shuffleRandom);
         return await _loadAutoRows(
+          ticket: ticket,
           shuffled,
           originalOrder: songs.map((song) => song.id).toList(growable: false),
           autoPlay: autoPlay,
@@ -78,15 +119,16 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         );
       case AutoMediaRoot.instantMix:
         if (autoPlay) {
-          return _playInstantMixFromCurrentSong();
+          return _playInstantMixFromCurrentSong(ticket);
         }
-        return _startInstantRadio(autoPlay: false);
+        return _loadAutoRadio(ticket, autoPlay: false);
       case AutoMediaRoot.instantRadio:
-        return _startInstantRadio(autoPlay: autoPlay);
+        return _loadAutoRadio(ticket, autoPlay: autoPlay);
       case AutoMediaRoot.likedSongs:
       case AutoMediaRoot.downloads:
       case AutoMediaRoot.recent:
         return await _loadAutoRows(
+          ticket: ticket,
           await _loadAutoCollection(switch (mediaId) {
             AutoMediaRoot.likedSongs => AutoMediaContextType.liked,
             AutoMediaRoot.downloads => AutoMediaContextType.downloads,
@@ -101,12 +143,17 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         for (final album in albums) {
           allSongs.addAll(await _libraryDao.watchSongsByAlbum(album.id).first);
         }
-        return await _loadAutoRows(allSongs, autoPlay: autoPlay);
+        return await _loadAutoRows(
+          allSongs,
+          ticket: ticket,
+          autoPlay: autoPlay,
+        );
       case AutoMediaRoot.resumeQueue:
         // A newer command than a queue still coming: that one is dropped, as
         // Stop drops it. A listed queue is the one to resume, loading or not.
         // Nothing listed (a station): dropped too, unless a Clear is owed.
         if (autoPlay && _incoming != null && (_hasQueue || !_clearOwed)) {
+          if (!_claimCarLoad(ticket)) return true;
           _userPlaybackIntent++;
           _invalidatePendingStartupSelection();
           _completeQueueLoad(_supersedeQueueWork());
@@ -121,14 +168,14 @@ extension _NavisAndroidAuto on NavisAudioHandler {
                     !_audioInterrupted)) {
           _supersedeTransportIntent(shouldPlay: false);
         }
-        final intent = _userPlaybackIntent;
         if (!autoPlay || _radioStation != null || !_hasQueue) {
           await _restoreQueueInLane(reload: true);
         }
-        // Pause, Stop or a new queue since then is newer than this Resume.
-        if (intent != _userPlaybackIntent) return true;
+        // Pause, Stop or a newer selection meanwhile wins over this Resume.
+        if (_carOvertaken(ticket)) return true;
         if (!_hasQueue) return false;
         if (autoPlay) {
+          _claimCarLoad(ticket);
           await play();
         } else if (!_requestedPlaying && _player.playing) {
           await _player.pause();
@@ -149,7 +196,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         AppLogger.debug('Android Auto raw song mediaId not found: $mediaId');
         return false;
       }
-      return await _loadAutoRows(songs, autoPlay: autoPlay);
+      return await _loadAutoRows(songs, ticket: ticket, autoPlay: autoPlay);
     }
     if (parsed.entityId == null) return false;
 
@@ -165,6 +212,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           );
           if (startIndex >= 0) {
             return await _loadAutoRows(
+              ticket: ticket,
               contextualSongs,
               startIndex: startIndex,
               autoPlay: autoPlay,
@@ -186,6 +234,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
               startIndex: startIndex,
               tapped: parsed.entityId,
               autoPlay: autoPlay,
+              ticket: ticket,
             );
           }
         }
@@ -202,12 +251,14 @@ extension _NavisAndroidAuto on NavisAudioHandler {
               (s) => s.id == parsed.entityId,
             );
             return await _loadAutoRows(
+              ticket: ticket,
               albumSongs,
               startIndex: startIndex < 0 ? 0 : startIndex,
               autoPlay: autoPlay,
             );
           }
         }
+        if (!_claimCarLoad(ticket)) return true;
         _onAndroidAutoQueueReplace?.call();
         try {
           await replaceQueue([parsed.entityId!], autoPlay: autoPlay);
@@ -219,12 +270,16 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         final songs = await _libraryDao
             .watchSongsByAlbum(parsed.entityId!)
             .first;
-        return await _loadAutoRows(songs, autoPlay: autoPlay);
+        return await _loadAutoRows(songs, ticket: ticket, autoPlay: autoPlay);
       case AutoMediaIdType.playlist:
         final songs = await _playlistDao
             .watchPlaylistSongs(parsed.entityId!)
             .first;
-        return await _loadAutoPlaylist(songs, autoPlay: autoPlay);
+        return await _loadAutoPlaylist(
+          songs,
+          autoPlay: autoPlay,
+          ticket: ticket,
+        );
       case AutoMediaIdType.artist:
         final albums = await _libraryDao
             .watchAlbumsByArtist(parsed.entityId!)
@@ -233,7 +288,11 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         for (final album in albums) {
           allSongs.addAll(await _libraryDao.watchSongsByAlbum(album.id).first);
         }
-        return await _loadAutoRows(allSongs, autoPlay: autoPlay);
+        return await _loadAutoRows(
+          allSongs,
+          ticket: ticket,
+          autoPlay: autoPlay,
+        );
       case AutoMediaIdType.root:
       case AutoMediaIdType.rootCategory:
       case AutoMediaIdType.likedSubcategory:
@@ -247,6 +306,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
   Future<bool?> _loadGenreFromSearch(
     String term, {
     required bool autoPlay,
+    required (int, int) ticket,
   }) async {
     final key = genreKey(term);
     const music = 'music';
@@ -270,6 +330,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
       if (songs.isEmpty) continue;
       final shuffled = List<SongsTableData>.of(songs)..shuffle(_shuffleRandom);
       return await _loadAutoRows(
+        ticket: ticket,
         shuffled,
         originalOrder: songs.map((song) => song.id).toList(growable: false),
         autoPlay: autoPlay,
@@ -283,10 +344,11 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     String query,
     Map<String, dynamic>? extras, {
     required bool autoPlay,
+    required (int, int) ticket,
   }) async {
     final request = navisAndroidAutoSearchRequest(query, extras);
     if (request.type == NavisAndroidAutoSearchType.empty) {
-      return _startInstantRadio(autoPlay: autoPlay);
+      return _loadAutoRadio(ticket, autoPlay: autoPlay);
     }
 
     switch (request.type) {
@@ -299,6 +361,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           return _loadFromMediaId(
             AutoMediaId.artist(artists.first.id),
             autoPlay: autoPlay,
+            ticket: ticket,
           );
         }
       case NavisAndroidAutoSearchType.album:
@@ -310,6 +373,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           return _loadFromMediaId(
             AutoMediaId.album(albums.first.id),
             autoPlay: autoPlay,
+            ticket: ticket,
           );
         }
       case NavisAndroidAutoSearchType.playlist:
@@ -328,6 +392,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
                   : matches.first.id,
             ),
             autoPlay: autoPlay,
+            ticket: ticket,
           );
         }
       case NavisAndroidAutoSearchType.title:
@@ -339,6 +404,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           return _loadFromMediaId(
             AutoMediaId.song(songs.first.id),
             autoPlay: autoPlay,
+            ticket: ticket,
           );
         }
       case NavisAndroidAutoSearchType.general:
@@ -353,6 +419,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           return _loadFromMediaId(
             AutoMediaId.song(exactSongs.first.id),
             autoPlay: autoPlay,
+            ticket: ticket,
           );
         }
         final playlists = await _playlistDao.watchPlaylists().first;
@@ -363,6 +430,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           return _loadFromMediaId(
             AutoMediaId.playlist(exactPlaylists.first.id),
             autoPlay: autoPlay,
+            ticket: ticket,
           );
         }
         // An artist or album called exactly what was said beats a genre of
@@ -376,6 +444,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
             await _loadFromMediaId(
               AutoMediaId.artist(exactArtists.first.id),
               autoPlay: autoPlay,
+              ticket: ticket,
             )) {
           return true;
         }
@@ -387,18 +456,21 @@ extension _NavisAndroidAuto on NavisAudioHandler {
             await _loadFromMediaId(
               AutoMediaId.album(exactAlbums.first.id),
               autoPlay: autoPlay,
+              ticket: ticket,
             )) {
           return true;
         }
         final genre = await _loadGenreFromSearch(
           request.term,
           autoPlay: autoPlay,
+          ticket: ticket,
         );
         if (genre != null) return genre;
       case NavisAndroidAutoSearchType.genre:
         final genre = await _loadGenreFromSearch(
           request.term,
           autoPlay: autoPlay,
+          ticket: ticket,
         );
         if (genre != null) return genre;
       case NavisAndroidAutoSearchType.empty:
@@ -410,10 +482,11 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     final browsable = results.where(
       (item) => item.extras?[AndroidAutoConstants.isBrowsableKey] == true,
     );
-    if (playable.isEmpty && browsable.isEmpty) return false;
+    // Overtaken, a search that found nothing is not an error to show.
+    if (playable.isEmpty && browsable.isEmpty) return _carOvertaken(ticket);
 
     final target = playable.isNotEmpty ? playable.first : browsable.first;
-    return _loadFromMediaId(target.id, autoPlay: autoPlay);
+    return _loadFromMediaId(target.id, autoPlay: autoPlay, ticket: ticket);
   }
 
   void _broadcastAndroidAutoPlaybackError(String message) {

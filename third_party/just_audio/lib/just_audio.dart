@@ -449,6 +449,9 @@ class AudioPlayer {
       PlayerState(false, ProcessingState.idle));
 
   var _seeking = false;
+  // Navis: a native seek may be answered late or never (#1770), so only the
+  // newest one still counts.
+  var _seekGeneration = 0;
   BehaviorSubject<Duration>? _positionSubject;
   bool _automaticallyWaitsToMinimizeStalling = true;
   bool _canUseNetworkResourcesForLiveStreamingWhilePaused = false;
@@ -923,6 +926,7 @@ class AudioPlayer {
   }) async {
     _pluginLoadRequest?.interrupted = true;
     if (_disposed) return null;
+    _retireSeek();
     final loadRequest = _pluginLoadRequest = _PluginLoadRequest(
       audioSources: audioSources,
       preload: preload,
@@ -1541,6 +1545,7 @@ class AudioPlayer {
       case ProcessingState.loading:
         return;
       default:
+        final generation = ++_seekGeneration;
         try {
           _seeking = true;
           final prevPlaybackEvent = playbackEvent;
@@ -1558,13 +1563,19 @@ class AudioPlayer {
               position: _toPlatformPosition(
                   position, _positionOffsetAt(index ?? currentIndex)),
               index: index));
-          if (playing && !_active) {
+          if (generation == _seekGeneration && playing && !_active) {
             _setPlatformActive(true)?.catchError((dynamic e) async => null);
           }
         } finally {
-          _seeking = false;
+          if (generation == _seekGeneration) _seeking = false;
         }
     }
+  }
+
+  /// Navis: gives up on a seek whose native player or source list is replaced.
+  void _retireSeek() {
+    _seekGeneration++;
+    _seeking = false;
   }
 
   /// Song time to the time of an offset stream; never before its own start.
@@ -1763,6 +1774,7 @@ class AudioPlayer {
     // This method updates _active and _platform before yielding to the next
     // task in the event loop.
     _active = active;
+    _retireSeek();
     final position = this.position;
     final currentIndex = this.currentIndex;
     final playlist = _playlist;

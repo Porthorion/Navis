@@ -9,6 +9,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     List<_DeferredQueueEntry> entries, {
     required OperationToken token,
     required String context,
+    required int userIntent,
   }) async {
     if (entries.isEmpty) return const <String>[];
     if (_queueUnheld) {
@@ -46,11 +47,12 @@ extension _NavisQueueEditing on NavisAudioHandler {
         if (offsets[i] == null) materialize[i].id,
     ];
     var inserted = const <_PreparedQueueItem>[];
+    final wasPlayingBeforeMutation = _player.playing;
+    final firstInsertedIndex = _queueItems.length;
+    final queueWasCompletedBeforeInsertion =
+        _player.processingState == ProcessingState.completed;
+    _insertStartsRow = wasPlayingBeforeMutation && prepared.isNotEmpty;
     if (prepared.isNotEmpty) {
-      final wasPlayingBeforeMutation = _player.playing;
-      final firstInsertedIndex = _queueItems.length;
-      final queueWasCompletedBeforeInsertion =
-          _player.processingState == ProcessingState.completed;
       inserted = await _applyMaterialisedInsert(
         prepared,
         at: _queueItems.length,
@@ -61,15 +63,19 @@ extension _NavisQueueEditing on NavisAudioHandler {
             .where((item) => !inserted.contains(item))
             .map((item) => item.song.id),
       );
-      await _resumeInsertedItemIfCompleted(
-        wasPlayingBeforeMutation: wasPlayingBeforeMutation,
-        queueWasCompletedBeforeInsertion: queueWasCompletedBeforeInsertion,
-        firstInsertedIndex: firstInsertedIndex,
-      );
     }
     if (materialize.length < entries.length) {
       _deferredTail.addAll(entries.sublist(materialize.length));
       await _syncNativeLoopMode();
+    }
+    // Last: the start must find every row listed.
+    if (prepared.isNotEmpty) {
+      _resumeInsertedItemIfCompleted(
+        wasPlayingBeforeMutation: wasPlayingBeforeMutation,
+        queueWasCompletedBeforeInsertion: queueWasCompletedBeforeInsertion,
+        firstInsertedIndex: firstInsertedIndex,
+        userIntent: userIntent,
+      );
     }
     if (inserted.isEmpty && materialize.length == entries.length) {
       return skipped;
@@ -385,16 +391,20 @@ extension _NavisQueueEditing on NavisAudioHandler {
   /// the back of the lane, so later edits that reach the front first go
   /// back too: edits always apply in the order they were made.
   /// [leaves] is the queue after this edit, null if not known: see
-  /// [_askedRows].
+  /// [_askedRows]. [upkeep] is nobody's edit and moves no row: nothing counts
+  /// or waits for it.
   Future<void> _enqueueQueueEdit(
     Future<void> Function(OperationToken token) edit, {
     required List<String>? leaves,
+    bool upkeep = false,
   }) {
     // Whoever edits an ended queue is there to hear it go on.
     if (_queueFinished) _queueFinishedAt = DateTime.now();
     final done = Completer<void>();
-    _openQueueEdits++;
-    _queueAfterEdits = leaves;
+    if (!upkeep) {
+      _openQueueEdits++;
+      _queueAfterEdits = leaves;
+    }
     final sequence = ++_queueEditSequence;
     int? waitedFor;
     Future<void> attempt() async {
@@ -434,6 +444,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
             await edit(token);
           } finally {
             _invalidateTranscodeEndOccurrence();
+            _insertStartsRow = false;
           }
         });
       } on Object catch (error, stackTrace) {
@@ -457,7 +468,9 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
 
     unawaited(attempt());
-    return done.future.whenComplete(() => _openQueueEdits--);
+    return upkeep
+        ? done.future
+        : done.future.whenComplete(() => _openQueueEdits--);
   }
 
   /// Moves the materialised songs from [from] onward back to the front of
@@ -653,11 +666,12 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
   }
 
-  Future<void> _resumeInsertedItemIfCompleted({
+  void _resumeInsertedItemIfCompleted({
     required bool wasPlayingBeforeMutation,
     required bool queueWasCompletedBeforeInsertion,
     required int firstInsertedIndex,
-  }) async {
+    required int userIntent,
+  }) {
     final resumeIndex = navisResumeIndexAfterQueueInsertion(
       wasPlayingBeforeMutation: wasPlayingBeforeMutation,
       queueWasCompletedBeforeMutation: queueWasCompletedBeforeInsertion,
@@ -665,26 +679,58 @@ extension _NavisQueueEditing on NavisAudioHandler {
       firstInsertedIndex: firstInsertedIndex,
       queueLength: _queueItems.length,
     );
-    if (resumeIndex == null) {
+    // A tap, skip or Pause since the add was asked for owns playback now.
+    // Nor is a second row started while one still is.
+    if (resumeIndex == null ||
+        userIntent != _userPlaybackIntent ||
+        _insertStartRow != null ||
+        // Sought out of the end, and the player has not said so yet.
+        _inEndedSeekEcho) {
       return;
     }
 
     _clearQueueReplacementMetadataAnchor();
-    await _seekPlayerToIndex(resumeIndex);
-    final inactiveDeck = _crossfadePlayer;
-    if (inactiveDeck != null) {
-      try {
-        await inactiveDeck.seek(Duration.zero, index: resumeIndex);
-      } on Object catch (error) {
-        AppLogger.debug(
-          'inactive deck seek after completed queue insertion failed: $error',
-        );
-      }
+    // The player holds the rows: send it there and let go of the edit lane, as
+    // at a gapless change. A stalling or failing stream is the stall watchdog's
+    // and recovery's from here; a tap or skip is an ordinary navigation.
+    final item = _queueItems[resumeIndex];
+    final stale = _player.currentIndex;
+    if (stale != null && stale != resumeIndex) {
+      // The player reports the new row late: an edit made meanwhile must take
+      // the started song for the current one.
+      _reorderStaleIndex = stale;
+      _reorderMetadataAnchor = NavisQueueReplacementMetadataAnchor(
+        expectedIndex: resumeIndex,
+        mediaItem: item,
+      );
     }
-    if (resumeIndex >= 0 && resumeIndex < _queueItems.length) {
-      _setCurrentMediaItem(_queueItems[resumeIndex]);
-    }
+    unawaited(_startInsertedRow(resumeIndex));
+    _setCurrentMediaItem(item);
     unawaited(_playWithFocusRecovery());
+  }
+
+  Future<void> _startInsertedRow(int row) async {
+    final transport = _transportGeneration;
+    final seek = Object();
+    _insertStart = (item: _queueItems[row], transport: transport, seek: seek);
+    try {
+      await _seekOutOfEndedQueue(row, transport);
+    } on Object catch (error) {
+      AppLogger.debug('start of an added song failed: $error');
+    } finally {
+      // A start after this row was removed owns the field now.
+      if (identical(_insertStart?.seek, seek)) _insertStart = null;
+    }
+  }
+
+  /// Where the row being started is now.
+  int? get _insertStartRow {
+    final start = _insertStart;
+    if (start == null || !_isCurrentTransportIntent(start.transport)) {
+      return null;
+    }
+    final row = _queueItems.indexWhere((item) => identical(item, start.item));
+    return row < 0 ? null : row;
   }
 
   /// [removeAt] for index [index] past the deferred head.
@@ -974,7 +1020,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     if (_offsetRepairInFlight) return;
     _offsetRepairInFlight = true;
     unawaited(
-      _enqueueQueueEdit(leaves: _askedRows, _repairOffsetEntriesLocked)
+      _enqueueQueueEdit(leaves: null, upkeep: true, _repairOffsetEntriesLocked)
           .catchError((Object error) {
             // A superseding replacement rebuilds the queue anyway.
             AppLogger.debug('Offset entry repair skipped: $error');

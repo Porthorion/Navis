@@ -5363,8 +5363,8 @@ void main() {
       (TargetPlatform.iOS, true),
       (TargetPlatform.macOS, false),
     ]) {
-      test('a timed-out replacement publishes the failed queue over the '
-          'previous one (${platform.name})', () async {
+      test('a timed-out one-song replacement gives the previous queue back '
+          '(${platform.name})', () async {
         debugDefaultTargetPlatformOverride = platform;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
         final rebuilt = <ControllableAudioPlayer>[];
@@ -5388,13 +5388,15 @@ void main() {
         hung.add('song-3');
         await handler.replaceQueueQuiet(['song-3'], expandMatchFlows: false);
         await idle(handler);
-        await expectFailedFinalSongKept(
-          handler,
-          queue: ['song-3'],
-          current: 'song-3',
-          hung: hung,
-          rebuilt: rebuilt,
-        );
+        expect(handler.snapshot.queueSongIds, ['song-0', 'song-1']);
+        expect(handler.snapshot.currentSongId, 'song-0');
+        expect(handler.snapshot.playing, isFalse);
+        hung.clear();
+        await handler.play();
+        await idle(handler);
+        expect(handler.snapshot.queueSongIds, ['song-0', 'song-1']);
+        expect(handler.snapshot.playing, isTrue);
+        expect(rebuilt.last.processingState, ProcessingState.ready);
       });
     }
 
@@ -7386,8 +7388,10 @@ void main() {
         nearJump: 1,
       );
 
+      // The old queue comes back paused (#1708), whatever was wanted of the
+      // song that did not start.
       for (final via in ['DSP recovery', 'output switch']) {
-        test('playing, a failed new queue then a $via keeps playing', () async {
+        test('playing, a failed new queue then a $via stays paused', () async {
           final (handler, player, _, _, _) = await started(
             float: false,
             ids: songs,
@@ -7402,13 +7406,14 @@ void main() {
             await handler.switchOutput(ControllableAudioPlayer.new);
             await calm(handler);
           }
-          expect(active(handler).isPlaying, isTrue);
-          expect(active(handler).audibleSongId, isNotNull);
+          expect(active(handler).isPlaying, isFalse);
+          expect(handler.snapshot.playing, isFalse);
+          expect(handler.snapshot.queueSongIds, songs);
         });
       }
 
       test('playing, a new queue that fails during a failed jump restore '
-          'keeps playing', () async {
+          'stays paused', () async {
         final (handler, player, gate, _, _) = await started(
           float: false,
           gains: {'song-4': 0},
@@ -7427,12 +7432,13 @@ void main() {
         await calm(handler);
         player.failLoadSongId = null;
         await recoverDsp(handler);
-        expect(active(handler).isPlaying, isTrue);
-        expect(active(handler).audibleSongId, isNotNull);
+        expect(active(handler).isPlaying, isFalse);
+        expect(handler.snapshot.playing, isFalse);
+        expect(handler.snapshot.queueSongIds, songs);
       });
 
-      test('playing, a DSP failure parked behind a failing new queue keeps '
-          'playing', () async {
+      test('playing, a DSP failure parked behind a failing new queue stays '
+          'paused', () async {
         final (handler, player, _, _, _) = await started(
           float: false,
           ids: songs,
@@ -7446,8 +7452,9 @@ void main() {
         await next;
         await calm(handler);
         await calm(handler);
-        expect(active(handler).isPlaying, isTrue);
-        expect(active(handler).audibleSongId, isNotNull);
+        expect(active(handler).isPlaying, isFalse);
+        expect(handler.snapshot.playing, isFalse);
+        expect(handler.snapshot.queueSongIds, songs);
       });
 
       test(
@@ -7573,7 +7580,7 @@ void main() {
         ('Pause pressed during', false, 'pause'),
         ('Play pressed during', true, 'play'),
       ]) {
-        test('$name a failing new queue is kept', () async {
+        test('$name a failing new queue leaves the old one paused', () async {
           final (handler, player, _, _, _) = await started(
             float: false,
             ids: songs,
@@ -7589,7 +7596,8 @@ void main() {
           await pressed;
           await calm(handler);
           await recoverDsp(handler);
-          expect(active(handler).isPlaying, press == 'play');
+          expect(active(handler).isPlaying, isFalse);
+          expect(handler.snapshot.playing, isFalse);
         });
       }
 

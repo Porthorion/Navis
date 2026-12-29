@@ -273,13 +273,50 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// index is awaited here, so callers that read `currentIndex` right after
   /// (the navigation reload fallback) do not take the old index for a seek
   /// that failed.
-  Future<void> _seekPlayerToIndex(int index) async {
+  ///
+  /// Android answers a seek only once the song is ready: late for a slow
+  /// server, never for a song that fails (#1770). The player's error, or a
+  /// newer command ([token]), ends the wait as well.
+  Future<void> _seekPlayerToIndex(int index, {OperationToken? token}) async {
     final player = _player;
     final previous = player.currentIndex;
     if (player.processingState == ProcessingState.completed) {
       _endedSeekEcho = (index: index, transport: _transportGeneration);
     }
-    await player.seek(Duration.zero, index: index);
+    // By source: a row removed before it moves the target's index.
+    final target = player.sequence.elementAtOrNull(index);
+    final failed = Completer<void>();
+    final failures = player.playbackEventStream.listen((event) {
+      final code = event.errorCode;
+      if (code == null ||
+          event.processingState != ProcessingState.idle ||
+          failed.isCompleted) {
+        return;
+      }
+      // The song being left can still fail. That only ends the wait, and
+      // the caller loads the target.
+      final at = event.currentIndex;
+      if (at == null ||
+          !identical(player.sequence.elementAtOrNull(at), target)) {
+        failed.complete();
+      } else {
+        failed.completeError(PlayerException(code, event.errorMessage, index));
+      }
+    }, onError: (Object _) {});
+    try {
+      await Future.any<void>([
+        player.seek(Duration.zero, index: index),
+        failed.future,
+        if (token != null)
+          // Quick presses still end in one native seek.
+          token.cancelled.then(
+            (_) => Future<void>.delayed(NavisAudioHandler._supersededSeekGrace),
+          ),
+      ]);
+    } finally {
+      unawaited(failures.cancel());
+    }
+    token?.checkCancelled();
     if (index != previous && player.currentIndex == previous) {
       // Any change ends the wait, not only the target: a newer skip must not
       // hold the queue lane. A quarter of the control timeout keeps the wait,
@@ -305,6 +342,25 @@ extension _NavisQueueWindow on NavisAudioHandler {
     }
   }
 
+  /// [_seekPlayerToIndex] out of an ended queue; false when the player failed
+  /// the song. A stream's recovery has started from the player's error event.
+  /// A file has none: it is shown stopped, for the next Play to load it.
+  Future<bool> _seekOutOfEndedQueue(int index, int transport) async {
+    try {
+      await _seekPlayerToIndex(index);
+      return true;
+    } on PlayerException {
+      if (!_isRemoteStreamKind(_currentSourceKind) &&
+          _isCurrentTransportIntent(transport)) {
+        _supersedeTransportIntent(shouldPlay: false);
+        await _player.pause();
+        _broadcastPlaybackState();
+        _emitSnapshot();
+      }
+      return false;
+    }
+  }
+
   /// Whether the player is still in that echo. Any other state, a second of
   /// progress or a newer transport command retires it, so it cannot hide the
   /// real end of the restarted song. (A desktop jump to another song can still
@@ -326,6 +382,9 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// release, or wraps a queue whose played head has been released.
   void _continueIntoDeferredTail() {
     if (_continuingIntoDeferredTail ||
+        // An add starts its row itself; a navigation here would be a second.
+        _insertStartsRow ||
+        _insertStartRow != null ||
         _nextShufflePass != null ||
         _isCrossfading ||
         _radioStation != null ||

@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'A skip to a song that cannot be loaded no longer holds up your next taps.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The Playlists page now has a Refresh button, so you can fetch your playlists from the server with a mouse or keyboard.',
         type: ChangelogEntryType.improvement,
         platforms: ChangelogPlatform.desktop,
@@ -279,6 +283,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Holding the seek bar while the song changes no longer jumps the next song to that spot when you let go.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Tapping a single song that cannot start, for example while your server is out of reach, now leaves your queue as it was instead of replacing it with that song.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

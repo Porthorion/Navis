@@ -1688,7 +1688,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   @override
   Future<void> seek(Duration? position, {int? index}) => _mutate(() async {
-    seekCalls++;
+    final call = ++seekCalls;
     if (rejectNextSeek) {
       rejectNextSeek = false;
       throw StateError('native seek failed');
@@ -1701,6 +1701,8 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
         entered.complete();
       }
       await gate.future;
+      // A real player moves before it answers: a newer seek stays.
+      if (call != seekCalls) return;
     }
     if (state == ProcessingState.loading) return;
     if (exoEndedSeek && state == ProcessingState.completed && index != null) {
@@ -2024,6 +2026,7 @@ createHandler(
   void Function(({int index, String songId})? queueEndSkip)?
   onPersonalRadioQueueEnd,
   void Function()? onAndroidAutoQueueReplace,
+  Future<void> Function(String songId)? startPreferredMix,
 }) async {
   final database = sharedDatabase ?? createTestDatabase();
   final apiClient = sidecarStreams
@@ -2102,7 +2105,7 @@ createHandler(
         false,
     onPersonalRadioQueueEnd: onPersonalRadioQueueEnd,
     onAndroidAutoQueueReplace: onAndroidAutoQueueReplace,
-    startPreferredMix: (_) async {},
+    startPreferredMix: startPreferredMix ?? (_) async {},
     togglePreferredMix: (_) async {},
     artworkFileService: artworkFileService,
     sidecarDownloader: sidecarDownloader,

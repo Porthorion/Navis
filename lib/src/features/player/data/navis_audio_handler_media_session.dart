@@ -261,6 +261,10 @@ extension _NavisMediaSession on NavisAudioHandler {
       } else if (_radioStation != null) {
         unawaited(_stopUnavailableRadio());
       } else {
+        // Not of the listed queue, which the player does not hold: a late error
+        // of a song that failed before. A load under way reports its own, a
+        // file that did not open through here.
+        if (_queueUnheld && !(_isLoading && _unopenedSongId != null)) return;
         _loadedSourceFailed = true;
         unawaited(
           _recoverCurrentSongFromRemotePlaybackFailure(
@@ -1721,7 +1725,32 @@ extension _NavisMediaSession on NavisAudioHandler {
         mediaItem: item,
       );
     }
+    if (_insertStart case final start?
+        when identical(_queueItems[index], start.item)) {
+      _insertStart = (item: item, transport: start.transport, seek: start.seek);
+    }
     _queueItems.replaceAt(index, item);
+  }
+
+  /// Notes the open listen; the call returned takes it up again, so a song
+  /// whose queue comes back is not announced or counted a second time.
+  void Function() _keptListen() {
+    final item = _activeScrobbleItem;
+    final index = _activeScrobbleIndex;
+    final songId = _activeScrobbleSongId;
+    final sessionKey = _activeScrobbleSessionKey;
+    final sentNowPlaying = _sentNowPlayingScrobble;
+    final sentSubmission = _sentSubmissionScrobble;
+    final skipped = _scrobbleReplaySkipped;
+    return () {
+      _activeScrobbleItem = item;
+      _activeScrobbleIndex = index;
+      _activeScrobbleSongId = songId;
+      _activeScrobbleSessionKey = sessionKey;
+      _sentNowPlayingScrobble = sentNowPlaying;
+      _sentSubmissionScrobble = sentSubmission;
+      _scrobbleReplaySkipped = skipped;
+    };
   }
 
   void _updateScrobbleSession(MediaItem? currentItem, {int? currentIndex}) {
@@ -1874,6 +1903,7 @@ extension _NavisMediaSession on NavisAudioHandler {
 
   Future<void> _syncSongLikedState(String songId, {required bool liked}) async {
     await _ready;
+    _replacedQueue?.likes[songId] = liked;
     var updated = false;
     for (var i = 0; i < _queueItems.length; i++) {
       final item = _queueItems[i];

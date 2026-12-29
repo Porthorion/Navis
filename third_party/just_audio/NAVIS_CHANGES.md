@@ -726,6 +726,15 @@ to. A small or fast download could be renamed from `.part` to its final name
 just before that, and the song failed with "Cannot open file". The response now
 reads the final file then.
 
+## Seeks that are answered late or never (#1770)
+
+`AudioPlayer.java` answers a seek at READY or at the next seek, and never after
+an error or `dispose()`; the app now stops waiting for such a seek and keeps the
+player. So in `just_audio.dart` only the newest seek clears `_seeking` or
+reactivates the platform, and a new source list or a platform switch retires the
+one outstanding. Otherwise a lost reply would hide every later gapless advance,
+and a late one would report the next seek as an advance.
+
 ### A newer list no longer kills an activation (#1774)
 `_setPlatformActive(true)`: a newer `setAudioSources` while the native player is still being set up (Play pressed
 while the old one closes) threw "Loading interrupted" out of the activation. `_platform` stayed that failed future

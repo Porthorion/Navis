@@ -539,7 +539,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
     String? title,
   }) async {
     final intent = ++_userPlaybackIntent;
-    if (songId == null) return attempt(); // an empty list is a clear
+    if (songId == null) {
+      // A clear: the old queue never comes back, whatever overtakes it.
+      _replacedQueue = null;
+      return attempt();
+    }
     Future<String?> titleOf() async =>
         title ?? (await _libraryDao.getSongById(songId))?.title;
     var notified = false;
@@ -1203,6 +1207,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
         0,
         items.skip(to).followedBy(beyond).map(_deferredEntryForItem),
       );
+      // The row counts in the shorter list, should this load fail.
+      if (_restoredQueueIndex != null) {
+        _restoredQueueIndex = landed;
+        if (offsets[current] == null) _restoredQueuePosition = Duration.zero;
+      }
       // The gain of the song this player will hold, before it can sound. A
       // write that fails or hangs skips the load.
       _reloadingItem = _queueItems[landed];
@@ -1977,6 +1986,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
       throw OperationCancelledException();
     }
     _cancelCrossfade();
+    // Taken while the player still holds the old queue at its place; kept only
+    // once this song is listed.
+    final replaced = _replacementNote(songs);
     // #670: nothing audible plays from a loading or idle deck, and just_audio's
     // pause waits for the load: it would time out and the recovery would cancel
     // the writer the load is reading. stop() still clears playing. Buffering
@@ -2097,6 +2109,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Closing saves the queue listed now: nothing lists itself after that.
     _abortLoadIfDisposing([startItem.audioSource, ?nextItem?.audioSource]);
     commitQueue();
+    _replacedQueue = replaced;
     _setQueueReplacementMetadataAnchor(
       expectedIndex: clampedIndex,
       mediaItem: startItem.mediaItem,
@@ -2127,9 +2140,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
         nextItem = null;
       }
       // Clear queue may have emptied the lists during the load. An overtaken
-      // restore lists nothing again: what is listed now is newer, or is itself
-      // back to unloaded.
-      if (_hasQueue && (!restoring || _isActiveLoadGeneration(generation))) {
+      // restore lists nothing again, nor does a load whose listing is gone:
+      // what is listed now is newer (the queue it replaced came back), or is
+      // itself back to unloaded.
+      if (_hasQueue &&
+          (_isActiveLoadGeneration(generation) ||
+              !restoring &&
+                  identical(_queueItems.firstOrNull, startItem.mediaItem))) {
         commitQueue();
       }
       _checkQueueWorkCurrent(token, generation);
@@ -2566,6 +2583,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // An overtaken load lands nothing of the queue listed now.
       if (_isActiveLoadGeneration(generation)) {
         _unlandedRow = null;
+        _replacedQueue = null;
       }
       final restore = _restoreActivePlayerVolume();
       await (unlevelled ? restore.timeout(_playerResetTimeout) : restore);
@@ -2961,9 +2979,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // Before the capture: it can move the current song and index.
       _cancelCrossfade();
       final playingSongId = _currentMediaItem?.id;
+      // A player that does not hold the listed queue (a late failure of a song
+      // that never joined it) does not say where that queue is.
+      final listed = _queueUnheld ? _currentQueueRestorePoint().capture : null;
       final capture = (
-        index: failedPlayer.currentIndex,
-        position: failedPlayer.position,
+        index: listed == null ? failedPlayer.currentIndex : listed.index,
+        position: listed?.position ?? failedPlayer.position,
         playing: _requestedPlaying,
       );
       try {
@@ -3131,12 +3152,14 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return generation;
   }
 
-  /// Ends a replacement that has nothing to list: the old queue stays.
-  void _abandonQueueReplacement(int generation) {
+  /// Ends a replacement that has nothing to list: the old queue stays, or
+  /// comes back from under a song that never started.
+  void _abandonQueueReplacement(int generation, {String? loadingSongId}) {
     if (_isActiveLoadGeneration(generation) && !_player.playing) {
       _dropFailedLoadPlay();
     }
-    _completeQueueLoad(generation, failed: true);
+    if (_restoreReplacedQueue(generation, loadingSongId: loadingSongId)) return;
+    _completeQueueLoad(generation, loadingSongId: loadingSongId, failed: true);
   }
 
   Future<T> _admittedRead<T>(int generation, Future<T> Function() read) async {
@@ -3497,13 +3520,16 @@ extension _NavisQueueLoading on NavisAudioHandler {
         } else {
           // With an empty player the song that landed stays current, not the
           // one of the fill batch that hung.
-          _completeQueueLoad(
-            generation,
-            loadingSongId: landed && _player.audioSources.isEmpty
-                ? startSongId
-                : error.songId ?? loadingSongId,
-            failed: true,
-          );
+          final failedId = landed && _player.audioSources.isEmpty
+              ? startSongId
+              : error.songId ?? loadingSongId;
+          if (!_restoreReplacedQueue(generation, loadingSongId: failedId)) {
+            _completeQueueLoad(
+              generation,
+              loadingSongId: failedId,
+              failed: true,
+            );
+          }
         }
       } on Object catch (error) {
         // Desktop: only this file is bad, and the queue is listed: pass over it.
@@ -3518,6 +3544,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
             _isActiveLoadGeneration(generation) &&
             !_player.playing) {
           _dropFailedLoadPlay();
+        }
+        if (_restoreReplacedQueue(generation, loadingSongId: loadingSongId)) {
+          rethrow;
         }
         // A listed queue stays, for an explicit Play.
         final reloadable = _player.audioSources.isEmpty && _hasQueue;
@@ -3549,6 +3578,154 @@ extension _NavisQueueLoading on NavisAudioHandler {
         rethrow;
       }
     });
+  }
+
+  /// How to list the queue the player holds again, should the queue of one
+  /// song that is about to take its place never start. While one such song
+  /// never landed, the next keeps what is noted. A queue of several [songs]
+  /// stays listed when its start fails.
+  ({
+    String by,
+    void Function() relist,
+    void Function() resumeListen,
+    Map<String, bool> likes,
+  })?
+  _replacementNote(List<SongsTableData> songs) {
+    if (songs.length != 1) return null;
+    final by = songs.single.id;
+    final earlier = _replacedQueue;
+    if (earlier != null && _unlandedRow != null && _listsOnly(earlier.by)) {
+      return (
+        by: by,
+        relist: earlier.relist,
+        resumeListen: earlier.resumeListen,
+        likes: earlier.likes,
+      );
+    }
+    // Not a new queue: this one is loaded again.
+    if (_incoming?.modes == null || !_hasQueue) return null;
+    final lists = _currentQueueRestorePoint();
+    final place = _listedPlace;
+    final row = math.max(0, (place.row ?? 0) - lists.head.length);
+    final modes = (
+      shuffled: _shuffleEnabled,
+      originalOrder: _originalOrder,
+      repeat: _desiredLoopMode,
+    );
+    return (
+      by: by,
+      resumeListen: _keptListen(),
+      likes: <String, bool>{},
+      relist: () {
+        // A Repeat pressed since the new song was listed stays.
+        final pressed = _desiredLoopMode != _newQueueLoopMode;
+        _setQueueModes((
+          shuffled: modes.shuffled,
+          originalOrder: modes.originalOrder,
+          repeat: pressed ? _desiredLoopMode : modes.repeat,
+        ));
+        _listQueue(
+          takesIncoming: false,
+          items: lists.items,
+          head: lists.head,
+          tail: lists.tail,
+          start: row,
+          restoredAt: place.position,
+        );
+        // As after a cold start, also at 0:00.
+        _unlandedRow = null;
+        _restoredQueueIndex = row;
+      },
+    );
+  }
+
+  /// Lists the replaced queue again, unloaded at its place and not playing,
+  /// when the start of the song that replaced it failed (#1708), and ends the
+  /// load. Not once the user has moved on: Stop, Clear and a station dropped the
+  /// note, the listed queue is another, or an edit waits on this load (its rows
+  /// were asked on the new song, which therefore stays). False when nothing came
+  /// back.
+  ///
+  /// All in one step, so that every later command finds the old queue. The
+  /// player is emptied behind it in the lane, where whatever loads next waits.
+  bool _restoreReplacedQueue(int generation, {String? loadingSongId}) {
+    // An overtaken load leaves the note to the one that overtook it.
+    if (!_isActiveLoadGeneration(generation)) return false;
+    final replaced = _replacedQueue;
+    _replacedQueue = null;
+    if (replaced == null ||
+        _openQueueEdits > 0 ||
+        _unlandedRow == null ||
+        !_listsOnly(replaced.by)) {
+      return false;
+    }
+    // Also the Play pressed while the new song loaded: it was not for this one.
+    _supersedeTransportIntent(shouldPlay: false);
+    replaced.relist();
+    // Likes given since the old queue was noted.
+    for (final MapEntry(:key, :value) in replaced.likes.entries) {
+      unawaited(_syncSongLikedState(key, liked: value));
+    }
+    // Next and Previous go from the row that came back.
+    _navigationIntent.reset();
+    replaced.resumeListen();
+    // No failure is this queue's: Play loads it instead of recovering it, and a
+    // seek is taken.
+    _loadedSourceFailed = false;
+    _queueRestoreOutcome = 'restored';
+    _completeQueueLoad(generation, loadingSongId: loadingSongId, failed: true);
+    // Songs may have been renamed since they were noted.
+    if (_songIdentityAliases.isNotEmpty) _remapQueueToCanonicalIds();
+    unawaited(_saveListedQueue());
+    unawaited(_emptyUnheldPlayer());
+    return true;
+  }
+
+  /// Whether [songId] alone is listed, also under the id it has by now.
+  bool _listsOnly(String songId) =>
+      _listedQueueIds.length == 1 &&
+      _canonicalSongId(_listedQueueIds.single) == _canonicalSongId(songId);
+
+  /// Empties a player that does not hold the listed queue, in the lane. What
+  /// ran there before may have loaded the queue: then it stays. A newer command
+  /// that drops this may fail as well, so it is asked again behind that one.
+  Future<void> _emptyUnheldPlayer() async {
+    var ran = false;
+    await _queueLane.enqueue((_) {
+      ran = true;
+      return _emptyUnheldPlayerLocked();
+    });
+    if (!ran && !_disposeHandlerStarted) await _emptyUnheldPlayer();
+  }
+
+  Future<void> _emptyUnheldPlayerLocked() async {
+    // Closing: nothing is published or touched any more.
+    if (_disposeHandlerStarted) return;
+    // Once started, both steps run: a newer command waits for them.
+    Future<void> step(String operation, Future<void> Function() action) =>
+        _runTimedPlayerOperation(
+          generation: _activeLoadGeneration,
+          operation: operation,
+          action: action,
+          timeout: _playerResetTimeout,
+          cancelAfterSuccess: false,
+        );
+    try {
+      if (_queueUnheld &&
+          (_player.audioSources.isNotEmpty || _player.playing)) {
+        await step('restore queue stop', _player.stop);
+        await step(
+          'restore queue sources reset',
+          () => _player.setAudioSources(const <AudioSource>[]),
+        );
+      }
+    } on Object catch (error) {
+      // A hung player was replaced by an empty one.
+      AppLogger.debug('Unloading a failed song ended early: $error');
+    }
+    // The player's own reports were not the listed queue's until now.
+    _broadcastPlaybackState();
+    _emitSnapshot();
   }
 
   /// The repeat mode "When the queue ends" gives a new queue.
@@ -3656,6 +3833,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
 
     checkCurrent();
+    _replacedQueue = null;
     _unlandedRow = null;
     _restoredQueueIndex = null;
     _clearQueueReplacementMetadataAnchor();
