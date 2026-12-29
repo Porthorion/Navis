@@ -123,6 +123,13 @@ extension _NavisQueueEditing on NavisAudioHandler {
     // song first, so what is listed stays in order behind what is not yet.
     void Function(int from)? onListed,
   }) async {
+    // A player that lost the queue (#1774) takes nothing: each song it refuses
+    // below would leave the queue as a bad one. Nothing leaves the deferred
+    // lists either.
+    if (!_sequenceMatchesQueue(_player)) {
+      prepared.forEach(_disposeUnattached);
+      throw StateError('The player does not hold the queue.');
+    }
     final inactiveDeck = _crossfadePlayer;
     final deckInSync =
         inactiveDeck != null &&
@@ -423,6 +430,15 @@ extension _NavisQueueEditing on NavisAudioHandler {
             return;
           }
           ran = token;
+          // A player that lost the queue (#1774) makes it unheld: the edit
+          // changes the lists only, and Play loads them.
+          if (!_queueUnheld &&
+              _queueItems.isNotEmpty &&
+              !_sequenceMatchesQueue(_player)) {
+            _unlandedRow = _logicalCurrentIndex ?? _deferredHead.length;
+            // Else a restored queue's saved place would be shown and saved.
+            _restoredQueuePosition = Duration.zero;
+          }
           _invalidateTranscodeEndOccurrence();
           try {
             await edit(token);

@@ -227,6 +227,10 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
+        'Pressing Play while a jump far through a long queue was still loading could stop all playback, and moving a song then removed many others from the queue.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A playlist refresh that fails now says so every time, not only the first time.',
         type: ChangelogEntryType.fix,
       ),
