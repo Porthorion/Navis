@@ -430,8 +430,9 @@ const _libraryScanUnreadableStreakCapabilityKey = 'libraryScanUnreadableStreak';
 const _libraryCandidateScanTokenCapabilityKey = 'libraryCandidateScanToken';
 
 // The sync model travels inside the stored candidate token, so a build with
-// another model (1.5.5 too, which stores the bare token) collects again instead
-// of resuming this snapshot, and the other way round.
+// another model collects again instead of resuming this snapshot. Builds up to
+// 1.5.5 store the bare token and skip the check when the scan status cannot be
+// read; they stamp their own model, so the next repair here still runs.
 const _candidateTokenPrefix = '$currentLibrarySyncModelVersion|';
 
 /// Stored as the candidate token when its collection read a running scan, or
