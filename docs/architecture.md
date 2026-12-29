@@ -9044,9 +9044,11 @@ the next row, or the previous one at the end), the result is saved, the media
 session publishes that row, and Play loads it. A queue edit that finds a player
 which does not hold the listed rows treats it the same way, and an insert into
 the player (a move,
-Play next or add that brings songs into it) checks that it still holds the
-listed rows: one that does not takes nothing, and no song leaves the queue as
-unplayable. Removing the only song is Clear:
+Play next or add that brings songs into it) first checks that it still holds the
+listed rows: one that does not takes nothing, so none of those songs leaves the
+queue as unplayable. Only the rows are checked, not whether the player takes an
+insert: songs a player with the right rows refuses still leave the queue, and a
+queue fill makes no such check. Removing the only song is Clear:
 the lists and the saved queue are emptied at once, before the player stops. A seek on such a queue is ignored: it never plays, skips or
 changes the row or the saved place. A load timeout keeps the listed queue too, and its recovery may
 advance to the next song.

@@ -14,7 +14,9 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart'
     as platform;
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 
 import '../../../third_party/fake_just_audio_platform.dart';
 import 'navis_audio_handler_navigation_harness.dart';
@@ -103,6 +105,55 @@ class _Platform extends FakeJustAudioPlatform {
   }
 }
 
+class _TrackedSource extends RangeCacheSource {
+  new(super.id, super.file);
+  bool released = false;
+
+  @override
+  void dispose() {
+    released = true;
+    super.dispose();
+  }
+}
+
+/// Gives [songId] a source that tells whether it was let go.
+class _TrackingResolver extends GatedSourceResolver {
+  new(super.delegate, this.directory);
+  final Directory directory;
+  String? songId;
+  _TrackedSource? source;
+
+  @override
+  Future<ResolvedPlaybackSource> resolveForSong(
+    SongsTableData song, {
+    bool preferLockCaching = true,
+    bool allowStreaming = true,
+    Duration? transcodeOffset,
+    bool fastSeekBridge = false,
+  }) async {
+    if (song.id != songId) {
+      return super.resolveForSong(
+        song,
+        preferLockCaching: preferLockCaching,
+        allowStreaming: allowStreaming,
+        transcodeOffset: transcodeOffset,
+        fastSeekBridge: fastSeekBridge,
+      );
+    }
+    final tracked = source = _TrackedSource(
+      song.id,
+      File('${directory.path}/tracked.mp3'),
+    );
+    return ResolvedPlaybackSource.lockCachedStream(
+      songId: song.id,
+      lockCachingStreamUri: tracked.uri,
+      lockCachingAudioSource: tracked,
+      cachedFilePath: (await tracked.cacheFile).path,
+      metadata: const ResolvedPlaybackMetadata(isTranscoded: false),
+    );
+  }
+}
+
 typedef _Device = ({String name, bool desktop, bool ios});
 
 void main() {
@@ -113,7 +164,9 @@ void main() {
   late _Platform native;
   late NavisAudioHandler handler;
   late Future<List<String>> Function() saved;
+  late Future<int?> Function() savedPositionMs;
   GatedSourceResolver? resolver;
+  late _TrackingResolver tracking;
   final ids = [for (var i = 0; i < _count; i++) 'song-$i'];
 
   Future<void> quiet() async {
@@ -127,8 +180,13 @@ void main() {
   Object? diagnostic(String key) => handler.collectPlaybackDiagnostics()[key];
   _Native nativePlayer() => native.player as _Native;
 
-  /// 500 songs, playing row 400: rows 0..367 are not in the player.
-  Future<void> start(_Device device) async {
+  /// 500 songs, playing row 400: rows 0..367 are not in the player. With
+  /// [savedAt] they are the queue of the last run, restored there and played.
+  Future<void> start(
+    _Device device, {
+    Duration? savedAt,
+    bool play = true,
+  }) async {
     original = platform.JustAudioPlatform.instance;
     platform.JustAudioPlatform.instance = native = _Platform();
     final directory = await Directory.systemTemp.createTemp('navis-1774-');
@@ -137,7 +195,17 @@ void main() {
       _count,
       desktopRuntimeOverride: device.desktop,
       iosRuntimeOverride: device.ios,
-      wrapResolver: (base) => resolver = GatedSourceResolver(base),
+      savedQueueIndex: savedAt == null ? -1 : 400,
+      seed: savedAt == null
+          ? null
+          : (db) => db.playQueueDao.saveQueue(
+              currentIndex: 400,
+              songIds: ids,
+              positionMs: savedAt.inMilliseconds,
+            ),
+      wrapResolver: (base) => resolver = GatedSourceResolver(
+        tracking = _TrackingResolver(base, directory),
+      ),
       deckFactory: () =>
           LocalNavisPlayer(activateAudioSession: (_) async => true),
     );
@@ -146,6 +214,8 @@ void main() {
       for (final entry in await database.playQueueDao.getQueueEntries())
         entry.song.id,
     ];
+    savedPositionMs = () async =>
+        (await database.playQueueDao.getQueueState())?.positionMs;
     addTearDown(() async {
       native.disposeGate = null;
       await handler.disposeHandler();
@@ -153,9 +223,11 @@ void main() {
       await directory.delete(recursive: true);
       platform.JustAudioPlatform.instance = original;
     });
-    await handler.replaceQueue(ids, startIndex: 400, expandMatchFlows: false);
+    if (savedAt == null) {
+      await handler.replaceQueue(ids, startIndex: 400, expandMatchFlows: false);
+    }
     await quiet();
-    await handler.play();
+    if (play) await handler.play();
   }
 
   /// Jumps to row 0, which rebuilds the player, and runs [during] while the
@@ -353,10 +425,11 @@ void main() {
 
   /// Another player, or an empty one, under the queue: the edit finds it before
   /// it starts.
-  Future<void> loseQueue() async {
+  Future<void> loseQueue({int songs = 1, int at = 0}) async {
     await handler.debugActivePlayer.setAudioSources([
-      AudioSource.uri(Uri.parse('https://music.example.invalid/other')),
-    ]);
+      for (var i = 0; i < songs; i++)
+        AudioSource.uri(Uri.parse('https://music.example.invalid/other$i')),
+    ], initialIndex: at);
     await pumpEventQueue();
   }
 
@@ -407,6 +480,113 @@ void main() {
       expect(await saved(), rows);
     });
   }
+
+  test(
+    'an edit on a lost player forgets the place of the restored queue',
+    () async {
+      await start(desktop, savedAt: const Duration(seconds: 83));
+      // Two songs on, an ordinary advance.
+      final player = handler.debugActivePlayer;
+      nativePlayer().emit(
+        index: player.currentIndex! + 2,
+        position: const Duration(seconds: 5),
+      );
+      await quiet();
+      await loseQueue();
+
+      await handler.addToQueue(['song-1'], expandMatchFlows: false);
+      await handler.pause();
+      await quiet();
+
+      expect(handler.snapshot.position, Duration.zero);
+      for (var i = 0; i < 100 && await savedPositionMs() != 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(await savedPositionMs(), 0);
+    },
+  );
+
+  test('a move refused by a lost player lets its source go and keeps the '
+      'playing row', () async {
+    await start(desktop);
+    final head = diagnostic('deferredHeadLength')! as int;
+    final at = handler.debugActivePlayer.currentIndex!;
+    tracking.songId = 'song-480';
+    resolver!
+      ..blockedSongId = 'song-480'
+      ..entered = Completer<void>()
+      ..release = Completer<void>();
+    // From the released songs behind the window to before the playing one.
+    final move = handler
+        .reorderQueue(480, head + 5)
+        .then<Object?>((_) => null, onError: (Object error) => error);
+    await resolver!.entered!.future;
+    await loseQueue(songs: 100, at: at);
+    resolver!.release!.complete();
+
+    expect(await move, isStateError);
+    expect(tracking.source!.released, isTrue);
+    // The next edit still takes song-400 for the playing one.
+    await handler.addToQueue(['song-1'], expandMatchFlows: false);
+    await pumpEventQueue();
+    expect(
+      handler.snapshot.queueSongIds[handler.snapshot.currentIndex!],
+      'song-400',
+    );
+  });
+
+  test(
+    'an edit on a lost player starts at the row that player names',
+    () async {
+      await start(desktop);
+      final head = diagnostic('deferredHeadLength')! as int;
+      await loseQueue(songs: 5, at: 2);
+
+      await handler.addToQueue(['song-1'], expandMatchFlows: false);
+      await pumpEventQueue();
+
+      expect(handler.snapshot.currentIndex, head + 2);
+    },
+  );
+
+  test(
+    'an edit on a restored queue that was not played keeps its place',
+    () async {
+      const place = Duration(seconds: 83);
+      await start(desktop, savedAt: place, play: false);
+      expect(handler.snapshot.position, place);
+
+      await handler.addToQueue(['song-1'], expandMatchFlows: false);
+      await quiet();
+
+      expect(handler.snapshot.position, place);
+      expect(await savedPositionMs(), place.inMilliseconds);
+    },
+  );
+
+  test('a queue edit during radio leaves the station alone', () async {
+    await start(desktop);
+    await handler.playRadioStream(
+      stationId: 'r',
+      stationName: 'R',
+      streamUrl: 'https://radio.example.invalid/live',
+    );
+    await quiet();
+    // Nothing to add: the queue is empty while a station plays.
+    await handler.playNext([' '], expandMatchFlows: false);
+    final loads = nativePlayer().loads.length;
+
+    await handler.pause();
+    await handler.play();
+    await quiet();
+
+    expect(nativePlayer().loads, hasLength(loads));
+    expect(handler.debugActivePlayer.playing, isTrue);
+    expect(handler.snapshot.queueSongIds, isEmpty);
+    nativePlayer().emit(index: 0, position: const Duration(seconds: 20));
+    await quiet();
+    expect(handler.mediaItem.value?.id, 'radio:r');
+  });
 
   test('an edit while the first song of a jump is still being read waits for '
       'it', () async {

@@ -122,7 +122,6 @@ extension _NavisQueueEditing on NavisAudioHandler {
     // lists either.
     if (!_sequenceMatchesQueue(_player)) {
       prepared.forEach(_disposeUnattached);
-      if (_reorderMetadataAnchor != null) _anchorPlayingRow((row) => row);
       throw StateError('The player does not hold the queue.');
     }
     final inactiveDeck = _crossfadePlayer;
@@ -423,11 +422,12 @@ extension _NavisQueueEditing on NavisAudioHandler {
           ran = token;
           // A player that lost the queue (#1774) makes it unheld: the edit
           // changes the lists only, and Play loads them.
-          if (_radioStation == null &&
-              !_queueUnheld &&
+          if (!_queueUnheld &&
               _queueItems.isNotEmpty &&
               !_sequenceMatchesQueue(_player)) {
             _unlandedRow = _logicalCurrentIndex ?? _deferredHead.length;
+            // Else a restored queue's saved place would be shown and saved.
+            _restoredQueuePosition = Duration.zero;
           }
           _invalidateTranscodeEndOccurrence();
           try {
