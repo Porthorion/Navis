@@ -68,7 +68,7 @@ class _HeldQueueDao extends PlayQueueDao {
   Future<List<({SongsTableData song, int? originalOrder})>>
   getQueueEntries() async {
     await hold?.future;
-    return super.getQueueEntries();
+    return await super.getQueueEntries();
   }
 }
 
