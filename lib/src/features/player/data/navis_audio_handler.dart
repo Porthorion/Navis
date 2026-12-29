@@ -2794,6 +2794,16 @@ class NavisAudioHandler extends BaseAudioHandler
 
     // A stuck-buffering station is left to the stall watchdog. While a newer
     // load is owed, the reconnect waits for it.
+    // A load failed and left the player without the listed songs: Play loads
+    // the shown one, as a tap on it does.
+    if (_radioStation == null &&
+        _restoredQueueIndex == null &&
+        !_isLoading &&
+        _player.processingState == ProcessingState.idle &&
+        !_sequenceMatchesQueue(_player)) {
+      if (_logicalCurrentIndex case final row?) return playFromIndex(row);
+    }
+
     if (_radioStation != null &&
         (_player.processingState == ProcessingState.idle ||
             _player.processingState == ProcessingState.completed)) {

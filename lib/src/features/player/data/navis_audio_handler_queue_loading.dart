@@ -480,10 +480,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
       }),
     );
     final held = _sequenceMatchesQueue(_player);
-    // Never landed: Play must load the shown song, not the old sources.
-    if (!held && _player.processingState == ProcessingState.idle) {
-      _loadedSourceFailed = true;
-    }
     if (!_isLoading) {
       _setCurrentMediaItem(
         _queueItems.elementAtOrNull(

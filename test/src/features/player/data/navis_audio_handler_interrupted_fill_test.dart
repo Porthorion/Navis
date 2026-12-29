@@ -299,6 +299,60 @@ void main() {
       await check(six, audible: 'song-1', loads: loads);
     });
 
+    /// Play after a failed selection loads the song on screen.
+    Future<void> expectPlayLoadsShown() async {
+      final shown = handler.snapshot.currentSongId;
+      await handler.play();
+      await idle();
+      await check(six, audible: shown);
+      expect(active().isPlaying, isTrue);
+    }
+
+    test('V1d failed tap during the fill, Play', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      gate.fails.add('song-1');
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await expectPlayLoadsShown();
+      expect(handler.snapshot.currentSongId, 'song-4');
+    });
+
+    for (final paused in [true, false]) {
+      test('V3d paused=$paused: first tap resolving, second fails in the '
+          'native load, Play', () async {
+        await start(paused: paused);
+        final release = gate.hold('song-5');
+        unawaited(outcome(handler.playFromIndex(5)));
+        await gate.entries['song-5']!.future;
+        active().failLoadSongId = 'song-3';
+        await outcome(handler.playFromIndex(3));
+        release.complete();
+        await idle();
+        expect(handler.snapshot.queueSongIds, six);
+        active().failLoadSongId = null;
+        await expectPlayLoadsShown();
+      });
+    }
+
+    test('a new queue that fails to load after Stop, Play', () async {
+      await start(paused: false);
+      await handler.stop();
+      await idle();
+      asked = six.reversed.toList();
+      active().failLoadSongId = 'song-5';
+      await outcome(handler.replaceQueue(asked, expandMatchFlows: false));
+      await idle();
+      active().failLoadSongId = null;
+      expect(handler.snapshot.queueSongIds, asked);
+      expect(handler.snapshot.currentSongId, 'song-5');
+      await handler.play();
+      await idle();
+      await check(asked, audible: 'song-5');
+      expect(active().isPlaying, isTrue);
+    });
+
     test('V1e edit after the failure saves the queue; restart', () async {
       await start();
       final release = await landAndHoldFill(4, 'song-3');
