@@ -275,6 +275,9 @@ class _DesktopLyricsStrip extends StatelessWidget {
     this.thumb,
     this.title,
     this.artist,
+    this.songArtists,
+    this.onSongArtistTap,
+    this.onMoreArtists,
   });
 
   final bool immersive;
@@ -291,6 +294,11 @@ class _DesktopLyricsStrip extends StatelessWidget {
   final Widget? thumb;
   final String? title;
   final String? artist;
+
+  /// More than one: each its own link, as in the title block.
+  final List<ArtistRef>? songArtists;
+  final void Function(ArtistRef artist)? onSongArtistTap;
+  final VoidCallback? onMoreArtists;
 
   static const _actionsWidth = 228.0;
   // Below these widths the strip drops the volume slider to its icon (and
@@ -445,15 +453,27 @@ class _DesktopLyricsStrip extends StatelessWidget {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            Text(
-                              artist ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.bodyMedium?.copyWith(
-                                height: 20 / 14,
-                                color: colors.onSurfaceVariant,
+                            if ((songArtists?.length ?? 0) > 1)
+                              ArtistLinksLine(
+                                artists: songArtists!,
+                                style: text.bodyMedium!.copyWith(
+                                  height: 20 / 14,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                                alignment: CrossAxisAlignment.start,
+                                onArtistTap: onSongArtistTap!,
+                                onMore: onMoreArtists!,
+                              )
+                            else
+                              Text(
+                                artist ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.bodyMedium?.copyWith(
+                                  height: 20 / 14,
+                                  color: colors.onSurfaceVariant,
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),

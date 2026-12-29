@@ -12,6 +12,8 @@ import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
+import 'package:navis/src/features/player/presentation/artist_links_line.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
@@ -2576,9 +2578,28 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       );
     }
 
+    final songArtists = isRadio ? null : song?.artists;
+    // The tapped artist, not the song's own artist id as goToArtist takes.
+    void openSongArtist(ArtistRef tapped) =>
+        NavService.openArtistDetail(context, ref, tapped.id, name: tapped.name);
+    void openTrackInfo(BuildContext context, {bool expandArtists = false}) =>
+        unawaited(
+          showMediaInfo(
+            context,
+            expandArtists: expandArtists,
+            anchorContext: context,
+            openFor: trackInfoOpenFor(
+              context,
+              ref,
+              onOpenQueue: widget.onShowQueue,
+            ),
+          ),
+        );
+
     Widget buildTrackInfo({
       Key? key,
       required bool compact,
+      int artistLines = 1,
       NowPlayingPhoneLayout? phone,
       bool holdForInfo = false,
       bool startAligned = false,
@@ -2596,6 +2617,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         album: album,
         compact: compact,
         phone: phone,
+        songArtists: songArtists,
+        artistLines: phone?.artistLines ?? artistLines,
+        onSongArtistTap: openSongArtist,
+        onMoreArtists: () => openTrackInfo(context, expandArtists: true),
         startAligned: startAligned,
         scriptAligned: scriptAligned,
         plainTitle: phoneTitle,
@@ -2642,17 +2667,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             holdForInfo && !isRadio && playback.currentSongId != null
             ? () async {
                 NavisHaptics.tick(HapticCategory.playbackButtons);
-                unawaited(
-                  showMediaInfo(
-                    context,
-                    anchorContext: context,
-                    openFor: trackInfoOpenFor(
-                      context,
-                      ref,
-                      onOpenQueue: widget.onShowQueue,
-                    ),
-                  ),
-                );
+                openTrackInfo(context);
               }
             : null,
       );
@@ -3170,16 +3185,51 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // Cover First and Cover with What's Next (phone body) hide the info
         // chip: the cover is the point. Track Info opens from the title.
         final hidesInfoChip = isCoverFirst;
-        final fullPhoneLayout =
-            layoutMode == _NowPlayingLayoutMode.compact &&
-                (!widget.wideEmbeddedMode || coverFirst != null)
-            ? NowPlayingPhoneLayout.compute(
+        // A song with several artists asks for a second line when its names
+        // need one; each budget grants it only if the cover can spare it.
+        NowPlayingPhoneLayout budgetPhone({
+          required double height,
+          required double textWidth,
+          bool actionsOnSafeArea = true,
+          bool showInfoChip = true,
+          int maxLines = 2,
+        }) {
+          final castHint = !isRadio && ref.watch(castRenderedProvider);
+          NowPlayingPhoneLayout compute(int artistLines) =>
+              NowPlayingPhoneLayout.compute(
                 width: constraints.maxWidth,
-                height: constraints.maxHeight,
+                height: height,
                 textScaler: MediaQuery.textScalerOf(context),
                 isRadio: isRadio,
                 isExternalSource: !isRadio && (song?.isExternal ?? false),
-                castHint: !isRadio && ref.watch(castRenderedProvider),
+                actionsOnSafeArea: actionsOnSafeArea,
+                castHint: castHint,
+                showInfoChip: showInfoChip,
+                artistLines: artistLines,
+              );
+          final layout = compute(1);
+          if (maxLines < 2 || songArtists == null || songArtists.length < 2) {
+            return layout;
+          }
+          final wanted = ArtistLinksLine.fit(
+            context,
+            artists: songArtists,
+            style: Theme.of(context).textTheme.bodyLarge!
+                .copyWith(fontSize: layout.artistSize),
+            maxWidth: textWidth,
+            maxLines: maxLines,
+          ).perLine.length;
+          return wanted > 1 ? compute(wanted) : layout;
+        }
+
+        final fullPhoneLayout =
+            layoutMode == _NowPlayingLayoutMode.compact &&
+                (!widget.wideEmbeddedMode || coverFirst != null)
+            ? budgetPhone(
+                height: constraints.maxHeight,
+                textWidth:
+                    constraints.maxWidth -
+                    2 * NowPlayingPhoneLayout.contentMargin,
                 // The cover stays unobstructed: only the cast next-track hint
                 // keeps the info block.
                 showInfoChip: !hidesInfoChip,
@@ -3205,6 +3255,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // The pane shows the full metadata (info line, album) whatever its
         // height, so budget it as a normal-tier phone body and take the
         // shortfall off the cover, not the short tier that hides those blocks.
+        // The standard pane scrolls, so there a second line only needs a pane
+        // tall enough not to be flattened into one scroll view.
+        var artistLines = constraints.maxHeight >= 700 ? 2 : 1;
         final embeddedArtBudget = embeddedTabletPane
             ? () {
                 final scaler = MediaQuery.textScalerOf(context);
@@ -3216,15 +3269,21 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   room,
                   NowPlayingPhoneLayout.shortBelow,
                 );
-                final art = NowPlayingPhoneLayout.compute(
-                  width: constraints.maxWidth,
+                NowPlayingPhoneLayout budget(int maxLines) => budgetPhone(
                   height: budgetHeight,
-                  textScaler: scaler,
-                  isRadio: isRadio,
-                  isExternalSource: !isRadio && (song?.isExternal ?? false),
+                  textWidth: constraints.maxWidth - (horizontalPadding * 2),
                   actionsOnSafeArea: false,
-                  castHint: !isRadio && ref.watch(castRenderedProvider),
-                ).artSize;
+                  maxLines: maxLines,
+                );
+                var chosen = budget(2);
+                // No second line if the cover cannot pay for it.
+                if (chosen.artistLines > 1 &&
+                    chosen.artSize - (budgetHeight - room) <
+                        NowPlayingPhoneLayout.artFloorMin) {
+                  chosen = budget(1);
+                }
+                artistLines = chosen.artistLines;
+                final art = chosen.artSize;
                 return math.max(
                   NowPlayingPhoneLayout.artFloorMin,
                   art - (budgetHeight - room),
@@ -3477,6 +3536,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               child: buildTrackInfo(
                 compact: compactSpacing,
                 phone: phoneLayout,
+                artistLines: artistLines,
                 startAligned: phoneLayout != null && titleStart,
                 scriptAligned: true,
                 holdForInfo: hidesInfoChip,
@@ -3842,6 +3902,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             thumb: stageImmersive ? buildCurrentArt(48, veil: false) : null,
             title: title,
             artist: artist,
+            songArtists: songArtists,
+            onSongArtistTap: openSongArtist,
+            onMoreArtists: () => openTrackInfo(context, expandArtists: true),
           );
           return _StageLyricsSwitcher(
             rest: rest,
