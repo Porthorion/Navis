@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/song_sheet_header.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
@@ -684,7 +685,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                       children: <Widget>[
                         ..._buildArtistChips(
                           context: context,
-                          artists: _resolveArtists(details),
+                          artists: _resolveArtists(details, songs),
                           textStyle: textTheme.titleMedium?.copyWith(
                             color: colors.primary,
                             fontWeight: FontWeight.w600,
@@ -1175,7 +1176,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                         children: <Widget>[
                                           ..._buildArtistChips(
                                             context: context,
-                                            artists: _resolveArtists(details),
+                                            artists: _resolveArtists(
+                                              details,
+                                              songs,
+                                            ),
                                             textStyle: textTheme.bodyMedium
                                                 ?.copyWith(
                                                   color: colors.primary,
@@ -1521,7 +1525,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                   children: <Widget>[
                                     ..._buildArtistChips(
                                       context: context,
-                                      artists: _resolveArtists(details),
+                                      artists: _resolveArtists(details, songs),
                                       textStyle: mobileTextTheme.bodyLarge
                                           ?.copyWith(
                                             color: mobileColors.primary,
@@ -2345,8 +2349,13 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
   /// servers that support the extension). Falls back to splitting the legacy
   /// `artistName` string (e.g. "Artist A & Artist B, Artist C") into individual
   /// entries, all linked to `artistId`. As a last resort returns a single entry.
-  List<ArtistRef> _resolveArtists(AlbumsTableData details) {
+  List<ArtistRef> _resolveArtists(
+    AlbumsTableData details,
+    List<SongsTableData> songs,
+  ) {
     if (details.artists.isNotEmpty) return details.artists;
+    final agreed = agreedSongArtists(songs.map((song) => song.artists));
+    if (agreed.isNotEmpty) return agreed;
     final id = details.artistId;
     final name = details.artistName;
     if (id == null || id.isEmpty || name == null || name.isEmpty) {
@@ -2414,12 +2423,14 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
       final artist = artists[i];
       widgets.add(
         InkWell(
-          onTap: () => NavService.openArtistDetail(
-            context,
-            ref,
-            artist.id,
-            name: artist.name,
-          ),
+          onTap: artist.id.isEmpty
+              ? null
+              : () => NavService.openArtistDetail(
+                  context,
+                  ref,
+                  artist.id,
+                  name: artist.name,
+                ),
           enableFeedback: false,
           onLongPress: withLongPressHaptic(
             () => unawaited(showArtistContextMenu(context, ref, artist.id)),

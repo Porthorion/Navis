@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart'
     show trackRowReservedHeight;
@@ -317,7 +318,8 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
 
         Widget artistLine(TextStyle? style) => RemoteSourceMetadataLine(
           metadata: Text(
-            song.artistName ?? l10n.queueUnknownArtist,
+            songArtistLine(song.artists, song.artistName) ??
+                l10n.queueUnknownArtist,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: style,
