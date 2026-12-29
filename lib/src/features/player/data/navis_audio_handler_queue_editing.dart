@@ -857,14 +857,25 @@ extension _NavisQueueEditing on NavisAudioHandler {
   }
 
   /// Rewrites queued songs to their canonical ids after an alias update.
-  void _remapQueueToCanonicalIds() {
-    MediaItem remap(MediaItem item) {
-      final canonicalId = _canonicalSongId(item.id);
-      return canonicalId == item.id ? item : item.copyWith(id: canonicalId);
-    }
+  MediaItem _withCanonicalId(MediaItem item) {
+    final canonicalId = _canonicalSongId(item.id);
+    return canonicalId == item.id ? item : item.copyWith(id: canonicalId);
+  }
 
+  void _remapQueueToCanonicalIds() {
+    _renameQueueToCanonicalIds();
+    if (_currentMediaItem != null) {
+      _setCurrentMediaItem(_withCanonicalId(_currentMediaItem!));
+    }
+    queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    _emitSnapshot();
+    _scheduleQueueItemsPersistence(context: 'song identity alias update');
+  }
+
+  /// The renaming alone: nothing is published or saved.
+  void _renameQueueToCanonicalIds() {
     for (var index = 0; index < _queueItems.length; index++) {
-      _replaceQueueItem(index, remap(_queueItems[index]));
+      _replaceQueueItem(index, _withCanonicalId(_queueItems[index]));
     }
     // Deferred entries too, head and tail, even when they carry a remote row:
     // a retired id would fail every queue save (the row is gone). A canonical
@@ -887,12 +898,6 @@ extension _NavisQueueEditing on NavisAudioHandler {
         pending.map(_canonicalSongId),
       );
     }
-    if (_currentMediaItem != null) {
-      _setCurrentMediaItem(remap(_currentMediaItem!));
-    }
-    queue.add(List<MediaItem>.unmodifiable(_queueItems));
-    _emitSnapshot();
-    _scheduleQueueItemsPersistence(context: 'song identity alias update');
   }
 
   /// Copies the ReplayGain the library holds now into the queued songs, after

@@ -1148,6 +1148,29 @@ void main() {
       subject = again;
     });
 
+    test('the playing song retagged during the fill, then Stop', () async {
+      await start(count: 8, paused: false);
+      final release = await landAndHoldFill(4, 'song-3');
+      active().moveTo(1);
+      await pumpEventQueue();
+      await handler.applySongIdentityAliases({'song-5': 'song-6'});
+      await handler.stop();
+      release.complete();
+      await calm();
+      asked = ['song-0', 'song-1', 'song-2', 'song-3', 'song-4', 'song-6'];
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await calm();
+      expect(handler.snapshot.queueSongIds, asked);
+      expect(handler.snapshot.currentSongId, 'song-6');
+      expect(await saved(), asked);
+      final again = await restartOnPhone(8);
+      expect(again.snapshot.queueSongIds, asked);
+      expect(again.snapshot.currentSongId, 'song-6');
+      await again.play();
+      await until(() => !again.snapshot.isLoading && again.debugQueueLaneIdle);
+      subject = again;
+    });
+
     test('iOS: a new queue cut to two rows, then skips', () async {
       await start(ios: true, paused: false, count: 12);
       // Fresh songs: the fill has to resolve the one before the two.
