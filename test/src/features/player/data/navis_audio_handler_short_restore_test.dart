@@ -6,6 +6,7 @@ import 'package:audio_service_platform_interface/audio_service_platform_interfac
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 
@@ -14,6 +15,10 @@ import 'navis_audio_handler_navigation_harness.dart';
 class _HeldResolver extends GatedSourceResolver {
   new(super.delegate);
   String? held;
+
+  /// Resolves once, then fails: a song that breaks between search and load.
+  String? breaks;
+  int _breakAsked = 0;
   final Completer<void> gate = Completer<void>();
 
   @override
@@ -25,6 +30,7 @@ class _HeldResolver extends GatedSourceResolver {
     bool fastSeekBridge = false,
   }) async {
     if (song.id == held) await gate.future;
+    if (song.id == breaks && _breakAsked++ > 0) throw StateError('broken');
     return await super.resolveForSong(
       song,
       preferLockCaching: preferLockCaching,
@@ -92,6 +98,14 @@ void main() {
     );
     await pumpEventQueue(times: 100);
     await handler.debugFlushQueuePersistence();
+  }
+
+  Future<void> expectStored({required int row, required int positionMs}) async {
+    final saved = await db.playQueueDao.getQueueItems();
+    expect(saved.map((song) => song.id), all, reason: 'saved queue');
+    final state = await db.playQueueDao.getQueueState();
+    expect(state!.currentIndex, row, reason: 'saved row');
+    expect(state.positionMs, positionMs, reason: 'saved place');
   }
 
   /// Screen and player hold the queue without [gone], on [current]; the disk
@@ -190,5 +204,139 @@ void main() {
         },
       );
     }
+  }
+
+  for (final desktop in [false, true]) {
+    group('the current song is away, desktop=$desktop:', () {
+      for (final (name, count, row, away, next) in [
+        ('its neighbour', 6, 4, ['song-4'], 'song-5'),
+        ('wrapping round from the last row', 6, 5, ['song-5'], 'song-0'),
+        ('past several', 6, 1, ['song-1', 'song-2', 'song-3'], 'song-4'),
+        ('in a long queue', 300, 200, ['song-200'], 'song-201'),
+      ]) {
+        test('Play goes on to $name and keeps the saved queue', () async {
+          await start(
+            count: count,
+            row: row,
+            away: away,
+            desktop: desktop,
+            history: true,
+          );
+          await handler.play();
+          await idle();
+          expect(player().isPlaying, isTrue);
+          expect(handler.snapshot.position, Duration.zero);
+          await expectQueue(next, gone: away);
+        });
+      }
+
+      test('without Play the saved song and place stay, and Play resumes '
+          'them once it is back', () async {
+        await start(desktop: desktop, away: ['song-4'], history: true);
+        await handler.prepare();
+        // A deferred restore stays "loading", as before.
+        await pumpEventQueue(times: 100);
+        await handler.debugFlushQueuePersistence();
+        expect(player().isPlaying, isFalse);
+        await expectStored(row: 4, positionMs: 12000);
+        await db.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-4',
+            filePath: '${directory.path}/song-4.mp3',
+            fileSize: 3,
+            format: 'mp3',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime.now(),
+          ),
+        );
+        await handler.play();
+        expect(handler.snapshot.position, const Duration(seconds: 12));
+        await expectQueue('song-4', gone: []);
+      });
+
+      for (final (name, command) in [
+        ('Stop', () => handler.stop()),
+        ('Pause', () => handler.pause()),
+      ]) {
+        test('$name during the search wins and keeps the saved row', () async {
+          await start(desktop: desktop, away: ['song-4'], history: true);
+          resolver.held = 'song-5';
+          final play = handler.play();
+          await pumpEventQueue(times: 100);
+          final wins = command();
+          await pumpEventQueue(times: 100);
+          resolver.gate.complete();
+          await Future.wait([play, wins]);
+          // Paused mid-search, the restore is deferred and stays "loading".
+          await pumpEventQueue(times: 100);
+          await handler.debugFlushQueuePersistence();
+          expect(player().isPlaying, isFalse);
+          await expectStored(row: 4, positionMs: 12000);
+        });
+      }
+
+      test('a new queue during the search wins', () async {
+        await start(desktop: desktop, away: ['song-4'], history: true);
+        resolver.held = 'song-5';
+        final play = handler.play();
+        await pumpEventQueue(times: 100);
+        final wins = handler.replaceQueue([
+          'song-2',
+          'song-3',
+        ], expandMatchFlows: false);
+        await pumpEventQueue(times: 100);
+        resolver.gate.complete();
+        await Future.wait([play, wins]);
+        await idle();
+        expect(handler.snapshot.queueSongIds, ['song-2', 'song-3']);
+        expect(handler.snapshot.currentSongId, 'song-2');
+        final saved = await db.playQueueDao.getQueueItems();
+        expect(saved.map((song) => song.id), ['song-2', 'song-3']);
+      });
+
+      test('a next song that breaks while loading keeps the saved queue '
+          'when nothing was played before', () async {
+        await start(desktop: desktop, away: ['song-4']);
+        resolver.breaks = 'song-5';
+        await handler.play();
+        await idle();
+        final saved = await db.playQueueDao.getQueueItems();
+        expect(saved.map((song) => song.id), all);
+      });
+
+      test('a row tap during the search wins', () async {
+        await start(desktop: desktop, away: ['song-4'], history: true);
+        resolver.held = 'song-5';
+        final play = handler.play();
+        await pumpEventQueue(times: 100);
+        final wins = handler.playFromIndex(2);
+        await pumpEventQueue(times: 100);
+        resolver.gate.complete();
+        await Future.wait([play, wins]);
+        await expectQueue('song-2', gone: ['song-4']);
+      });
+
+      test('Play moves on with repeat and shuffle unchanged', () async {
+        await start(desktop: desktop, away: ['song-4'], history: true);
+        await db.playQueueDao.saveQueue(
+          songIds: all,
+          currentIndex: 4,
+          positionMs: 12000,
+          shuffleMode: ShuffleMode.all,
+          repeatMode: RepeatMode.all,
+          originalOrder: [5, 4, 3, 2, 1, 0],
+        );
+        await handler.play();
+        await idle();
+        expect(handler.snapshot.currentSongId, 'song-5');
+        await expectStored(row: 5, positionMs: 0);
+        final state = await db.playQueueDao.getQueueState();
+        expect(state!.shuffleMode, ShuffleMode.all);
+        expect(state.repeatMode, RepeatMode.all);
+        final entries = await db.playQueueDao.getQueueEntries();
+        expect(entries.map((e) => e.originalOrder), [5, 4, 3, 2, 1, 0]);
+      });
+    });
   }
 }

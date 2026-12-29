@@ -1704,21 +1704,45 @@ class NavisAudioHandler extends BaseAudioHandler
     // rest in the queue lane.
     final generation = ownershipGeneration ?? ++_loadGeneration;
     _PreparedQueueItem? restoredStartItem;
+    final loadToken = token ?? OperationToken();
+    var row = startIndex;
     try {
       _activeLoadGeneration = generation;
       _pendingLogicalQueueSongIds = List<String>.unmodifiable(
         queuedSongs.map((song) => song.id),
       );
-      restoredStartItem = await _replaceQueuePhase1(
-        songs: queuedSongs,
-        startIndex: startIndex,
-        autoPlay: false,
-        persist: false,
-        storedQueue: true,
-        generation: generation,
-        token: token ?? OperationToken(),
-        initialPosition: restorePosition,
-      );
+      // As dev (#1597): only Play passes over a current song that is away.
+      while (restoredStartItem == null) {
+        try {
+          restoredStartItem = await _replaceQueuePhase1(
+            songs: queuedSongs,
+            startIndex: row,
+            autoPlay: false,
+            persist: false,
+            storedQueue: true,
+            generation: generation,
+            token: loadToken,
+            initialPosition: row == startIndex
+                ? restorePosition
+                : Duration.zero,
+          );
+        } on PlaybackSourceTemporarilyUnavailableException {
+          // On to the next song that resolves, up to the saved one.
+          // ponytail: one at a time; dev's batched _firstPlayable if slow.
+          var playable = false;
+          // A Pause or Stop, also during the search, keeps the saved song.
+          while (!playable || !_requestedPlaying) {
+            row = (row + 1) % queuedSongs.length;
+            if (!_requestedPlaying || row == startIndex) rethrow;
+            playable = await _sourceResolver
+                .resolveForSong(queuedSongs[row])
+                .then((_) => true, onError: (Object _) => false);
+            _checkQueueWorkCurrent(loadToken, generation);
+          }
+        }
+      }
+      if (row != startIndex) restorePosition = Duration.zero;
+      startIndex = row;
     } on PlaybackSourceUnavailableException catch (error) {
       token?.checkCancelled();
       _clearPendingLogicalQueue();
@@ -1744,6 +1768,11 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     } on Object catch (error, stackTrace) {
       token?.checkCancelled();
+      // A song Play moved on to must not cost the saved queue.
+      if (row != startIndex) {
+        _completeQueueLoad(_activeLoadGeneration, failed: true);
+        return await _restoreQueueFromDisk(token: token, prepareSources: false);
+      }
       if (error is UnopenedFileException) {
         // Only this file is bad: the queue stays, and Play passes over it.
         _completeQueueLoad(_activeLoadGeneration, failed: true);
