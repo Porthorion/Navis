@@ -11,6 +11,10 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsService;
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/features/player/presentation/now_playing_info_pages.dart';
+import 'package:navis/src/features/player/presentation/media_info.dart';
+import 'package:navis/src/features/player/presentation/artist_links_line.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
@@ -1304,6 +1308,9 @@ class _AppShellState extends ConsumerState<AppShell>
               playback.radioStation!.stationName)
         : (currentSongAsync.asData?.value?.artistName ??
               currentMediaItem?.artist);
+    final songArtists = playback.isRadioMode
+        ? null
+        : currentSongAsync.asData?.value?.artists;
     final artistId = playback.isRadioMode
         ? null
         : currentSongAsync.asData?.value?.artistId;
@@ -2424,6 +2431,7 @@ class _AppShellState extends ConsumerState<AppShell>
                               playback: playback,
                               songTitle: songTitle,
                               songArtist: songArtist,
+                              songArtists: songArtists,
                               artistId: artistId,
                               albumId: albumId,
                               coverArtId: coverArtId,

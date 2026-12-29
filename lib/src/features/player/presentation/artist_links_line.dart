@@ -155,6 +155,13 @@ class ArtistLinksLine extends StatelessWidget {
           maxLines: maxLines,
         );
         final shown = artists.length - hidden;
+        // Too narrow even for a separator and "+N" (a player bar at large
+        // text): the separator goes rather than overflowing.
+        final squeezed =
+            hidden > 0 &&
+            shown == 1 &&
+            constraints.maxWidth <
+                measureTextWidth(context, '$_separator+$hidden', style);
         // "+N" alone on its line leaves the separator with the name above.
         final moreOwnsSeparator = hidden > 0 && perLine.last > 0;
         final more = hidden == 0
@@ -167,7 +174,7 @@ class ArtistLinksLine extends StatelessWidget {
                   semanticsLabel: AppLocalizations.of(context)!
                       .mediaInfoShowAllArtists(artists.length),
                 ),
-                separatorBefore: moreOwnsSeparator,
+                separatorBefore: moreOwnsSeparator && !squeezed,
               );
         final rows = <List<Widget>>[];
         var next = 0;

@@ -21,6 +21,10 @@ import 'dart:ui' show Tristate;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:navis/src/features/player/presentation/media_info.dart';
+import 'package:navis/src/features/player/presentation/artist_links_line.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -304,6 +308,7 @@ void main() {
       TextDirection? direction,
       String style = 'compact',
       bool autohide = false,
+      SongsTableData? song,
     }) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
@@ -327,6 +332,8 @@ void main() {
           connectivityProvider.overrideWith((_) => const Stream.empty()),
           eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
           equalizerProvider.overrideWith(FakeEqController.new),
+          if (song != null)
+            songByIdProvider.overrideWith((_, _) => Stream.value(song)),
         ],
       );
       Widget app = UncontrolledProviderScope(
@@ -348,6 +355,109 @@ void main() {
       await tester.pumpWidget(app);
       await tester.pumpAndSettle();
     }
+
+    SongsTableData artistsSong(int count) => snLongMetadataSong.copyWith(
+      artistName: const Value('Kano'),
+      artists: Value(<ArtistRef>[
+        for (var i = 1; i <= count; i++)
+          ArtistRef(id: 'artist-$i', name: i == 1 ? 'Kano' : 'G$i'),
+      ]),
+    );
+    final links = find.byType(ArtistLinksLine);
+    final more = find.descendant(of: links, matching: find.textContaining('+'));
+
+    testWidgets('the bar links every artist and a tap opens that one', (
+      tester,
+    ) async {
+      await pumpBar(tester, const Size(1280, 800), song: artistsSong(3));
+      expect(links, findsOneWidget);
+      await tester.tap(find.descendant(of: links, matching: find.text('G2')));
+      await tester.pumpAndSettle();
+      expect(
+        GoRouter.of(tester.element(links)).state.uri.toString(),
+        contains('artist-2'),
+      );
+    });
+
+    testWidgets('"+N" in the bar opens Track Info with every artist', (
+      tester,
+    ) async {
+      await pumpBar(tester, const Size(1280, 800), song: artistsSong(24));
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.text('Show Less'), findsOneWidget);
+      final info = tester.widget<MediaInfoView>(find.byType(MediaInfoView));
+      expect(info.openFor, isNotNull, reason: 'shortcut rows would be dead');
+      final rect = tester.getRect(find.byType(MediaInfoView));
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.bottom, lessThanOrEqualTo(800));
+    });
+
+    testWidgets('more artists do not move anything in the bar', (tester) async {
+      for (final (size, scale) in const <(Size, double)>[
+        (Size(1280, 800), 1),
+        (Size(1280, 800), 1.5),
+        (Size(800, 600), 2),
+      ]) {
+        Future<List<Rect>> rects(int count) async {
+          await pumpBar(
+            tester,
+            size,
+            textScale: scale,
+            song: artistsSong(count),
+          );
+          expect(links, count > 1 ? findsOneWidget : findsNothing);
+          expect(tester.takeException(), isNull);
+          final result = <Rect>[
+            tester.getRect(bar),
+            tester.getRect(
+              find.byKey(const ValueKey<String>('desktopPlayerSeekSlider')),
+            ),
+            tester.getRect(
+              find
+                  .descendant(
+                    of: bar,
+                    matching: find.text(snLongMetadataSong.title),
+                  )
+                  .first,
+            ),
+          ];
+          await tester.pumpWidget(const SizedBox.shrink());
+          return result;
+        }
+
+        final one = await rects(1);
+        final three = await rects(3);
+        expect(three.take(2), one.take(2), reason: '$size at $scale');
+        expect(three.last.topLeft, one.last.topLeft, reason: '$size at $scale');
+      }
+    });
+
+    testWidgets('radio keeps its own artist line in the bar', (tester) async {
+      await pumpBar(
+        tester,
+        const Size(1280, 800),
+        playback: const PlaybackSnapshot(
+          queueSongIds: <String>[],
+          currentSongId: null,
+          currentIndex: null,
+          playing: true,
+          processingState: AudioProcessingState.ready,
+          position: Duration.zero,
+          duration: Duration.zero,
+          bufferedPosition: Duration.zero,
+          shuffleMode: AudioServiceShuffleMode.none,
+          repeatMode: AudioServiceRepeatMode.none,
+          radioStation: RadioStationMetadata(
+            stationId: 'radio-1',
+            stationName: 'Station',
+            streamUrl: 'https://example.com/radio',
+          ),
+        ),
+        song: artistsSong(3),
+      );
+      expect(links, findsNothing);
+    });
 
     Rect coverRect(WidgetTester tester) {
       final box = find

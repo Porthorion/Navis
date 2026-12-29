@@ -4616,7 +4616,10 @@ returns the group, centre and side widths, the right cluster width, the
 transport slot width and whether the right cluster fits one row; `actions` is
 the action-row button count (6 with casting, else 5). Left: 48 dp cover and the
 title / artist text, with a 12 dp end gap so it never runs flush against the
-transport. Centre: seven transport slots (EQ, Instant Mix, previous, Play, next,
+transport. A song with several artists shows them on that one artist line as
+separate links (`ArtistLinksLine`) with "+N" for those that do not fit, which
+opens Track Info with all artists open; one-artist songs and radio keep their
+own line. Centre: seven transport slots (EQ, Instant Mix, previous, Play, next,
 repeat, speed; radio keeps EQ, Play and Stop on slots 1, 4 and 7), 40 dp tall,
 over the seek row, so Play sits on the window axis. Right: the actions and the
 volume control, flush to the group end. At 1204 dp and wider (1124 without
