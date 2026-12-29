@@ -107,6 +107,21 @@ void main() {
   });
 
   group('removeForUndo', () {
+    test('Undo goes back in place when the removal also loaded away a song '
+        'above it', () async {
+      final handler = _BatchHandler();
+      await start(handler, ['x', 'a', 'b', 'c', 'd']);
+      // The load behind the first edit of a restored queue drops x.
+      when(() => handler.removeAt(any()))
+          .thenAnswer((_) async => publish(['a', 'c', 'd']));
+
+      final removal = await controller().removeForUndo(2, 'b');
+      await controller().undoRemoval(removal!);
+      await pumpEventQueue();
+
+      expect(container.read(queueProvider), ['a', 'b', 'c', 'd']);
+    }, skip: !sqliteAvailable);
+
     test('a stale index or song id removes nothing', () async {
       await start(_BatchHandler(), ['a', 'b', 'c']);
 
