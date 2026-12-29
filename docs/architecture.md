@@ -7456,9 +7456,11 @@ song is prepared at its saved position first, and the rest is filled in the
 queue lane, so handler readiness and media-session Play do not wait for every
 source. A queue fill that ends early puts the whole queue back in the lists. A
 song skipped by a restore, a rebuilding jump or a seek recovery stays in the
-stored queue; a later queue edit or far jump saves the listed queue without it.
+stored queue; a later queue edit or far jump saves the listed queue without it,
+and so do a shuffled Repeat All pass and the trim of played songs.
 A startup, deferred-retry or post-radio restore timeout keeps the
-saved queue instead of deleting it. Radio Stop returns after stopping the stream; its
+saved queue instead of deleting it. A deferred or timed-out restore also ends
+its load and lists the saved queue again. Radio Stop returns after stopping the stream; its
 background restore and the restore after a terminal radio failure share this
 preservation policy. Stopping radio, or a terminal radio failure, restores the
 previous queue paused, including when the initial station source load fails and

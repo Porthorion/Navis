@@ -208,7 +208,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Playing a saved queue without a network no longer removes the songs that are not on your device.',
+        'Tapping or skipping to a song in a saved queue without a network no longer removes the songs that are not on your device.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
