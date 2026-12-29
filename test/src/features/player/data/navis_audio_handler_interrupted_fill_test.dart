@@ -1004,9 +1004,7 @@ void main() {
       skipped = {'song-28'};
       await pumpEventQueue();
       await again.play();
-      await until(
-        () => !again.snapshot.isLoading && again.debugQueueLaneIdle,
-      );
+      await until(() => !again.snapshot.isLoading && again.debugQueueLaneIdle);
       await again.pause();
       await again.seek(const Duration(seconds: 30));
       await Future<void>.delayed(const Duration(milliseconds: 450));
@@ -1016,6 +1014,112 @@ void main() {
       final third = await restartOnPhone(70);
       expect(third.snapshot.currentSongId, 'song-30');
     });
+
+    /// Screen, player and restart all hold [ids], on [current].
+    Future<void> expectCut(List<String> ids, String current) async {
+      await check(ids, audible: current);
+      expect(await saved(), ids, reason: 'saved queue');
+      final again = await restartOnPhone(ids.length);
+      expect(again.snapshot.queueSongIds, ids, reason: 'after restart');
+      expect(again.snapshot.currentSongId, current, reason: 'after restart');
+    }
+
+    for (final count in [9, 60, 300]) {
+      for (final row in [0, count ~/ 2, count - 1]) {
+        for (final byStop in [true, false]) {
+          final by = byStop ? 'Stop' : 'a failing tap';
+          test('$count songs, start $row, fill cut by $by', () async {
+            final ids = [for (var i = 0; i < count; i++) 'song-$i'];
+            await start(
+              ids: ids,
+              count: count,
+              window: const NavisQueueWindow(),
+            );
+            final next = ids[row == count - 1 ? row - 1 : row + 1];
+            final release = gate.hold(next);
+            final work = outcome(
+              handler.replaceQueue(
+                ids,
+                startIndex: row,
+                expandMatchFlows: false,
+              ),
+            );
+            await gate.entries[next]!.future;
+            await pumpEventQueue();
+            if (byStop) {
+              await handler.stop();
+            } else {
+              final target = ids.firstWhere(
+                (id) => id != next && !active().sourceIds.contains(id),
+              );
+              gate.fails.add(target);
+              await handler.playFromIndex(ids.indexOf(target));
+            }
+            release.complete();
+            await work;
+            await idle();
+            await expectCut(ids, 'song-$row');
+          });
+        }
+      }
+    }
+
+    test('a station during the fill, then Stop Radio', () async {
+      await start(paused: false);
+      final release = await landAndHoldFill(4, 'song-3');
+      final radio = handler.playRadioStream(
+        stationId: 'f',
+        stationName: 'F',
+        streamUrl: 'https://radio.example.invalid/live',
+      );
+      release.complete();
+      await radio;
+      await idle();
+      await handler.stopRadio();
+      await idle();
+      await expectCut(six, 'song-4');
+    });
+
+    for (final desktop in [true, false]) {
+      for (final newQueue in [false, true]) {
+        final fill = newQueue ? 'a new queue' : 'a far tap';
+        test('quit during the fill of $fill, desktop=$desktop', () async {
+          await start(desktop: desktop, paused: false);
+          final ids = newQueue ? six.reversed.toList() : six;
+          final current = newQueue ? 'song-1' : 'song-4';
+          final Completer<void> release;
+          if (newQueue) {
+            release = gate.hold('song-0');
+            unawaited(
+              outcome(
+                handler.replaceQueue(
+                  ids,
+                  startIndex: 4,
+                  expandMatchFlows: false,
+                ),
+              ),
+            );
+            await gate.entries['song-0']!.future;
+            await pumpEventQueue();
+          } else {
+            release = await landAndHoldFill(4, 'song-3');
+          }
+          // The process ends with the fill's song still resolving.
+          await handler.disposeHandler();
+          expect(await saved(), ids, reason: 'saved queue');
+          final again = await restartOnPhone(6);
+          subject = again;
+          asked = ids;
+          expect(again.snapshot.queueSongIds, ids, reason: 'after restart');
+          expect(again.snapshot.currentSongId, current);
+          await again.play();
+          await until(
+            () => !again.snapshot.isLoading && again.debugQueueLaneIdle,
+          );
+          release.complete();
+        });
+      }
+    }
 
     // A retag is the one change to a song that reaches the queue's items; a
     // like or a rename stays in the library, where the screen reads it.
@@ -1042,6 +1146,82 @@ void main() {
       await again.play();
       await until(() => !again.snapshot.isLoading && again.debugQueueLaneIdle);
       subject = again;
+    });
+
+    test('iOS: a new queue cut to two rows, then skips', () async {
+      await start(ios: true, paused: false, count: 12);
+      // Fresh songs: the fill has to resolve the one before the two.
+      asked = [for (var i = 6; i < 12; i++) 'song-$i'];
+      final release = gate.hold('song-6');
+      final work = outcome(
+        handler.replaceQueue(asked, startIndex: 1, expandMatchFlows: false),
+      );
+      await gate.entries['song-6']!.future;
+      expect(active().sourceIds, ['song-7', 'song-8']);
+      await pumpEventQueue();
+      await handler.stop();
+      release.complete();
+      await work;
+      await idle();
+      await check(asked, audible: 'song-7');
+      await handler.skipToNext();
+      await idle();
+      await handler.skipToNext();
+      await idle();
+      await expectCut(asked, 'song-9');
+    });
+
+    test('Keep Current during the fill, then a failing tap', () async {
+      await start(paused: false, count: 9);
+      final release = await landAndHoldFill(4, 'song-3');
+      final keep = handler.retainCurrentSongAsQueue('song-4');
+      release.complete();
+      await keep;
+      await idle();
+      // The tap that fails is on a new queue (#1754): the kept song stays
+      // alone, and none of the six comes back.
+      gate.fails.add('song-6');
+      await outcome(
+        handler.replaceQueue([
+          'song-6',
+          'song-7',
+          'song-8',
+        ], expandMatchFlows: false),
+      );
+      await idle();
+      asked = ['song-4'];
+      await expectCut(asked, 'song-4');
+    });
+
+    test('Clear during the fill, then a queue that fails', () async {
+      await start(paused: false, count: 9);
+      final release = await landAndHoldFill(4, 'song-3');
+      final clear = handler.clearQueue();
+      release.complete();
+      await clear;
+      await idle();
+      gate.fails.add('song-6');
+      asked = ['song-6', 'song-7', 'song-8'];
+      await outcome(handler.replaceQueue(asked, expandMatchFlows: false));
+      await idle();
+      expect(handler.snapshot.queueSongIds, isNot(contains('song-4')));
+      asked = handler.snapshot.queueSongIds;
+      expect(await saved(), asked);
+      final again = await restartOnPhone(9);
+      expect(again.snapshot.queueSongIds, asked);
+    });
+
+    test('an edit that waits behind a cut fill', () async {
+      await start(paused: false, count: 7);
+      final release = await landAndHoldFill(4, 'song-3');
+      asked = [...six, 'song-6'];
+      final edit = handler.addToQueue(['song-6'], expandMatchFlows: false);
+      gate.fails.add('song-1');
+      final tap = handler.playFromIndex(1);
+      release.complete();
+      await Future.wait([edit, tap]);
+      await idle();
+      await expectCut(asked, 'song-4');
     });
 
     // Android Auto resume restores outside the queue lane: the lane is idle
