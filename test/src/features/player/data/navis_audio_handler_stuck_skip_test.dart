@@ -1026,6 +1026,18 @@ void main() {
       await movedOn(s, 'song-3');
     });
 
+    test('tapped again as soon as it is readable loads', () async {
+      final s = await playing(dead: false);
+      s.native.deadFile = '/song-3.mp3';
+      unawaited(s.h.skipToQueueItem(4));
+      await seekInFlight(s.native);
+      deckOf(s.native).fail();
+      await until(() => !s.h.snapshot.isLoading, reason: 'loading ends');
+      s.native.deadFile = null;
+      unawaited(s.h.skipToQueueItem(4));
+      await movedOn(s, 'song-3');
+    });
+
     test('tapped again while still gone is shown stopped', () async {
       final s = await failedSkip();
       unawaited(s.h.skipToQueueItem(4));
@@ -1108,6 +1120,27 @@ void main() {
         }
         await pass(2000);
         expect(ids(s), ['song-0', 'song-1', server, 'song-3']);
+      });
+    }
+
+    for (final next in [false, true]) {
+      test('${next ? 'Play next' : 'an add'} while the start seeks keeps every '
+          'row when it is slow', () async {
+        final s = await ended(dead: true);
+        unawaited(s.h.addToQueue([server], expandMatchFlows: false));
+        await seekInFlight(s.native);
+        unawaited(
+          next
+              ? s.h.playNext(['song-3'])
+              : s.h.addToQueue(['song-3'], expandMatchFlows: false),
+        );
+        await pass(7000);
+        s.native.dead = false;
+        for (final x in s.native.players.cast<_Player>()) {
+          x.answer();
+        }
+        await pass(2000);
+        expect(ids(s), unorderedEquals(['song-0', 'song-1', server, 'song-3']));
       });
     }
 
@@ -1260,6 +1293,15 @@ void main() {
       await pass();
       moves.clear();
       await gapless(audio, native);
+      expect(advances(moves), isEmpty);
+    });
+
+    test('a failure that moves the index counts no advance', () async {
+      final (audio, native, moves) = await player();
+      final deck = await openSeek(audio, native);
+      moves.clear();
+      deck.fail(index: 1);
+      await pass();
       expect(advances(moves), isEmpty);
     });
 

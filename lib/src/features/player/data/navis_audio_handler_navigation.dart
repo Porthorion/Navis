@@ -715,6 +715,14 @@ extension _NavisNavigation on NavisAudioHandler {
         if (!_isActiveLoadGeneration(generation)) return;
         _navigationTimeoutCount++;
         _navigationIntent.confirm(decision.revision);
+        // Edits wait behind a start of added songs, and the rebuild below would
+        // drop them: let them run, then start the same row once more.
+        if (decision.revision == _insertStartRevision && _openQueueEdits > 0) {
+          _completeQueueLoad(generation);
+          unawaited(_selectIndex(requestedIndex));
+          _insertStartRevision = _navigationIntent.revision;
+          return;
+        }
         // Retry the requested occurrence first. Phase 1 warms remote streams
         // and its replacement lifecycle advances only if that load also fails.
         final resumePlaying = _latestExplicitTransportPlaying ?? shouldPlay;
