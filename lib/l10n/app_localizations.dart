@@ -13891,24 +13891,6 @@ abstract class AppLocalizations {
   /// **'No track information'**
   String get mediaInfoNoTrack;
 
-  /// No description provided for @mediaInfoArtistsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{Artist} other{Artists}}'**
-  String mediaInfoArtistsTitle(int count);
-
-  /// No description provided for @mediaInfoShowAllArtists.
-  ///
-  /// In en, this message translates to:
-  /// **'Show All {count}'**
-  String mediaInfoShowAllArtists(int count);
-
-  /// No description provided for @mediaInfoShowLessArtists.
-  ///
-  /// In en, this message translates to:
-  /// **'Show Less'**
-  String get mediaInfoShowLessArtists;
-
   /// No description provided for @mediaInfoNowPlaying.
   ///
   /// In en, this message translates to:
