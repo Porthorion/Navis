@@ -191,9 +191,9 @@ void main() {
       expect(many.perLine.fold(0, (a, b) => a + b) + many.hidden, 24);
     });
 
-    test('a link counts 48 wide even when its name is narrower', () {
-      expect(fit(['a', 'b'], 126).hidden, 0);
-      expect(fit(['a', 'b'], 125).hidden, 1);
+    test('a short name counts only its own width', () {
+      expect(fit(['a', 'b'], 50).hidden, 0);
+      expect(fit(['a', 'b'], 49).hidden, 1);
     });
 
     test('an overlong first name still shows, with the rest counted', () {
@@ -260,7 +260,6 @@ void main() {
         tester.getSize(find.text('Isolation').first).width,
         greaterThanOrEqualTo(alone),
       );
-      expect(tester.getSize(_links.first).width, greaterThanOrEqualTo(48));
     }, skip: !sqliteAvailable);
 
     testWidgets('the bullet sits midway between its names', (tester) async {
@@ -275,6 +274,41 @@ void main() {
           .single
           .toRect();
       expect(bullet.center.dx, closeTo(separator.size.width / 2, 1));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the gaps between names are exactly the separator', (
+      tester,
+    ) async {
+      await _pump(tester, const <ArtistRef>[
+        ArtistRef(id: 'k', name: 'Kano'),
+        ArtistRef(id: 'm', name: 'Mo'),
+        ArtistRef(id: 'z', name: 'Zed'),
+      ]);
+      Rect text(Finder finder) => tester.getRect(
+        find.descendant(of: find.byType(ArtistLinksLine), matching: finder),
+      );
+      final separators = find.text(' • ');
+      final names = ['Kano', 'Mo', 'Zed'];
+      for (var i = 0; i < 2; i++) {
+        final separator = text(separators.at(i));
+        expect(text(find.text(names[i])).right, separator.left);
+        expect(text(find.text(names[i + 1])).left, separator.right);
+        // The separator is part of the name before it, up to the next one.
+        expect(tester.getRect(_links.at(i)).right, separator.right);
+        expect(tester.getRect(_links.at(i + 1)).left, separator.right);
+      }
+      expect(find.bySemanticsLabel(RegExp('•')), findsNothing);
+      expect(find.bySemanticsLabel('Kano'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the bullet before "+N" belongs to "+N"', (tester) async {
+      await _pump(tester, _artists(24));
+      final more = find.textContaining('+');
+      final bullet = tester.getRect(find.text(' • ').last);
+      expect(bullet.right, tester.getRect(more).left);
+      await tester.tapAt(bullet.center);
+      await tester.pumpAndSettle();
+      expect(find.byType(ActionChip), findsNWidgets(25));
     }, skip: !sqliteAvailable);
 
     testWidgets('"+N" opens Track Info with every chip', (tester) async {
@@ -324,7 +358,7 @@ void main() {
           ('tablet landscape', const Size(1280, 800), 1, false, false, 1),
           ('tablet pane', const Size(633, 669), 1, true, false, 0),
         ]) {
-      testWidgets('24 artists at $name keep the album and 48 dp links', (
+      testWidgets('24 artists at $name keep the album and their links', (
         tester,
       ) async {
         await _pump(
@@ -343,7 +377,6 @@ void main() {
         expect(album.height, greaterThan(0));
         for (var i = 0; i < _links.evaluate().length; i++) {
           final link = tester.getRect(_links.at(i));
-          expect(link.width, greaterThanOrEqualTo(48));
           expect(link.overlaps(album), isFalse);
         }
         expect(find.textContaining('+'), findsOneWidget);

@@ -1,13 +1,8 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/artist_ref.dart';
 
 const _separator = ' \u2022 ';
-
-/// Least width of a name or "+N", so each is a fair touch target.
-const _minLinkWidth = 48.0;
 
 /// How many of [names] go on each line, and how many are left for "+N".
 ({List<int> perLine, int hidden}) fitArtistNames(
@@ -16,7 +11,6 @@ const _minLinkWidth = 48.0;
   required double maxWidth,
   required int maxLines,
 }) {
-  double link(String text) => math.max(_minLinkWidth, measure(text));
   final separator = measure(_separator);
   for (var shown = names.length; shown > 1; shown--) {
     final hidden = names.length - shown;
@@ -26,8 +20,8 @@ const _minLinkWidth = 48.0;
       final isMore = i == shown;
       // A separator stays on the line of the name before it.
       final width = isMore
-          ? link('+$hidden')
-          : link(names[i]) + (i < shown - 1 || hidden > 0 ? separator : 0);
+          ? measure('+$hidden')
+          : measure(names[i]) + (i < shown - 1 || hidden > 0 ? separator : 0);
       if (used > 0 && used + width > maxWidth) {
         perLine.add(0);
         used = 0;
@@ -61,8 +55,9 @@ double measureTextWidth(BuildContext context, String text, TextStyle style) {
 }
 
 /// The artists of a song, each its own link, on at most [maxLines] lines,
-/// then "+N" for the rest. Each link is one text line high and at least 48 dp
-/// wide. An artist without an id is plain text.
+/// then "+N" for the rest. The gap between names is exactly the separator: a
+/// name is tapped on its text and the separator after it, "+N" on its text and
+/// the separator before it. An artist without an id is plain text.
 class ArtistLinksLine extends StatelessWidget {
   const new({
     super.key,
@@ -103,27 +98,31 @@ class ArtistLinksLine extends StatelessWidget {
     maxLines: maxLines,
   );
 
-  // Names and "+N" centre in their 48 dp; the separator must not, as centring
-  // drops its trailing space and pushes the bullet off the middle.
-  Widget _text(
-    String text, {
-    Color? color,
-    String? semanticsLabel,
-    TextAlign? textAlign = TextAlign.center,
-  }) => Text(
+  Widget _text(String text, {Color? color, String? semanticsLabel}) => Text(
     text,
     style: color == null ? style : style.copyWith(color: color),
     strutStyle: strutStyle,
     semanticsLabel: semanticsLabel,
-    textAlign: textAlign,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
   );
 
-  Widget _link(VoidCallback? onTap, Widget text) {
-    final box = ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: _minLinkWidth),
-      child: text,
+  /// One tap target: [text] with the separator it owns, which screen readers
+  /// skip. Only [text] is cut when the line is too narrow.
+  Widget _link(
+    VoidCallback? onTap,
+    Widget text, {
+    bool separatorBefore = false,
+    bool separatorAfter = false,
+  }) {
+    final separator = ExcludeSemantics(child: _text(_separator));
+    final box = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (separatorBefore) separator,
+        Flexible(child: text),
+        if (separatorAfter) separator,
+      ],
     );
     return onTap == null
         ? box
@@ -146,6 +145,8 @@ class ArtistLinksLine extends StatelessWidget {
           maxLines: maxLines,
         );
         final shown = artists.length - hidden;
+        // "+N" alone on its line leaves the separator with the name above.
+        final moreOwnsSeparator = hidden > 0 && perLine.last > 0;
         final more = hidden == 0
             ? null
             : _link(
@@ -156,20 +157,8 @@ class ArtistLinksLine extends StatelessWidget {
                   semanticsLabel: AppLocalizations.of(context)!
                       .mediaInfoShowAllArtists(artists.length),
                 ),
+                separatorBefore: moreOwnsSeparator,
               );
-        // Too narrow for a 48 dp name, the bullet and "+N": a plain gap
-        // leaves the name its room.
-        final tight =
-            perLine.length == 1 &&
-            shown == 1 &&
-            more != null &&
-            constraints.maxWidth <
-                _minLinkWidth +
-                    measureTextWidth(context, _separator, style) +
-                    math.max(
-                      _minLinkWidth,
-                      measureTextWidth(context, '+$hidden', style),
-                    );
         final rows = <List<Widget>>[];
         var next = 0;
         for (final count in perLine) {
@@ -179,16 +168,11 @@ class ArtistLinksLine extends StatelessWidget {
             final name = _link(
               artist.id.trim().isEmpty ? null : () => onArtistTap(artist),
               _text(artist.name),
+              separatorAfter:
+                  i < shown - 1 || (hidden > 0 && !moreOwnsSeparator),
             );
             // Only a name alone on its line can be too long for it.
             row.add(count == 1 ? Flexible(child: name) : name);
-            if (i < shown - 1 || more != null) {
-              row.add(
-                tight
-                    ? const SizedBox(width: 4)
-                    : _text(_separator, textAlign: null),
-              );
-            }
           }
           next += count;
           rows.add(row);
