@@ -310,6 +310,8 @@ void main() {
       bool autohide = false,
       SongsTableData? song,
       Stream<SongsTableData>? songs,
+      bool desktopRuntime = true,
+      DesktopWindowController? window,
     }) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
@@ -324,7 +326,7 @@ void main() {
       final container = snCreateContainerWithDatabase(
         overrides: <Override>[
           ...snAuthenticatedShellOverrides(
-            desktopRuntime: true,
+            desktopRuntime: desktopRuntime,
             playback: playback,
           ),
           appSettingsProvider.overrideWithValue(AsyncData(settings)),
@@ -333,6 +335,8 @@ void main() {
           connectivityProvider.overrideWith((_) => const Stream.empty()),
           eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
           equalizerProvider.overrideWith(FakeEqController.new),
+          if (window != null)
+            desktopWindowControllerProvider.overrideWith((ref) => window),
           if (song != null || songs != null)
             songByIdProvider.overrideWith(
               (_, _) => songs ?? Stream.value(song),
@@ -368,6 +372,35 @@ void main() {
     );
     final links = find.byType(ArtistLinksLine);
     final more = find.descendant(of: links, matching: find.textContaining('+'));
+
+    for (final desktop in [false, true]) {
+      for (final artists in [1, 3]) {
+        testWidgets(
+          'the ${desktop ? 'desktop' : 'phone'} mini player names all $artists '
+          "of a song's artists",
+          (tester) async {
+            final window = DesktopWindowController.fallback(
+              desktopRuntime: true,
+            );
+            if (desktop) await window.setMiniPlayerMode(true);
+            await pumpBar(
+              tester,
+              desktop ? const Size(560, 360) : const Size(390, 844),
+              song: artistsSong(artists),
+              desktopRuntime: desktop,
+              window: desktop ? window : null,
+            );
+            expect(
+              find.text(artists == 1 ? 'Kano' : 'Kano \u2022 G2 \u2022 G3'),
+              findsOneWidget,
+            );
+            // The phone strip's title marquee leaves a timer behind.
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pump(const Duration(seconds: 3));
+          },
+        );
+      }
+    }
 
     testWidgets('the bar links every artist and a tap opens that one', (
       tester,
