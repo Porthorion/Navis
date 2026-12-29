@@ -207,6 +207,43 @@ void main() {
     }
   }
 
+  // A loaded queue takes rows as they are: two presses in a row count the
+  // second behind the first.
+  final loaded =
+      <String, (Future<void> Function(NavisAudioHandler), List<int>)>{
+        'removeAt': (
+          (h) => Future.wait([h.removeAt(3), h.removeAt(4)]),
+          [0, 1, 2, 4],
+        ),
+        'reorderQueue': (
+          (h) => Future.wait([h.reorderQueue(0, 3), h.reorderQueue(0, 3)]),
+          [2, 0, 1, 3, 4, 5],
+        ),
+      };
+  for (final MapEntry(key: name, value: (command, want)) in loaded.entries) {
+    test('loaded queue: $name', () async {
+      final dir = await Directory.systemTemp.createTemp('navis-rows-');
+      final (handler, player, db) = await createHandler(
+        dir,
+        6,
+        savedQueueIndex: 3,
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await db.close();
+        await dir.delete(recursive: true);
+      });
+      await pumpEventQueue(times: 200);
+      await handler.play();
+      await calm(handler);
+      await command(handler);
+      await calm(handler);
+      expect(handler.snapshot.queueSongIds, ids(want), reason: 'shown');
+      expect(await savedIds(db), ids(want), reason: 'saved');
+      expectNativeMirrorsQueue(handler, player);
+    }, skip: !sqliteAvailable);
+  }
+
   // [a, b, c, d, c, f]: the copy that was pressed, not its double.
   final doubles =
       <String, (Future<void> Function(NavisAudioHandler), List<int>)>{
