@@ -59,7 +59,7 @@ class _HoldingGate extends GatedSourceResolver {
 class _FaultyQueueDao extends PlayQueueDao {
   new(super.attachedDatabase);
   Completer<void>? hold;
-  var held = Completer<void>();
+  Completer<void> held = Completer<void>();
   bool failNext = false;
 
   @override

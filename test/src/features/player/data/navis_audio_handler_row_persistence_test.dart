@@ -692,16 +692,16 @@ void main() {
       });
     }
 
-    test('on a phone it is saved as before', () async {
+    test('on a phone the place stays on the song that plays', () async {
       await restore(offline: true, desktop: false);
       ticks!.cancel();
       await handler.play();
       await wait(700);
       await handler.pause();
       await wait(400);
-      // The row of the shorter list, as release/1.5 stores it.
-      await expectSaved(20, inInclusiveRange(61000, 63000));
-      expect(dao.songReads, 0);
+      // The stored queue keeps the skipped songs, so the row is its row, not
+      // the one in the shorter list (#1472).
+      await expectSaved(40, inInclusiveRange(61000, 63000));
       dao.rows.clear();
       await handler.savePlaybackNow();
       expect(dao.rows, isEmpty);
