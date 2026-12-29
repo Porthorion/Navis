@@ -53,7 +53,7 @@ class _PlaybackRecoverySheetState
     });
     try {
       await action();
-      if (mounted) {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
         Navigator.of(context).pop();
       }
     } on Object {
@@ -75,8 +75,7 @@ class _PlaybackRecoverySheetState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final recovery = ref.read(playbackRecoveryServiceProvider);
-    return SafeArea(
-      top: false,
+    return NavisSheetScrollView(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           24,

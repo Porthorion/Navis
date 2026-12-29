@@ -67,263 +67,237 @@ Future<void> showSongContextMenu(
           final disabledColor = Theme.of(context).colorScheme.onSurface
               .withValues(alpha: 0.38);
 
-          final maxHeight = MediaQuery.of(sheetContext).size.height * 0.85;
-          return SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    SongSheetHeader(
-                      title: song.title,
-                      artist: song.artistName,
-                      album: song.albumName,
-                      coverArtId: song.coverArt,
-                      coverArtRevision: song.coverArtRevision ?? 0,
-                      isExternal: song.isExternal,
-                    ),
-                    if (_hasGenreChips(song)) ...<Widget>[
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(
-                            16,
-                            12,
-                            16,
-                            8,
-                          ),
-                          child: GenreChips(genres: song.genres!),
-                        ),
+          return NavisSheetScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SongSheetHeader(
+                  title: song.title,
+                  artist: song.artistName,
+                  album: song.albumName,
+                  coverArtId: song.coverArt,
+                  coverArtRevision: song.coverArtRevision ?? 0,
+                  isExternal: song.isExternal,
+                ),
+                if (_hasGenreChips(song)) ...<Widget>[
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        16,
+                        12,
+                        16,
+                        8,
                       ),
-                      const Divider(height: 1),
-                    ],
-                    ListTile(
-                      leading: const Icon(Icons.play_arrow_outlined),
-                      title: Text(l10n.librarySongMenuPlayNow),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        unawaited(
-                          ref.read(queueProvider.notifier).replaceWithTableData(
-                            <SongsTableData>[song],
-                          ),
+                      child: GenreChips(genres: song.genres!),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                ],
+                ListTile(
+                  leading: const Icon(Icons.play_arrow_outlined),
+                  title: Text(l10n.librarySongMenuPlayNow),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(
+                      ref.read(queueProvider.notifier).replaceWithTableData(
+                        <SongsTableData>[song],
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.queue_music_outlined),
+                  title: Text(l10n.librarySongMenuAddToQueue),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(() async {
+                      try {
+                        await ref.read(queueProvider.notifier).add(song.id);
+                      } on Object {
+                        if (!context.mounted) return;
+                        _showQueueActionToast(
+                          context,
+                          l10n.playbackActionFailed,
                         );
-                      },
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.queue_music_outlined),
-                      title: Text(l10n.librarySongMenuAddToQueue),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        unawaited(() async {
-                          try {
-                            await ref.read(queueProvider.notifier).add(song.id);
-                          } on Object {
-                            if (!context.mounted) return;
-                            _showQueueActionToast(
-                              context,
-                              l10n.playbackActionFailed,
-                            );
-                            return;
-                          }
-                          if (!context.mounted) return;
-                          _showQueueActionToast(
+                        return;
+                      }
+                      if (!context.mounted) return;
+                      _showQueueActionToast(
+                        context,
+                        l10n.librarySongAddedToQueue(song.title),
+                      );
+                    }());
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.playlist_add_outlined),
+                  title: Text(l10n.librarySongMenuPlayNext),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(() async {
+                      try {
+                        await ref
+                            .read(queueProvider.notifier)
+                            .playNext(song.id);
+                      } on Object {
+                        if (!context.mounted) return;
+                        _showQueueActionToast(
+                          context,
+                          l10n.playbackActionFailed,
+                        );
+                        return;
+                      }
+                      if (!context.mounted) return;
+                      _showQueueActionToast(
+                        context,
+                        l10n.librarySongPlayNextQueued(song.title),
+                      );
+                    }());
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  iconColor: isServerActionUnavailable ? disabledColor : null,
+                  textColor: isServerActionUnavailable ? disabledColor : null,
+                  leading: Icon(
+                    isLiked ? Icons.favorite : Icons.favorite_border,
+                  ),
+                  title: Text(isLiked ? l10n.actionLiked : l10n.actionLike),
+                  onTap: () {
+                    if (isServerActionUnavailable) {
+                      showRemoteSourceActionUnavailable(context);
+                      return;
+                    }
+                    unawaited(
+                      toggleSongStar(song.id, ref).catchError((_) {
+                        if (context.mounted) {
+                          showAppNotice(
                             context,
-                            l10n.librarySongAddedToQueue(song.title),
+                            message: l10n.albumDetailStarFailure,
+                            level: AppNoticeLevel.error,
                           );
-                        }());
-                      },
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.playlist_add_outlined),
-                      title: Text(l10n.librarySongMenuPlayNext),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        unawaited(() async {
-                          try {
-                            await ref
-                                .read(queueProvider.notifier)
-                                .playNext(song.id);
-                          } on Object {
-                            if (!context.mounted) return;
-                            _showQueueActionToast(
-                              context,
-                              l10n.playbackActionFailed,
-                            );
-                            return;
-                          }
-                          if (!context.mounted) return;
-                          _showQueueActionToast(
-                            context,
-                            l10n.librarySongPlayNextQueued(song.title),
-                          );
-                        }());
-                      },
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      iconColor: isServerActionUnavailable
-                          ? disabledColor
-                          : null,
-                      textColor: isServerActionUnavailable
-                          ? disabledColor
-                          : null,
-                      leading: Icon(
-                        isLiked ? Icons.favorite : Icons.favorite_border,
-                      ),
-                      title: Text(isLiked ? l10n.actionLiked : l10n.actionLike),
-                      onTap: () {
-                        if (isServerActionUnavailable) {
-                          showRemoteSourceActionUnavailable(context);
-                          return;
                         }
-                        unawaited(
-                          toggleSongStar(song.id, ref).catchError((_) {
-                            if (context.mounted) {
-                              showAppNotice(
-                                context,
-                                message: l10n.albumDetailStarFailure,
-                                level: AppNoticeLevel.error,
-                              );
-                            }
-                            return false;
-                          }),
-                        );
-                      },
-                    ),
-                    ListTile(
-                      iconColor: isServerActionUnavailable
-                          ? disabledColor
-                          : null,
-                      textColor: isServerActionUnavailable
-                          ? disabledColor
-                          : null,
-                      leading: const Icon(Icons.star_outline),
-                      title: Text(l10n.ratingTitle),
-                      subtitle: Text(l10n.ratingHint),
-                      trailing: isServerActionUnavailable
-                          ? IgnorePointer(
-                              child: Opacity(
-                                opacity: 0.38,
-                                child: RatingWidget(
-                                  rating: rating,
-                                  compact: true,
-                                  onChanged: (_) {},
-                                ),
-                              ),
-                            )
-                          : RatingWidget(
+                        return false;
+                      }),
+                    );
+                  },
+                ),
+                ListTile(
+                  iconColor: isServerActionUnavailable ? disabledColor : null,
+                  textColor: isServerActionUnavailable ? disabledColor : null,
+                  leading: const Icon(Icons.star_outline),
+                  title: Text(l10n.ratingTitle),
+                  subtitle: Text(l10n.ratingHint),
+                  trailing: isServerActionUnavailable
+                      ? IgnorePointer(
+                          child: Opacity(
+                            opacity: 0.38,
+                            child: RatingWidget(
                               rating: rating,
                               compact: true,
-                              onChanged: (next) {
-                                unawaited(
-                                  setSongRating(song.id, next, ref).catchError((
-                                    _,
-                                  ) {
-                                    if (context.mounted) {
-                                      showAppNotice(
-                                        context,
-                                        message: l10n.ratingUpdateFailed,
-                                        level: AppNoticeLevel.error,
-                                      );
-                                    }
-                                  }),
-                                );
-                              },
+                              onChanged: (_) {},
                             ),
-                      onTap: isServerActionUnavailable
-                          ? () => showRemoteSourceActionUnavailable(context)
-                          : null,
-                    ),
-                    if (song.artistId != null && song.artistId!.isNotEmpty)
-                      ListTile(
-                        leading: const Icon(Icons.person_outline),
-                        title: Text(l10n.librarySongMenuOpenArtist),
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          NavService.openArtistDetail(
-                            context,
-                            ref,
-                            song.artistId!,
-                            name: song.artistName,
-                          );
-                        },
-                      ),
-                    if (song.albumId != null && song.albumId!.isNotEmpty)
-                      ListTile(
-                        leading: const Icon(Icons.album_outlined),
-                        title: Text(l10n.librarySongMenuOpenAlbum),
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          NavService.openAlbumDetail(
-                            context,
-                            ref,
-                            song.albumId!,
-                            name: song.albumName,
-                            artistName: song.artistName,
-                          );
-                        },
-                      ),
-                    ListTile(
-                      leading: const Icon(Icons.playlist_add),
-                      title: Text(l10n.librarySongMenuAddToPlaylist),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        unawaited(
-                          showAddToPlaylistSheet(context, ref, <String>[
-                            song.id,
-                          ]),
-                        );
-                      },
-                    ),
-                    if (isDownloaded) ...<Widget>[
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: Icon(
-                          Icons.delete_outline,
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                        title: Text(
-                          l10n.deleteDownloadAction,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
                           ),
+                        )
+                      : RatingWidget(
+                          rating: rating,
+                          compact: true,
+                          onChanged: (next) {
+                            unawaited(
+                              setSongRating(song.id, next, ref).catchError((_) {
+                                if (context.mounted) {
+                                  showAppNotice(
+                                    context,
+                                    message: l10n.ratingUpdateFailed,
+                                    level: AppNoticeLevel.error,
+                                  );
+                                }
+                              }),
+                            );
+                          },
                         ),
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          unawaited(
-                            confirmAndDeleteDownload(context, ref, song.id),
-                          );
-                        },
-                      ),
-                    ] else if (canDownload)
-                      ListTile(
-                        iconColor: isServerActionUnavailable
-                            ? disabledColor
-                            : null,
-                        textColor: isServerActionUnavailable
-                            ? disabledColor
-                            : null,
-                        leading: const Icon(Icons.download_outlined),
-                        title: Text(l10n.downloadAction),
-                        onTap: () {
-                          if (isServerActionUnavailable) {
-                            showRemoteSourceActionUnavailable(context);
-                            return;
-                          }
-                          Navigator.of(sheetContext).pop();
-                          unawaited(
-                            downloadSongWithQualityPrompt(
-                              context,
-                              ref,
-                              song.id,
-                            ),
-                          );
-                        },
-                      ),
-                  ],
+                  onTap: isServerActionUnavailable
+                      ? () => showRemoteSourceActionUnavailable(context)
+                      : null,
                 ),
-              ),
+                if (song.artistId != null && song.artistId!.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.person_outline),
+                    title: Text(l10n.librarySongMenuOpenArtist),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      NavService.openArtistDetail(
+                        context,
+                        ref,
+                        song.artistId!,
+                        name: song.artistName,
+                      );
+                    },
+                  ),
+                if (song.albumId != null && song.albumId!.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.album_outlined),
+                    title: Text(l10n.librarySongMenuOpenAlbum),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      NavService.openAlbumDetail(
+                        context,
+                        ref,
+                        song.albumId!,
+                        name: song.albumName,
+                        artistName: song.artistName,
+                      );
+                    },
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.playlist_add),
+                  title: Text(l10n.librarySongMenuAddToPlaylist),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(
+                      showAddToPlaylistSheet(context, ref, <String>[song.id]),
+                    );
+                  },
+                ),
+                if (isDownloaded) ...<Widget>[
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: Icon(
+                      Icons.delete_outline,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    title: Text(
+                      l10n.deleteDownloadAction,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      unawaited(
+                        confirmAndDeleteDownload(context, ref, song.id),
+                      );
+                    },
+                  ),
+                ] else if (canDownload)
+                  ListTile(
+                    iconColor: isServerActionUnavailable ? disabledColor : null,
+                    textColor: isServerActionUnavailable ? disabledColor : null,
+                    leading: const Icon(Icons.download_outlined),
+                    title: Text(l10n.downloadAction),
+                    onTap: () {
+                      if (isServerActionUnavailable) {
+                        showRemoteSourceActionUnavailable(context);
+                        return;
+                      }
+                      Navigator.of(sheetContext).pop();
+                      unawaited(
+                        downloadSongWithQualityPrompt(context, ref, song.id),
+                      );
+                    },
+                  ),
+              ],
             ),
           );
         },

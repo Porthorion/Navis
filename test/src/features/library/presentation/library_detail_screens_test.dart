@@ -3489,6 +3489,92 @@ void main() {
       expect(find.text('Delete Download'), findsNothing);
       await _disposeApp(tester);
     });
+
+    // A second pop here closes the album page behind the dialog. It only shows
+    // while the dialog is still animating out, so nothing settles early.
+    for (final (name, held, dismiss) in const [
+      ('two clicks before a frame', false, false),
+      ('two clicks while the write waits', true, false),
+      ('closed by hand while the write waits', true, true),
+    ]) {
+      testWidgets('rating dialog closes once: $name', (tester) async {
+        const song = SongsTableData(
+          isProvisional: false,
+          isExternal: false,
+          id: 'rated-song',
+          title: 'Rated Track',
+          track: 1,
+        );
+        await database.into(database.songsTable).insert(song);
+        setAdaptiveTestViewport(tester, const Size(1280, 1600));
+        await tester.pumpWidget(
+          _buildApp(
+            child: const Scaffold(),
+            database: database,
+            adaptiveContext: _desktopContext,
+            overrides: [
+              albumProvider('album-1').overrideWithValue(
+                AsyncData(_albumWithSongs(const <SongsTableData>[song])),
+              ),
+            ],
+          ),
+        );
+        // The screen never stops animating, so no pumpAndSettle.
+        Future<void> settle() async {
+          await tester.pump();
+          for (var i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 200));
+          }
+        }
+
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AlbumDetailScreen(albumId: 'album-1'),
+              ),
+            );
+        await settle();
+        final click = await tester.startGesture(
+          tester.getCenter(find.widgetWithText(TrackListTile, 'Rated Track')),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryButton,
+        );
+        await click.up();
+        await settle();
+        await tester.tap(find.text('Rating'));
+        await settle();
+        Finder star(int n) => find
+            .descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(Icon),
+            )
+            .at(n - 1);
+
+        final release = Completer<void>();
+        // Not awaited: it only finishes while the test pumps.
+        if (held) unawaited(database.transaction(() => release.future));
+        await tester.tap(star(3));
+        if (dismiss) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pump();
+        } else {
+          if (held) await tester.pump(const Duration(milliseconds: 50));
+          await tester.tap(star(5));
+        }
+        release.complete();
+        await settle();
+
+        final dialogs = find.byType(AlertDialog).evaluate().length;
+        final pages = find.byType(AlbumDetailScreen).evaluate().length;
+        final stored = await database.select(database.songsTable).getSingle();
+        // Disposed first: a failure with the app still up hangs the tear down.
+        await _disposeApp(tester);
+        expect(pages, 1, reason: 'the album page was closed too');
+        expect(dialogs, 0);
+        expect(stored.userRating, dismiss ? 3 : 5);
+      });
+    }
   });
 }
 

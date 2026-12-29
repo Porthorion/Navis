@@ -2196,7 +2196,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                 unawaited(
                   setSongRating(song.id, next, ref)
                       .then((_) {
-                        if (dialogContext.mounted) {
+                        // Still mounted while it closes, so ask the route: a
+                        // second pop would close the page behind it.
+                        if (dialogContext.mounted &&
+                            (ModalRoute.of(dialogContext)?.isCurrent ??
+                                false)) {
                           Navigator.of(dialogContext).pop();
                         }
                       })

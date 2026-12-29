@@ -7,6 +7,8 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_sheet.dart';
 
+import '../../../../helpers/phone_sheet.dart';
+
 class _FakeRecoveryService implements PlaybackRecoveryService {
   int retryCalls = 0;
   int restartCalls = 0;
@@ -18,6 +20,7 @@ class _FakeRecoveryService implements PlaybackRecoveryService {
   @override
   Future<void> copyDetails() async => copyCalls++;
   int resetCalls = 0;
+  int keepDataSignOuts = 0;
 
   @override
   void retryPlayback() => retryCalls += 1;
@@ -26,10 +29,81 @@ class _FakeRecoveryService implements PlaybackRecoveryService {
   Future<void> resetLibraryCacheAndRetry() async => resetCalls += 1;
 
   @override
-  Future<void> signOut({required bool wipeLocalData}) async {}
+  Future<void> signOut({required bool wipeLocalData}) async {
+    if (!wipeLocalData) keepDataSignOuts += 1;
+  }
+}
+
+Future<void> _openSheet(
+  WidgetTester tester,
+  _FakeRecoveryService recovery,
+) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [playbackRecoveryServiceProvider.overrideWithValue(recovery)],
+      child: MaterialApp(
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => showPlaybackRecoverySheet(context),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Open'));
+  await tester.pumpAndSettle();
 }
 
 void main() {
+  for (final (size, scale) in [
+    for (final size in tightPhones) (size, 1.0),
+    (const Size(411, 731), 2.0),
+  ]) {
+    testWidgets('every recovery action can be reached at $size x$scale', (
+      tester,
+    ) async {
+      usePhone(tester, size, textScale: scale);
+      final recovery = _FakeRecoveryService();
+      await _openSheet(tester, recovery);
+
+      Future<void> tapAction(String label) async {
+        if (find.byType(BottomSheet).evaluate().isEmpty) {
+          await tester.tap(find.text('Open'));
+          await tester.pumpAndSettle();
+        }
+        await tapReachable(tester, find.text(label));
+      }
+
+      await tapAction('Retry Playback');
+      expect(recovery.retryCalls, 1);
+      await tapAction('Sign Out (Keep Local Data)');
+      expect(recovery.keepDataSignOuts, 1);
+      await tapAction('Reset Library Cache and Retry');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tapAction('Sign Out and Clear Local Data');
+      expect(find.text('Cancel'), findsOneWidget);
+    });
+  }
+
+  testWidgets('an upright phone shows the recovery sheet as before', (
+    tester,
+  ) async {
+    usePhone(tester, const Size(412, 915));
+    await _openSheet(tester, _FakeRecoveryService());
+    expect(tester.getSize(find.byType(BottomSheet)).height, 500);
+    await tester.drag(find.text('Retry Playback'), const Offset(0, 500));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
   testWidgets(
     'offers playback recovery actions and retries without replaying',
     (tester) async {
