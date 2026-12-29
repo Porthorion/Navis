@@ -7817,7 +7817,9 @@ stored with each song (`songs.artists`, schema 145, sync model '60'; null when
 the server names none, and names are never split). Song rows and album pages
 write every name (`songArtistLine`), and page filters match what the row shows.
 Artist pages match the list too, so Featured In includes releases where the
-artist is only one of a song's artists. Radio keeps its own credit line.
+artist is only one of a song's artists. Track Info lists them as chips (more
+than nine: eight and Show All); a chip opens that artist. Radio keeps its own
+credit line.
 
 Radio accepts only hosted HTTP(S) stream URLs and keeps them in handler memory,
 never `MediaItem.extras`. AzuraCast polling is derived only from `/listen/` or
