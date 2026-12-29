@@ -425,6 +425,9 @@ class _ArtistChipsState extends ConsumerState<_ArtistChips> {
     return LayoutBuilder(
       builder: (context, constraints) => Wrap(
         spacing: 8,
+        // Without it rows touch once a chip outgrows its touch padding (large
+        // text) or has none (desktop).
+        runSpacing: 4,
         children: <Widget>[
           for (final artist in shown)
             if (artist.id.trim().isEmpty)

@@ -309,4 +309,44 @@ void main() {
       0,
     );
   });
+
+  // A chip's painted box, without its touch padding.
+  List<Rect> chipRows(WidgetTester tester) {
+    final rows = <Rect>[];
+    for (var i = 0; i < chips.evaluate().length; i++) {
+      final box = tester.getRect(
+        find.descendant(of: chips.at(i), matching: find.byType(Material)).first,
+      );
+      if (rows.isEmpty || box.top > rows.last.top + 1) rows.add(box);
+    }
+    return rows;
+  }
+
+  for (final (desktop, scale) in <(bool, double)>[
+    (false, 1),
+    (false, 2),
+    (true, 1),
+  ]) {
+    testWidgets(
+      'chip rows keep a gap (desktop $desktop, scale $scale)',
+      variant: TargetPlatformVariant.only(
+        desktop ? TargetPlatform.linux : TargetPlatform.android,
+      ),
+      (tester) async {
+        await pump(
+          tester,
+          [_song(names: _names(9))],
+          desktop: desktop,
+          size: desktop ? const Size(800, 900) : const Size(360, 900),
+          textScale: scale,
+        );
+        final rows = chipRows(tester);
+        expect(rows.length, greaterThan(1));
+        final gap = rows[1].top - rows[0].bottom;
+        expect(gap, greaterThanOrEqualTo(4));
+        // Normal phone: the touch padding already spaces the rows.
+        if (!desktop && scale == 1) expect(gap, lessThanOrEqualTo(20));
+      },
+    );
+  }
 }
