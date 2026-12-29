@@ -1112,6 +1112,18 @@ void main() {
       });
     }
 
+    test('recovery fill keeps a skipped song in the saved queue', () async {
+      await start(paused: false, window: const NavisQueueWindow());
+      await handler.playFromIndex(4);
+      await idle();
+      gate.fails.add('song-1');
+      skipped.add('song-1');
+      active().rejectNextSeek = true;
+      await handler.seek(const Duration(seconds: 30));
+      await idle();
+      expect(await saved(), six, reason: 'saved queue');
+    });
+
     /// Screen, player and restart all hold [ids], on [current].
     Future<void> expectCut(List<String> ids, String current) async {
       await check(ids, audible: current);
