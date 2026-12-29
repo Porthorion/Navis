@@ -1725,6 +1725,10 @@ extension _NavisMediaSession on NavisAudioHandler {
         mediaItem: item,
       );
     }
+    if (_insertStart case final start?
+        when identical(_queueItems[index], start.item)) {
+      _insertStart = (item: item, transport: start.transport, seek: start.seek);
+    }
     _queueItems.replaceAt(index, item);
   }
 

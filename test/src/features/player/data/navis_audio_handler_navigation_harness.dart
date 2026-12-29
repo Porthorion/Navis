@@ -1688,7 +1688,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   @override
   Future<void> seek(Duration? position, {int? index}) => _mutate(() async {
-    seekCalls++;
+    final call = ++seekCalls;
     if (rejectNextSeek) {
       rejectNextSeek = false;
       throw StateError('native seek failed');
@@ -1701,6 +1701,8 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
         entered.complete();
       }
       await gate.future;
+      // A real player moves before it answers: a newer seek stays.
+      if (call != seekCalls) return;
     }
     if (state == ProcessingState.loading) return;
     if (exoEndedSeek && state == ProcessingState.completed && index != null) {

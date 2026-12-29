@@ -832,6 +832,13 @@ class NavisAudioHandler extends BaseAudioHandler
   Duration? _remotePlaybackStallPosition;
   Duration? _remotePlaybackStallBufferedPosition;
   bool _remotePlaybackRecoveryInProgress = false;
+
+  /// The row an add to an ended queue is starting, while that seek is
+  /// unanswered.
+  ({MediaItem item, int transport, Object seek})? _insertStart;
+
+  /// An add to a playing queue is inserting and has yet to start its row.
+  bool _insertStartsRow = false;
   final Set<String> _remotePlaybackRecoveryAttempts = <String>{};
   final Set<String> _firstByteAllowanceUsed = <String>{};
   bool _isDucked = false;
@@ -959,6 +966,7 @@ class NavisAudioHandler extends BaseAudioHandler
   Duration get _seekBufferingRecoveryTimeout => _timeouts.seekBufferingRecovery;
   Duration get _playerResetTimeout => _timeouts.reset;
   Duration get _playerControlTimeout => _timeouts.control;
+  static const _supersededSeekGrace = Duration(milliseconds: 250);
   int _loadGeneration = 0;
   int _activeLoadGeneration = 0;
   String? _loadingSongId;
@@ -2499,6 +2507,7 @@ class NavisAudioHandler extends BaseAudioHandler
       () => <String, Object?>{'action': 'addToQueue', 'count': songIds.length},
     );
     final asked = _transportGeneration;
+    final userIntent = _userPlaybackIntent;
     final rows = _askedRows;
     return _enqueueQueueEdit(
       leaves: rows == null ? null : [...rows, ...songIds],
@@ -2531,6 +2540,7 @@ class NavisAudioHandler extends BaseAudioHandler
           songIds.map(_DeferredQueueEntry.new).toList(growable: false),
           token: token,
           context: 'add to queue',
+          userIntent: userIntent,
         );
       },
     );
@@ -2783,6 +2793,7 @@ class NavisAudioHandler extends BaseAudioHandler
       () => <String, Object?>{'action': 'playNext', 'count': songIds.length},
     );
     final asked = _transportGeneration;
+    final userIntent = _userPlaybackIntent;
     return _enqueueQueueEdit(leaves: null, (token) async {
       final expanded = (await _expandMatchFlowIds(
         songIds,
@@ -2860,7 +2871,8 @@ class NavisAudioHandler extends BaseAudioHandler
       if (prepared.isEmpty) return;
 
       final wasPlayingBeforeMutation = _player.playing;
-      final currentIndex = (_player.currentIndex ?? 0).clamp(
+      // Behind a row that is being started, not the one the queue ended on.
+      final currentIndex = (_insertStartRow ?? _player.currentIndex ?? 0).clamp(
         0,
         _queueItems.length - 1,
       );
@@ -2869,6 +2881,7 @@ class NavisAudioHandler extends BaseAudioHandler
           _player.processingState == ProcessingState.completed;
       final originalRanks = _originalRanksFor(_logicalQueueIds);
       final originalOrder = _originalOrder;
+      _insertStartsRow = wasPlayingBeforeMutation;
       final inserted = await _applyMaterialisedInsert(
         prepared,
         at: insertAt,
@@ -2876,7 +2889,8 @@ class NavisAudioHandler extends BaseAudioHandler
       );
       if (inserted.isEmpty) return;
       if (originalRanks != null && originalOrder != null) {
-        // Record duplicates before occurrence matching can confuse new and old.
+        // Record duplicates before occurrence matching can confuse new and
+        // old.
         _originalOrder = List<String>.of(originalOrder)
           ..insertAll(
             originalRanks[_deferredHead.length + currentIndex] + 1,
@@ -2884,10 +2898,11 @@ class NavisAudioHandler extends BaseAudioHandler
           );
       }
 
-      await _resumeInsertedItemIfCompleted(
+      _resumeInsertedItemIfCompleted(
         wasPlayingBeforeMutation: wasPlayingBeforeMutation,
         queueWasCompletedBeforeInsertion: queueWasCompletedBeforeInsertion,
         firstInsertedIndex: insertAt,
+        userIntent: userIntent,
       );
       _afterQueueEdit(context: 'play next');
     });
@@ -3510,13 +3525,8 @@ class NavisAudioHandler extends BaseAudioHandler
           await seek(Duration.zero);
           return;
         }
-        await _seekPlayerToIndex(0);
+        if (!await _seekOutOfEndedQueue(0, transportGeneration)) return;
         if (!_isCurrentTransportIntent(transportGeneration)) return;
-        final inactiveDeck = _crossfadePlayer;
-        if (inactiveDeck != null) {
-          await inactiveDeck.seek(Duration.zero, index: 0);
-          if (!_isCurrentTransportIntent(transportGeneration)) return;
-        }
       }
     }
 
@@ -3702,6 +3712,10 @@ class NavisAudioHandler extends BaseAudioHandler
         !_previewMatchesRelease(position, bridge: plan == _SeekPlan.bridge)) {
       cancelSeekPreview();
     }
+    // A failure held for the seek this one replaces goes on to this one.
+    final held = _pendingSeek != null && pending?.songId == songId
+        ? pending
+        : null;
     final generation = _supersedeTransportIntent(preserveSeek: true);
     _cancelPendingSeek();
     final request = _PendingSeek(
@@ -3722,6 +3736,15 @@ class NavisAudioHandler extends BaseAudioHandler
     );
     _seekFailureBlocksRecovery = false;
     _pendingSeek = _lastSeek = request;
+    if (held != null) {
+      _pendingRemoteRecovery = (
+        generation: generation,
+        songId: songId,
+        position: request.position,
+        autoPlay: held.autoPlay,
+        requested: true,
+      );
+    }
     _playerRangeStart = (songId: songId, position: request.position);
     _transportTrace.record(
       'seekRequest',
@@ -3828,6 +3851,13 @@ class NavisAudioHandler extends BaseAudioHandler
         if (identical(_pendingSeek, request)) {
           cancelSeekPreview();
           _pendingSeek = null;
+          // A failure that came during the seek: recover it, unless the song
+          // plays again.
+          if (_remoteSourceFailed) {
+            _rearmHeldRemoteRecovery();
+          } else {
+            _pendingRemoteRecovery = null;
+          }
           _broadcastPlaybackState();
           _emitSnapshot();
         }
@@ -4489,6 +4519,10 @@ class NavisAudioHandler extends BaseAudioHandler
 
   @visibleForTesting
   bool get debugRemoteStallTimerArmed => _remotePlaybackStallTimer != null;
+
+  /// The rows before the first one the player holds.
+  @visibleForTesting
+  int get debugDeferredHeadLength => _deferredHead.length;
 
   /// Gives queue entry [index] a transcode offset, as an offset seek would.
   @visibleForTesting
