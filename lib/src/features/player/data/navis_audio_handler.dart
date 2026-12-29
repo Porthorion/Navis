@@ -1685,6 +1685,8 @@ class NavisAudioHandler extends BaseAudioHandler
       // The list is whole and is the stored one, whatever a fill left.
       _openFill = null;
       _storedQueueStale = false;
+      // Clears at once; only the loop mode sync is left running.
+      unawaited(_clearDeferredTail());
       _queueItems
         ..clear()
         ..addAll(queuedSongs.map(_mediaItemForSong));
@@ -1706,6 +1708,21 @@ class NavisAudioHandler extends BaseAudioHandler
     _PreparedQueueItem? restoredStartItem;
     final loadToken = token ?? OperationToken();
     var row = startIndex;
+    // A refused restore ends its load, or it stays "loading" for good, and
+    // lists the saved queue again. The saved song is away, not failed.
+    Future<void> refuse(String outcome, [String? reason]) async {
+      if (!_isActiveLoadGeneration(generation)) return;
+      _completeQueueLoad(generation, failed: true);
+      await _restoreQueueFromDisk(
+        token: token,
+        ownershipGeneration: generation,
+        prepareSources: false,
+      );
+      if (!_isActiveLoadGeneration(generation)) return;
+      _queueRestoreOutcome = outcome;
+      _queueRestoreDeferredReason = reason;
+    }
+
     try {
       _activeLoadGeneration = generation;
       _pendingLogicalQueueSongIds = List<String>.unmodifiable(
@@ -1745,14 +1762,11 @@ class NavisAudioHandler extends BaseAudioHandler
       startIndex = row;
     } on PlaybackSourceUnavailableException catch (error) {
       token?.checkCancelled();
-      _clearPendingLogicalQueue();
-      _queueRestoreOutcome = 'deferred_auth';
-      _queueRestoreDeferredReason = error.message;
       AppLogger.warning(
         'Playback queue restore deferred until a playback source is '
         'available: ${error.message}',
       );
-      return;
+      return await refuse('deferred_auth', error.message);
     } on OperationCancelledException {
       // A newer queue command owns the player, the pending logical queue and
       // the saved queue; leave all of them intact.
@@ -1763,9 +1777,7 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     } on TimeoutException {
       token?.checkCancelled();
-      await _restoreQueueFromDisk(token: token, prepareSources: false);
-      _queueRestoreOutcome = 'timeout';
-      return;
+      return await refuse('timeout');
     } on Object catch (error, stackTrace) {
       token?.checkCancelled();
       // A song Play moved on to must not cost the saved queue.

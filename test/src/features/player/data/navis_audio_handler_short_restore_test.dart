@@ -63,15 +63,20 @@ void main() {
     bool desktop = false,
     List<String> away = const ['song-1'],
     bool history = false,
+    List<String>? queued,
+    NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
+    Set<String>? hung,
   }) async {
     directory = await Directory.systemTemp.createTemp('navis-short-');
-    all = [for (var i = 0; i < count; i++) 'song-$i'];
+    all = queued ?? [for (var i = 0; i < count; i++) 'song-$i'];
     (handler, _, db) = await createHandler(
       directory,
       count,
       desktopRuntimeOverride: desktop,
       readCanStream: () => false,
       rebuiltPlayers: <ControllableAudioPlayer>[],
+      timeouts: timeouts,
+      hungLoadSongs: hung,
       wrapResolver: (base) => resolver = _HeldResolver(base),
       seed: (db) async {
         await db.playQueueDao.saveQueue(
@@ -235,9 +240,7 @@ void main() {
           'them once it is back', () async {
         await start(desktop: desktop, away: ['song-4'], history: true);
         await handler.prepare();
-        // A deferred restore stays "loading", as before.
-        await pumpEventQueue(times: 100);
-        await handler.debugFlushQueuePersistence();
+        await idle();
         expect(player().isPlaying, isFalse);
         await expectStored(row: 4, positionMs: 12000);
         await db.cacheDao.upsertCachedTrack(
@@ -269,9 +272,7 @@ void main() {
           await pumpEventQueue(times: 100);
           resolver.gate.complete();
           await Future.wait([play, wins]);
-          // Paused mid-search, the restore is deferred and stays "loading".
-          await pumpEventQueue(times: 100);
-          await handler.debugFlushQueuePersistence();
+          await idle();
           expect(player().isPlaying, isFalse);
           await expectStored(row: 4, positionMs: 12000);
         });
@@ -340,6 +341,88 @@ void main() {
       });
     });
   }
+
+  group('a refused restore ends the load:', () {
+    /// Nothing is loading, the whole queue is listed and saved, and the shown
+    /// song, its row and place are those from before the try.
+    Future<void> expectKept({required int row, required String outcome}) async {
+      await idle();
+      expect(handler.snapshot.queueSongIds, all, reason: 'screen');
+      expect(handler.snapshot.currentSongId, all[row], reason: 'screen');
+      expect(handler.playbackState.value.queueIndex, row, reason: 'shown row');
+      expect(player().isPlaying, isFalse);
+      expect(handler.playbackState.value.playing, isFalse, reason: 'button');
+      expect(handler.snapshot.position.inMilliseconds, 12000);
+      // A load that hung did fail; a song that is away did not.
+      if (outcome == 'deferred_auth') {
+        expect(handler.snapshot.lastFailedSongId, isNull);
+      }
+      final diagnostics = handler.collectPlaybackDiagnostics();
+      expect(diagnostics['queueRestoreOutcome'], outcome);
+      expect(
+        diagnostics['queueRestoreDeferredReason'],
+        outcome == 'deferred_auth' ? isNotNull : isNull,
+      );
+      await expectStored(row: row, positionMs: 12000);
+    }
+
+    for (final (count, row) in [(3, 1), (6, 4), (65, 40)]) {
+      final everything = [for (var i = 0; i < count; i++) 'song-$i'];
+
+      test('seek returns, $count songs', () async {
+        await start(count: count, row: row, away: ['song-$row']);
+        await handler
+            .seek(const Duration(seconds: 30))
+            .timeout(const Duration(seconds: 20));
+        await idle();
+        // Seek's own recovery goes on to the next song, listed as after Play.
+        expect(player().isPlaying, isFalse);
+        await expectQueue('song-${row + 1}', gone: ['song-$row']);
+      });
+
+      test('Play with every song away, $count songs', () async {
+        await start(count: count, row: row, away: everything);
+        await handler.play();
+        await expectKept(row: row, outcome: 'deferred_auth');
+      });
+
+      test('Remove, $count songs', () async {
+        await start(count: count, row: row, away: ['song-$row']);
+        // Only the fake player throws here, having no source to remove, so
+        // the queue stays as it was.
+        await expectLater(handler.removeAt(0), throwsRangeError);
+        await expectKept(row: row, outcome: 'deferred_auth');
+      });
+
+      test('a load that hangs, $count songs', () async {
+        final hung = {'song-$row'};
+        await start(
+          count: count,
+          row: row,
+          away: [],
+          hung: hung,
+          timeouts: const NavisPlaybackTimeouts(
+            load: Duration(milliseconds: 100),
+          ),
+        );
+        await handler.play();
+        await expectKept(row: row, outcome: 'timeout');
+        hung.clear();
+        await handler.play();
+        expect(handler.snapshot.position.inMilliseconds, 12000);
+        await expectQueue(all[row], gone: []);
+      });
+    }
+
+    test('a song queued twice keeps the saved row', () async {
+      final queued = [
+        for (final i in [0, 4, 2, 3, 4, 5]) 'song-$i',
+      ];
+      await start(queued: queued, away: queued);
+      await handler.play();
+      await expectKept(row: 4, outcome: 'deferred_auth');
+    });
+  });
 
   /// A mix keeps the current song alone while the restore's rest still waits
   /// to be filled (#1472).
