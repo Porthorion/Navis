@@ -2355,7 +2355,8 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
   ) {
     if (details.artists.isNotEmpty) return details.artists;
     final agreed = agreedSongArtists(songs.map((song) => song.artists));
-    if (agreed.isNotEmpty) return agreed;
+    // One name alone does not outrank the album's own artist.
+    if (agreed.length > 1) return agreed;
     final id = details.artistId;
     final name = details.artistName;
     if (id == null || id.isEmpty || name == null || name.isEmpty) {
@@ -2432,17 +2433,22 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                   name: artist.name,
                 ),
           enableFeedback: false,
-          onLongPress: withLongPressHaptic(
-            () => unawaited(showArtistContextMenu(context, ref, artist.id)),
-          ),
-          onSecondaryTapDown: (details) => unawaited(
-            showArtistContextMenu(
-              context,
-              ref,
-              artist.id,
-              anchor: details.globalPosition,
-            ),
-          ),
+          onLongPress: artist.id.isEmpty
+              ? null
+              : withLongPressHaptic(
+                  () =>
+                      unawaited(showArtistContextMenu(context, ref, artist.id)),
+                ),
+          onSecondaryTapDown: artist.id.isEmpty
+              ? null
+              : (details) => unawaited(
+                  showArtistContextMenu(
+                    context,
+                    ref,
+                    artist.id,
+                    anchor: details.globalPosition,
+                  ),
+                ),
           child: Text(artist.name, style: textStyle),
         ),
       );

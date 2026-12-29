@@ -1536,6 +1536,66 @@ void main() {
       await _disposeApp(tester);
     });
 
+    group('album header artists from the songs', () {
+      Future<void> pumpWithSongArtists(
+        WidgetTester tester,
+        List<ArtistRef> artists,
+      ) async {
+        setAdaptiveTestViewport(tester, const Size(1032, 1032));
+        await _pumpAlbumDetail(
+          tester,
+          database: database,
+          adaptiveContext: _tabletContext,
+          album: _albumWithSongs(<SongsTableData>[
+            SongsTableData(
+              isProvisional: false,
+              isExternal: false,
+              id: 'a-1',
+              title: 'Track',
+              artists: artists,
+            ),
+          ]),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      InkWell chip(WidgetTester tester, String name) => tester.widget<InkWell>(
+        find
+            .ancestor(of: find.text(name), matching: find.byType(InkWell))
+            .first,
+      );
+
+      testWidgets('an artist without an id has no menu', (tester) async {
+        await pumpWithSongArtists(tester, const <ArtistRef>[
+          ArtistRef(id: 'artist-1', name: 'Known'),
+          ArtistRef(id: '', name: 'No Id'),
+        ]);
+
+        expect(chip(tester, 'Known').onLongPress, isNotNull);
+        final noId = chip(tester, 'No Id');
+        expect(noId.onTap, isNull);
+        expect(noId.onLongPress, isNull);
+        expect(noId.onSecondaryTapDown, isNull);
+        await _disposeApp(tester);
+      });
+
+      testWidgets('one song artist leaves the album artist', (tester) async {
+        await pumpWithSongArtists(tester, const <ArtistRef>[
+          ArtistRef(id: 'artist-2', name: 'Guest'),
+        ]);
+
+        expect(
+          find.ancestor(
+            of: find.text('Artist 1'),
+            matching: find.byType(InkWell),
+          ),
+          findsWidgets,
+        );
+        expect(find.text('Guest'), findsNothing);
+        await _disposeApp(tester);
+      });
+    });
+
     group('album header row on wide panes', () {
       const header = ValueKey<String>('albumDetailDesktopHeader');
       final tracks = <SongsTableData>[
