@@ -143,12 +143,16 @@ class _TestServerConfigNotifier extends ServerConfigNotifier {
   /// The last second-address write: `(url, isInternal, fingerprint)`.
   ({String? url, bool isInternal, ServerFingerprint? fingerprint})? edit;
 
+  /// Holds a second-address write until completed.
+  Completer<void>? writeGate;
+
   @override
   Future<void> updateAlternateAddress(
     String? url, {
     required bool isInternal,
     ServerFingerprint? fingerprint,
   }) async {
+    await writeGate?.future;
     edit = (url: url, isInternal: isInternal, fingerprint: fingerprint);
     _initial = _initial?.copyWith(
       alternateUrl: url,
@@ -446,6 +450,35 @@ void main() {
       ];
       expect(order, [...order]..sort());
     });
+
+    for (final button in const ['Save', 'Remove']) {
+      testWidgets('$button ends while the sheet is dragged away: the page '
+          'stays', (tester) async {
+        final fakes = await pumpAddresses(tester, twoAddresses);
+        final gate = fakes.notifier.writeGate = Completer<void>();
+        await tester.ensureVisible(find.text('Edit second address'));
+        await tester.tap(find.text('Edit second address'));
+        await tester.pumpAndSettle();
+        final target = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(button),
+        );
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pump();
+        await tester.fling(
+          find.byType(BottomSheet),
+          const Offset(0, 600),
+          3000,
+        );
+        gate.complete();
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(fakes.notifier.edit, isNotNull);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(ServerSettingsScreen), findsOneWidget);
+      });
+    }
 
     testWidgets('large text: no overflow, single 48 dp role targets', (
       tester,

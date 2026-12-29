@@ -597,7 +597,9 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
             isInternal: _isHome,
             fingerprint: fingerprint,
           );
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop(true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -609,7 +611,9 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
       await ref
           .read(serverConfigProvider.notifier)
           .updateAlternateAddress(null, isInternal: false);
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop(true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
