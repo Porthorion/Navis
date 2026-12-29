@@ -10,7 +10,9 @@ import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/auto/data/auto_media_id.dart';
+import 'package:navis/src/database/daos/play_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart' as schema;
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 
@@ -49,6 +51,42 @@ class _HoldingGate extends GatedSourceResolver {
       allowStreaming: allowStreaming,
       transcodeOffset: transcodeOffset,
       fastSeekBridge: fastSeekBridge,
+    );
+  }
+}
+
+/// Holds the next queue save until released, or fails it.
+class _FaultyQueueDao extends PlayQueueDao {
+  new(super.attachedDatabase);
+  Completer<void>? hold;
+  var held = Completer<void>();
+  bool failNext = false;
+
+  @override
+  Future<void> saveQueue({
+    int? currentIndex,
+    required List<String> songIds,
+    schema.ShuffleMode shuffleMode = schema.ShuffleMode.off,
+    schema.RepeatMode repeatMode = schema.RepeatMode.off,
+    int positionMs = 0,
+    List<int>? originalOrder,
+  }) async {
+    if (hold case final release?) {
+      hold = null;
+      held.complete();
+      await release.future;
+    }
+    if (failNext) {
+      failNext = false;
+      throw StateError('disk full');
+    }
+    await super.saveQueue(
+      currentIndex: currentIndex,
+      songIds: songIds,
+      shuffleMode: shuffleMode,
+      repeatMode: repeatMode,
+      positionMs: positionMs,
+      originalOrder: originalOrder,
     );
   }
 }
@@ -110,6 +148,7 @@ void main() {
       bool? ios,
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
       bool? desktop,
+      PlayQueueDao Function(NavisDatabase)? queueDao,
     }) async {
       directory = await Directory.systemTemp.createTemp('navis-i1472-');
       (handler, _, db) = await createHandler(
@@ -120,6 +159,7 @@ void main() {
         iosRuntimeOverride: ios,
         desktopRuntimeOverride: desktop,
         timeouts: timeouts,
+        createPlayQueueDao: queueDao,
         rebuiltPlayers: <ControllableAudioPlayer>[],
         wrapResolver: (base) => gate = _HoldingGate(base),
       );
@@ -511,6 +551,24 @@ void main() {
       expect(active().isPlaying, isFalse);
     });
 
+    test('Stop after the player advanced during the fill', () async {
+      await start(paused: false);
+      final release = await landAndHoldFill(4, 'song-3');
+      active().moveTo(1);
+      await pumpEventQueue();
+      final shown = <String?>[];
+      final sub = handler.mediaItem.listen((item) => shown.add(item?.id));
+      await pumpEventQueue();
+      shown.clear(); // the replayed value, from before Stop
+      await handler.stop();
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-5');
+      await sub.cancel();
+      expect(shown, everyElement('song-5'));
+      expect(await saved(), six);
+    });
+
     for (final fails in [false, true]) {
       test('a third tap while a batch insert is held, fails=$fails', () async {
         await start();
@@ -883,6 +941,47 @@ void main() {
       expect(again.snapshot.currentSongId, 'song-3');
     });
 
+    test('Clear while a new queue is being saved', () async {
+      late _FaultyQueueDao dao;
+      await start(count: 12, queueDao: (db) => dao = _FaultyQueueDao(db));
+      asked = [];
+      final release = dao.hold = Completer<void>();
+      final work = outcome(
+        handler.replaceQueue(six, startIndex: 2, expandMatchFlows: false),
+      );
+      await dao.held.future;
+      final published = <int>[];
+      final sub = handler.queue.listen((items) => published.add(items.length));
+      await pumpEventQueue();
+      published.clear();
+      final clear = handler.clearQueue();
+      release.complete();
+      await Future.wait([work, clear]);
+      await idle();
+      await sub.cancel();
+      expect(published, everyElement(0), reason: 'the old queue came back');
+      expect(await saved(), isEmpty);
+      final again = await restartOnPhone(12);
+      expect(again.snapshot.queueSongIds, isEmpty);
+    });
+
+    test('phone: the place saved after a failed queue save', () async {
+      late _FaultyQueueDao dao;
+      await start(desktop: false, queueDao: (db) => dao = _FaultyQueueDao(db));
+      await handler.playFromIndex(3);
+      await idle();
+      asked = six.sublist(1);
+      dao.failNext = true;
+      await handler.removeAt(0);
+      await until(() => !dao.failNext);
+      await handler.seek(const Duration(seconds: 30));
+      await handler.pause();
+      await savedPlace();
+      expect(await saved(), six, reason: 'the save of the removal failed');
+      final again = await restartOnPhone(6);
+      expect(again.snapshot.currentSongId, 'song-3');
+    });
+
     // Android Auto resume restores outside the queue lane: the lane is idle
     // while its first song loads.
     test('a lane job ending during a restore outside the lane', () async {
@@ -903,6 +1002,34 @@ void main() {
       load.complete();
       await work;
       await idle();
+      await check(ids, audible: 'song-0');
+    });
+
+    // A restored queue's fill that is cancelled while it waits for the lane
+    // never runs, and its own token is never cancelled.
+    test('a restore fill cancelled while it waits for the lane', () async {
+      final ids = [for (var i = 0; i < 70; i++) 'song-$i'];
+      await start(ids: ids, count: 71, window: const NavisQueueWindow());
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      final player = active();
+      final load = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final work = outcome(handler.playFromMediaId(AutoMediaRoot.resumeQueue));
+      await entered.future;
+      // An edit holds the lane, so the fill queues up behind it.
+      final held = gate.hold('song-70');
+      // The retain below cancels the edit too.
+      final edit = outcome(
+        handler.addToQueue(['song-70'], expandMatchFlows: false),
+      );
+      await gate.entries['song-70']!.future;
+      load.complete();
+      await work;
+      final retain = handler.retainCurrentSongAsQueue('  ');
+      held.complete();
+      await Future.wait([edit, retain]);
+      await calm();
+      expect(handler.snapshot.isLoading, isFalse, reason: 'still loading');
       await check(ids, audible: 'song-0');
     });
 
