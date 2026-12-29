@@ -35,9 +35,15 @@ SongsTableCompanion _song(
   String? artistName,
   String? albumId,
   String? albumName,
+  List<ArtistRef>? artists,
+  bool provisional = false,
+  DateTime? deletedAt,
 }) => SongsTableCompanion.insert(
   id: id,
   title: title,
+  artists: Value(artists),
+  isProvisional: Value(provisional),
+  serverDeletedAt: Value(deletedAt),
   artistId: Value(artistId),
   artistName: Value(artistName),
   albumId: Value(albumId),
@@ -351,6 +357,157 @@ void main() {
     });
     await expectBucketsMatchFullScan('sq');
     await expectBucketsMatchFullScan('other');
+  });
+
+  group('songs that list the artist', () {
+    const guest = ArtistRef(id: 'guest', name: 'Guest');
+
+    Future<List<String>> songsBy(String artistId) async => [
+      for (final song
+          in await database.libraryDao.watchSongsByArtist(artistId).first)
+        song.id,
+    ]..sort();
+
+    // Inserted directly: the sync upsert normalizes the flags.
+    Future<void> insert(List<SongsTableCompanion> songs) =>
+        database.batch((batch) => batch.insertAll(database.songsTable, songs));
+
+    Future<void> addFeature() async {
+      // No artists row for the guest: getArtists lists album artists only.
+      await insert([
+        _song(
+          'feature',
+          'Feature',
+          artistId: 'other',
+          albumId: 'unrelated',
+          artists: const [
+            ArtistRef(id: 'other', name: 'Other'),
+            guest,
+          ],
+        ),
+        _song('rest', 'Rest', artistId: 'other', albumId: 'unrelated'),
+        _song(
+          'gone',
+          'Gone',
+          artistId: 'other',
+          albumId: 'by-id',
+          artists: const [guest],
+          deletedAt: DateTime(2026),
+        ),
+        _song(
+          'preview',
+          'Preview',
+          artistId: 'other',
+          albumId: 'by-id',
+          artists: const [guest],
+          provisional: true,
+        ),
+      ]);
+    }
+
+    test('the id matches exactly, whatever characters it holds', () async {
+      const ids = ['1', '12', 'a"b', r'a\b', '100%', 'a_b', 'axb', 'bjørk-東京'];
+      await insert([
+        for (final (i, id) in ids.indexed)
+          _song(
+            's$i',
+            'S$i',
+            artistId: 'other',
+            artists: [ArtistRef(id: id, name: 'N')],
+          ),
+        _song(
+          'trap',
+          'Trap',
+          artistId: 'other',
+          artists: const [ArtistRef(id: 'x', name: '"id":"1"')],
+        ),
+        _song(
+          'nameless',
+          'No id',
+          artists: const [ArtistRef(id: '', name: 'N')],
+        ),
+        _song('nolist', 'No list', artistId: 'other'),
+      ]);
+      for (final (i, id) in ids.indexed) {
+        expect(await songsBy(id), ['s$i'], reason: id);
+      }
+      expect(await songsBy(''), isEmpty);
+    });
+
+    test('a feature lands in Featured In, never in the main albums', () async {
+      await addFeature();
+      expect(await songsBy('guest'), ['feature']);
+      final buckets = await database.libraryDao
+          .watchArtistAlbumBuckets('guest')
+          .first;
+      expect(buckets.primaryAlbums, isEmpty);
+      expect(buckets.featuredInAlbums.map((a) => a.id), ['unrelated']);
+      await expectBucketsMatchFullScan('guest');
+      // Android Auto's artist node reads this: own albums only.
+      expect(
+        await database.libraryDao.watchAlbumsByArtist('guest').first,
+        isEmpty,
+      );
+    });
+
+    test('an own album stays in the main albums', () async {
+      await insert([
+        _song(
+          'own',
+          'Own',
+          artistId: 'other',
+          albumId: 'by-id',
+          artists: const [ArtistRef(id: 'sq', name: 'Square Enix Music')],
+        ),
+      ]);
+      final buckets = await database.libraryDao
+          .watchArtistAlbumBuckets('sq')
+          .first;
+      expect(buckets.primaryAlbums.map((a) => a.id), contains('by-id'));
+      expect(
+        buckets.featuredInAlbums.map((a) => a.id),
+        isNot(contains('by-id')),
+      );
+    });
+
+    test(
+      'playback holds only the features when there is nothing else',
+      () async {
+        await addFeature();
+        final snapshot = await database.libraryDao.getArtistPlaybackSnapshot(
+          'guest',
+        );
+        expect(snapshot.albums, isEmpty);
+        expect(snapshot.songs.map((s) => s.id), ['feature']);
+      },
+    );
+
+    test('playback is unchanged for an artist with songs or albums', () async {
+      await insert([
+        _song(
+          'feature',
+          'Feature',
+          artistId: 'other',
+          albumId: 'unrelated',
+          artists: const [ArtistRef(id: 'sq', name: 'Square Enix Music')],
+        ),
+      ]);
+      final withSongs = await database.libraryDao.getArtistPlaybackSnapshot(
+        'sq',
+      );
+      expect(withSongs.songs.map((s) => s.id), ['guest']);
+      expect(withSongs.albums.map((a) => a.id), isNot(contains('unrelated')));
+
+      // Album artist whose tracks are all credited to others.
+      await (database.delete(
+        database.songsTable,
+      )..where((t) => t.id.equals('guest'))).go();
+      final albumOnly = await database.libraryDao.getArtistPlaybackSnapshot(
+        'sq',
+      );
+      expect(albumOnly.albums.map((a) => a.id), contains('by-id'));
+      expect(albumOnly.songs.map((s) => s.id), isNot(contains('feature')));
+    });
   });
 
   test(
