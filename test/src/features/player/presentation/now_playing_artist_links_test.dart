@@ -248,6 +248,21 @@ void main() {
       expect(find.text('artist a1'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
+    testWidgets('the folded album keeps the share one artist leaves it', (
+      tester,
+    ) async {
+      const size = Size(320, 568);
+      await _pump(tester, _artists(1), size: size, textScale: 2);
+      final alone = tester.getSize(find.text('Isolation').first).width;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pump(tester, _artists(24), size: size, textScale: 2);
+      expect(
+        tester.getSize(find.text('Isolation').first).width,
+        greaterThanOrEqualTo(alone),
+      );
+      expect(tester.getSize(_links.first).width, greaterThanOrEqualTo(48));
+    }, skip: !sqliteAvailable);
+
     testWidgets('the bullet sits midway between its names', (tester) async {
       await _pump(tester, _artists(3));
       final separator = tester.renderObject<RenderParagraph>(
@@ -306,6 +321,7 @@ void main() {
           ('320x568 at 200%', const Size(320, 568), 2, false, false, 1),
           ('landscape', const Size(844, 390), 1, false, false, 1),
           ('tablet portrait', const Size(800, 1280), 1, false, false, 2),
+          ('tablet landscape', const Size(1280, 800), 1, false, false, 1),
           ('tablet pane', const Size(633, 669), 1, true, false, 0),
         ]) {
       testWidgets('24 artists at $name keep the album and 48 dp links', (
@@ -331,6 +347,12 @@ void main() {
           expect(link.overlaps(album), isFalse);
         }
         expect(find.textContaining('+'), findsOneWidget);
+        if (lines != 1) return;
+        // One line of links leaves the controls where one artist has them.
+        final many = _transport(tester);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _pump(tester, _artists(1), size: size, textScale: scale);
+        expect(_transport(tester), many);
       }, skip: !sqliteAvailable);
     }
   });

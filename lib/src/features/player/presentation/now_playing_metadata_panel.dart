@@ -237,8 +237,9 @@ class _TrackInfo extends StatelessWidget {
         if (songLinks != null && !foldAlbum)
           songLinks
         else if (songLinks != null)
-          // The links take what the album does not need of the one line: at
-          // least half of it, and room for one name and "+N".
+          // The links take what the album does not need of the one line, and
+          // at least half of it, so the album keeps the share it has beside
+          // one artist.
           LayoutBuilder(
             builder: (context, constraints) {
               final separator = measureTextWidth(
@@ -249,18 +250,11 @@ class _TrackInfo extends StatelessWidget {
               final room = constraints.maxWidth - separator;
               final linksRoom = album.isEmpty
                   ? constraints.maxWidth
-                  : math.max(
-                      room -
-                          math.min(
-                            measureTextWidth(context, album, artistStyle),
-                            room / 2,
-                          ),
-                      ArtistLinksLine.minWidth(
-                        context,
-                        artists: songArtists!,
-                        style: artistStyle,
-                      ),
-                    );
+                  : room -
+                        math.min(
+                          measureTextWidth(context, album, artistStyle),
+                          room / 2,
+                        );
               return foldedLine(
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: linksRoom),

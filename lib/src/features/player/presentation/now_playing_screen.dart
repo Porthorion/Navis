@@ -2259,6 +2259,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           required double width,
           required double height,
           required double textWidth,
+          int maxLines = 2,
         }) {
           NowPlayingPhoneLayout compute(int artistLines) =>
               NowPlayingPhoneLayout.compute(
@@ -2270,14 +2271,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 artistLines: artistLines,
               );
           final layout = compute(1);
-          if (songArtists == null || songArtists.length < 2) return layout;
+          if (maxLines < 2 || songArtists == null || songArtists.length < 2) {
+            return layout;
+          }
           final wanted = ArtistLinksLine.fit(
             context,
             artists: songArtists,
             style: Theme.of(context).textTheme.bodyLarge!
                 .copyWith(fontSize: layout.artistSize),
             maxWidth: textWidth,
-            maxLines: 2,
+            maxLines: maxLines,
           ).perLine.length;
           return wanted > 1 ? compute(wanted) : layout;
         }
@@ -2306,10 +2309,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // The pane shows the full metadata (info line, album) whatever its
         // height, so budget it as a normal-tier phone body and take the
         // shortfall off the cover, not the short tier that hides those blocks.
-        // Elsewhere the pane scrolls, so a second line only needs a pane tall
-        // enough not to be flattened into one scroll view.
-        var artistLines =
-            constraints.maxHeight >= (isSplitNowPlaying ? 620 : 700) ? 2 : 1;
+        // The standard pane scrolls, so there a second line only needs a pane
+        // tall enough not to be flattened into one scroll view. The split
+        // layout has a fixed cover and keeps one line.
+        var artistLines = constraints.maxHeight >= 700 ? 2 : 1;
         final embeddedArtBudget = embeddedTabletPane
             ? () {
                 final scaler = MediaQuery.textScalerOf(context);
@@ -2321,17 +2324,21 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   room,
                   NowPlayingPhoneLayout.shortBelow,
                 );
-                final budget = budgetPhone(
+                NowPlayingPhoneLayout budget(int maxLines) => budgetPhone(
                   width: constraints.maxWidth,
                   height: budgetHeight,
                   textWidth: constraints.maxWidth - (horizontalPadding * 2),
+                  maxLines: maxLines,
                 );
-                final art = budget.artSize;
-                artistLines =
-                    art - (budgetHeight - room) <
-                        NowPlayingPhoneLayout.artFloorMin
-                    ? 1
-                    : budget.artistLines;
+                var chosen = budget(2);
+                // No second line if the cover cannot pay for it.
+                if (chosen.artistLines > 1 &&
+                    chosen.artSize - (budgetHeight - room) <
+                        NowPlayingPhoneLayout.artFloorMin) {
+                  chosen = budget(1);
+                }
+                artistLines = chosen.artistLines;
+                final art = chosen.artSize;
                 return math.max(
                   NowPlayingPhoneLayout.artFloorMin,
                   art - (budgetHeight - room),

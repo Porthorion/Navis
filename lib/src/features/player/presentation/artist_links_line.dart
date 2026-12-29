@@ -89,19 +89,6 @@ class ArtistLinksLine extends StatelessWidget {
   /// Where the lines sit: centred, or at the start as in a player bar.
   final CrossAxisAlignment alignment;
 
-  /// The least one line needs: a 48 dp first name and "+N".
-  static double minWidth(
-    BuildContext context, {
-    required List<ArtistRef> artists,
-    required TextStyle style,
-  }) =>
-      _minLinkWidth +
-      measureTextWidth(context, _separator, style) +
-      math.max(
-        _minLinkWidth,
-        measureTextWidth(context, '+${artists.length - 1}', style),
-      );
-
   /// The lines [artists] would take in [maxWidth].
   static ({List<int> perLine, int hidden}) fit(
     BuildContext context, {
@@ -170,6 +157,19 @@ class ArtistLinksLine extends StatelessWidget {
                       .mediaInfoShowAllArtists(artists.length),
                 ),
               );
+        // Too narrow for a 48 dp name, the bullet and "+N": a plain gap
+        // leaves the name its room.
+        final tight =
+            perLine.length == 1 &&
+            shown == 1 &&
+            more != null &&
+            constraints.maxWidth <
+                _minLinkWidth +
+                    measureTextWidth(context, _separator, style) +
+                    math.max(
+                      _minLinkWidth,
+                      measureTextWidth(context, '+$hidden', style),
+                    );
         final rows = <List<Widget>>[];
         var next = 0;
         for (final count in perLine) {
@@ -183,7 +183,11 @@ class ArtistLinksLine extends StatelessWidget {
             // Only a name alone on its line can be too long for it.
             row.add(count == 1 ? Flexible(child: name) : name);
             if (i < shown - 1 || more != null) {
-              row.add(_text(_separator, textAlign: null));
+              row.add(
+                tight
+                    ? const SizedBox(width: 4)
+                    : _text(_separator, textAlign: null),
+              );
             }
           }
           next += count;
