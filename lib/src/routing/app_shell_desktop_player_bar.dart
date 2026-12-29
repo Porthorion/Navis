@@ -394,29 +394,38 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                               .copyWith(fontWeight: FontWeight.w700),
                         ),
                       if ((widget.songArtists?.length ?? 0) > 1)
-                        Builder(
-                          builder: (context) => ArtistLinksLine(
-                            artists: widget.songArtists!,
-                            style: Theme.of(context).textTheme.bodySmall!
-                                .copyWith(
-                                  color: colors.onSurfaceVariant,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                            alignment: CrossAxisAlignment.start,
-                            buttonStyle: artistButtonStyle,
-                            onArtistTap: (artist) =>
-                                NavService.openArtistDetail(
-                                  context,
-                                  ref,
-                                  artist.id,
-                                  name: artist.name,
-                                ),
-                            onMore: () => unawaited(
-                              showMediaInfo(
+                        ArtistLinksLine(
+                          artists: widget.songArtists!,
+                          style: Theme.of(context).textTheme.bodySmall!
+                              .copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w500,
+                              ),
+                          alignment: CrossAxisAlignment.start,
+                          buttonStyle: artistButtonStyle,
+                          onArtistTap: (artist) => NavService.openArtistDetail(
+                            context,
+                            ref,
+                            artist.id,
+                            name: artist.name,
+                          ),
+                          // Anchored on the metadata column, which outlives
+                          // this line when the next song has one artist.
+                          onMore: () => unawaited(
+                            showMediaInfo(
+                              context,
+                              expandArtists: true,
+                              anchorContext: context,
+                              openFor: trackInfoOpenFor(
                                 context,
-                                expandArtists: true,
-                                anchorContext: context,
-                                openFor: trackInfoOpenFor(context, ref),
+                                ref,
+                                // The bar's queue toggle, only ever to open: it
+                                // selects the side panel's queue tab first.
+                                onOpenQueue: () {
+                                  if (widget.sidePanelTab != 'queue') {
+                                    widget.onToggleQueue();
+                                  }
+                                },
                               ),
                             ),
                           ),

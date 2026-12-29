@@ -309,6 +309,7 @@ void main() {
       String style = 'compact',
       bool autohide = false,
       SongsTableData? song,
+      Stream<SongsTableData>? songs,
     }) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
@@ -332,8 +333,10 @@ void main() {
           connectivityProvider.overrideWith((_) => const Stream.empty()),
           eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
           equalizerProvider.overrideWith(FakeEqController.new),
-          if (song != null)
-            songByIdProvider.overrideWith((_, _) => Stream.value(song)),
+          if (song != null || songs != null)
+            songByIdProvider.overrideWith(
+              (_, _) => songs ?? Stream.value(song),
+            ),
         ],
       );
       Widget app = UncontrolledProviderScope(
@@ -391,6 +394,34 @@ void main() {
       final rect = tester.getRect(find.byType(MediaInfoView));
       expect(rect.top, greaterThanOrEqualTo(0));
       expect(rect.bottom, lessThanOrEqualTo(800));
+    });
+
+    testWidgets('Track Info from "+N" stays open when the line is gone', (
+      tester,
+    ) async {
+      final songs = StreamController<SongsTableData>();
+      addTearDown(songs.close);
+      songs.add(artistsSong(24));
+      // Below 1200 the queue is an overlay; docked, it is a stored setting.
+      await pumpBar(tester, const Size(1024, 768), songs: songs.stream);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      songs.add(artistsSong(1));
+      await tester.pumpAndSettle();
+      expect(links, findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(MediaInfoView),
+          matching: find.text('Queue'),
+        ),
+      );
+      // The queue's loading rows animate, so no pumpAndSettle.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      expect(find.byType(MediaInfoView), findsNothing);
+      final container = ProviderScope.containerOf(tester.element(bar));
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
     });
 
     testWidgets('more artists do not move anything in the bar', (tester) async {
