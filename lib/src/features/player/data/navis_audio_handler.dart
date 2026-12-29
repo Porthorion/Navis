@@ -2792,8 +2792,6 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     }
 
-    // A stuck-buffering station is left to the stall watchdog. While a newer
-    // load is owed, the reconnect waits for it.
     // A load failed and left the player without the listed songs: Play loads
     // the shown one, as a tap on it does.
     if (_radioStation == null &&
@@ -2806,6 +2804,8 @@ class NavisAudioHandler extends BaseAudioHandler
       if (_logicalCurrentIndex case final row?) return playFromIndex(row);
     }
 
+    // A stuck-buffering station is left to the stall watchdog. While a newer
+    // load is owed, the reconnect waits for it.
     if (_radioStation != null &&
         (_player.processingState == ProcessingState.idle ||
             _player.processingState == ProcessingState.completed)) {
