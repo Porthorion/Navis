@@ -198,6 +198,9 @@ extension _NavisNavigation on NavisAudioHandler {
       // queue playing.
       _QueueRestorePoint? farJumpRestore;
       List<SongsTableData>? rebuildSongs;
+      // The player failed the song while the seek waited for it, or a file
+      // failed its reload.
+      var seekFailed = false;
       void confirmSelection() {
         if (selectionConfirmed ||
             !_isActiveLoadGeneration(generation) ||
@@ -235,6 +238,25 @@ extension _NavisNavigation on NavisAudioHandler {
           return _recoverCurrentSongFromRemotePlaybackFailure(
             reason: 'file did not open',
           );
+        }
+        // A song the player failed. A stream gets the recovery of one that
+        // fails while playing: retry, wait for the network, skip. A file has
+        // none: it is shown stopped, for Play or a tap to load it again.
+        if (seekFailed && _isRemoteStreamKind(_currentSourceKind)) {
+          // Not awaited: its reload needs the lane this navigation holds.
+          unawaited(
+            _recoverCurrentSongFromRemotePlaybackFailure(
+              reason: 'navigation target failed',
+              error: error,
+              stackTrace: stackTrace,
+            ),
+          );
+          return;
+        }
+        if (seekFailed) {
+          _latestExplicitTransportPlaying = false;
+          if (_player.playing) await _player.pause();
+          if (!_isActiveLoadGeneration(generation)) return;
         }
         _emitLoadFailure(
           operation: context,
@@ -459,7 +481,14 @@ extension _NavisNavigation on NavisAudioHandler {
               await _runTimedPlayerOperation(
                 generation: generation,
                 operation: 'manual queue navigation',
-                action: () => _seekPlayerToIndex(index),
+                action: () async {
+                  try {
+                    await _seekPlayerToIndex(index, token: token);
+                  } on PlayerException {
+                    seekFailed = true;
+                    rethrow;
+                  }
+                },
                 songId: targetId,
                 timeout: coldRemote
                     ? _timeouts.remoteLoad
@@ -467,10 +496,13 @@ extension _NavisNavigation on NavisAudioHandler {
               );
             }
             _checkQueueWorkCurrent(token, generation);
-            // just_audio ignores seek while loading. Reload the complete source
-            // list at the desired index rather than accepting that no-op as
-            // success; `audioSource` alone is only the first playlist child.
+            // just_audio ignores seek while loading, and a player whose file
+            // failed loads nothing for one. Reload the complete source list at
+            // the desired index rather than accepting that no-op as success;
+            // `audioSource` alone is only the first playlist child.
             if (_player.processingState == ProcessingState.loading ||
+                _remoteSourceFailed &&
+                    !_isRemoteStreamKind(_currentSourceKind) ||
                 _player.currentIndex != index) {
               final sources = List<AudioSource>.of(_player.audioSources);
               if (sources.isEmpty || index >= sources.length) {
@@ -491,12 +523,22 @@ extension _NavisNavigation on NavisAudioHandler {
                 operation: 'manual navigation reload',
                 extendWhileDownloading: true,
                 timeout: coldRemote ? _timeouts.remoteLoad : _playerLoadTimeout,
-                action: () => _player.setAudioSources(
-                  sources,
-                  preload: true,
-                  initialIndex: index,
-                  initialPosition: Duration.zero,
-                ),
+                action: () async {
+                  try {
+                    await _player.setAudioSources(
+                      sources,
+                      preload: true,
+                      initialIndex: index,
+                      initialPosition: Duration.zero,
+                    );
+                  } on PlayerException {
+                    // A file has no recovery to take this over.
+                    if (!_isRemoteStreamKind(_currentSourceKind)) {
+                      seekFailed = true;
+                    }
+                    rethrow;
+                  }
+                },
                 songId: targetId,
               );
             }

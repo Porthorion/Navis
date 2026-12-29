@@ -245,6 +245,7 @@ void main() {
       await handler.skipToNext();
       await pumpEventQueue();
       await fail(1);
+      expectOn(2, playing: true);
       gate.complete();
       await pumpEventQueue();
       expectOn(2, playing: true);

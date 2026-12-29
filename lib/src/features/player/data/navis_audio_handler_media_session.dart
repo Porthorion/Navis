@@ -1657,6 +1657,17 @@ extension _NavisMediaSession on NavisAudioHandler {
       _activeScrobbleItem = item;
       _activeScrobbleSongId = item.id;
     }
+    final anchor = _reorderMetadataAnchor;
+    if (anchor != null && identical(_queueItems[index], anchor.mediaItem)) {
+      _reorderMetadataAnchor = NavisQueueReplacementMetadataAnchor(
+        expectedIndex: anchor.expectedIndex,
+        mediaItem: item,
+      );
+    }
+    if (_insertStart case final start?
+        when identical(_queueItems[index], start.item)) {
+      _insertStart = (item: item, transport: start.transport, seek: start.seek);
+    }
     _queueItems.replaceAt(index, item);
   }
 

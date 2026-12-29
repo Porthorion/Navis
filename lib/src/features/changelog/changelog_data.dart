@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'A skip to a song that cannot be loaded no longer holds up your next taps.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A radio station that cannot be reached is now retried after short pauses instead of over and over without a break.',
         type: ChangelogEntryType.fix,
       ),
