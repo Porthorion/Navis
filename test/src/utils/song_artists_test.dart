@@ -51,4 +51,17 @@ void main() {
       expect(agreedSongArtists(const []), isEmpty);
     });
   });
+
+  test('a filter matches the stored string and every name the row shows', () {
+    const two = [
+      ArtistRef(id: 'a', name: 'Alpha'),
+      ArtistRef(id: 'b', name: 'Beta'),
+    ];
+    expect(songArtistSearchFields(two, 'Alpha feat. B'), [
+      'Alpha feat. B',
+      'Alpha \u2022 Beta',
+    ]);
+    // A one-name list is not shown, so it is not matched either.
+    expect(songArtistSearchFields(two.sublist(1), 'Alpha'), ['Alpha', 'Alpha']);
+  });
 }

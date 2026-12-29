@@ -11,6 +11,13 @@ String? songArtistLine(List<ArtistRef>? artists, String? artistName) =>
     ? artists.map((artist) => artist.name).join(' \u2022 ')
     : artistName;
 
+/// What a page filter matches for a song's artists: the stored artist string
+/// and the line its row shows.
+List<String?> songArtistSearchFields(
+  List<ArtistRef>? artists,
+  String? artistName,
+) => [artistName, songArtistLine(artists, artistName)];
+
 /// The artist list every one of [songArtists] carries, or empty when they
 /// differ or one has none.
 List<ArtistRef> agreedSongArtists(Iterable<List<ArtistRef>?> songArtists) {

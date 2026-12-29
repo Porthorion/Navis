@@ -7,6 +7,7 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 
@@ -224,7 +225,7 @@ class _DownloadMatchPickerState extends ConsumerState<_DownloadMatchPicker> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text(
-                      '${song.artistName ?? 'Unknown artist'} · ${song.albumName ?? 'Unknown album'}',
+                      '${songArtistLine(song.artists, song.artistName) ?? 'Unknown artist'} · ${song.albumName ?? 'Unknown album'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

@@ -446,7 +446,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                       if (textFilter.isNotEmpty &&
                           !searchTextMatches(textFilter, [
                             song.title,
-                            song.artistName,
+                            ...songArtistSearchFields(
+                              song.artists,
+                              song.artistName,
+                            ),
                           ])) {
                         return false;
                       }

@@ -3280,7 +3280,7 @@ class _TrendingSongRow extends ConsumerWidget {
             : 'trending-desktop-row-${song.id}',
       ),
       title: song?.title ?? track.title,
-      artist: song?.artist ?? track.artist,
+      artist: songArtistLine(song?.artists, song?.artist) ?? track.artist,
       album: song?.album,
       duration: song?.duration,
       selected: playbackState.isSelected,
