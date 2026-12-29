@@ -449,7 +449,7 @@ void main() {
       final added = 'song-${(row + 1) % count}';
       await handler.retainCurrentSongAsQueue(kept);
       await handler.debugFlushQueuePersistence();
-      var saved = await db.playQueueDao.getQueueItems();
+      final saved = await db.playQueueDao.getQueueItems();
       expect(saved.map((song) => song.id), [kept], reason: 'saved by retain');
       if (waitBetween) await idle();
       await handler.addToQueue([added], expandMatchFlows: false);
@@ -514,7 +514,7 @@ void main() {
       expect(shown, unorderedEquals(all));
       expect(handler.snapshot.currentSongId, 'song-4');
       expectNativeMirrorsQueue(handler, player());
-      var saved = await db.playQueueDao.getQueueItems();
+      final saved = await db.playQueueDao.getQueueItems();
       expect(saved.map((song) => song.id), shown);
       await handler.setShuffleMode(AudioServiceShuffleMode.none);
       await expectQueue('song-4', gone: []);
