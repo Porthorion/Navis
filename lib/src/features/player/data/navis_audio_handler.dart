@@ -4030,6 +4030,9 @@ class NavisAudioHandler extends BaseAudioHandler
 
   Future<void> _disposeHandler() async {
     _disposeHandlerStarted = true;
+    // A load still running must not use the closing player: its songs would
+    // fail, and the queue be saved without them.
+    _queueLane.cancelCurrent();
     if (JustAudioMediaKit.standInForFile == _standInForFile) {
       JustAudioMediaKit.standInForFile = null;
     }

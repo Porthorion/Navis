@@ -850,6 +850,16 @@ void main() {
       return again;
     }
 
+    /// Restarted and played, so the tearDown can compare the player's part.
+    Future<void> expectRestart(String current) async {
+      final again = await restartOnPhone(6);
+      subject = again;
+      expect(again.snapshot.queueSongIds, six, reason: 'after restart');
+      expect(again.snapshot.currentSongId, current, reason: 'after restart');
+      await again.play();
+      await until(() => !again.snapshot.isLoading && again.debugQueueLaneIdle);
+    }
+
     Future<(int?, int)> savedPlace() async {
       await Future<void>.delayed(const Duration(milliseconds: 450));
       await calm();
@@ -1119,6 +1129,37 @@ void main() {
           release.complete();
         });
       }
+    }
+
+    // The fill's song can also resolve while the app is closing, when the
+    // player no longer takes it.
+    for (final desktop in [true, false]) {
+      for (final saveFirst in [false, true]) {
+        test('a song resolved during quit is kept, desktop=$desktop, '
+            'saveFirst=$saveFirst', () async {
+          await start(desktop: desktop, paused: false);
+          final release = await landAndHoldFill(4, 'song-3');
+          final saving = saveFirst
+              ? handler.savePlaybackNow()
+              : Future<void>.value();
+          final quit = handler.disposeHandler();
+          release.complete();
+          await saving;
+          await quit;
+          await pumpEventQueue(times: 200);
+          expect(await saved(), six, reason: 'saved queue');
+          await expectRestart('song-4');
+        });
+      }
+
+      test('quit with nothing loading, desktop=$desktop', () async {
+        await start(desktop: desktop, paused: false);
+        await handler.playFromIndex(4);
+        await idle();
+        await handler.disposeHandler();
+        expect(await saved(), six, reason: 'saved queue');
+        await expectRestart('song-4');
+      });
     }
 
     // A retag is the one change to a song that reaches the queue's items; a
