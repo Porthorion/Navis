@@ -397,8 +397,9 @@ class _EqAutoEqDialogState extends ConsumerState<EqAutoEqDialog> {
     });
     try {
       final preset = await catalogue.download(index!, entry);
-      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false))
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
         Navigator.pop(context, preset);
+      }
     } on Object {
       if (mounted) {
         setState(() {
