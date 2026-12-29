@@ -7380,6 +7380,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mediaInfoNoTrack => 'No track information';
 
   @override
+  String mediaInfoArtistsTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Artists',
+      one: 'Artist',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String mediaInfoShowAllArtists(int count) {
+    return 'Show All $count';
+  }
+
+  @override
+  String get mediaInfoShowLessArtists => 'Show Less';
+
+  @override
   String get mediaInfoNowPlaying => 'Now playing';
 
   @override

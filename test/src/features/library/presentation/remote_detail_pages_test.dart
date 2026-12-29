@@ -330,6 +330,36 @@ void main() {
     expect(detailHydrationFailed(null), isFalse);
   });
 
+  testWidgets('a featured-only artist opens with Featured In', (tester) async {
+    await database.libraryDao.upsertArtists([
+      ArtistsTableCompanion.insert(
+        id: 'gamma',
+        name: 'Gamma',
+        albumCount: const Value(0),
+      ),
+    ]);
+    await database.libraryDao.upsertAlbums([
+      AlbumsTableCompanion.insert(id: 'al', name: 'Isolation'),
+    ]);
+    final album = (await database.libraryDao.getAlbumById('al'))!;
+    script.confirmedEmpty.add('gamma');
+    await open(
+      tester,
+      AppRoutes.artist('gamma', name: 'Gamma'),
+      overrides: <dynamic>[
+        artistAlbumSectionsProvider('gamma').overrideWith(
+          (ref) => Stream.value(ArtistAlbumSections(featuredIn: [album])),
+        ),
+      ],
+    );
+    script.answer(null);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gamma'), findsWidgets);
+    expect(find.text('Featured In'), findsOneWidget);
+    expect(find.text('Isolation'), findsOneWidget);
+  });
+
   group('remote artist page', () {
     testWidgets(
       'loads with its name, a back button and the Remote mark, never "Not Found"',
