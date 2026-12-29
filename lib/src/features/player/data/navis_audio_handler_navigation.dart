@@ -284,7 +284,11 @@ extension _NavisNavigation on NavisAudioHandler {
           if (index < 0) {
             throw StateError('The selected song is no longer queued.');
           }
-          if (index < _deferredHead.length &&
+          // A player that no longer holds the queue (rebuilt empty after a
+          // timeout) is rebuilt around the target, as for a far jump.
+          var playerHoldsQueue = _sequenceMatchesQueue(_player);
+          if (playerHoldsQueue &&
+              index < _deferredHead.length &&
               _deferredHead.length - index <= _queueWindow.nearJump) {
             // A played song released from the player: bring it back with
             // the songs after it and a page before it (so further Previous
@@ -297,13 +301,11 @@ extension _NavisNavigation on NavisAudioHandler {
             if (index < 0 || index < _deferredHead.length) {
               throw StateError('The selected song is no longer available.');
             }
+            playerHoldsQueue = _sequenceMatchesQueue(_player);
           }
           final logicalTarget = index;
           final materialised = index - _deferredHead.length;
           final offset = materialised - _queueItems.length;
-          // A player that no longer holds the queue (rebuilt empty after a
-          // timeout) is rebuilt around the target, as for a far jump.
-          final playerHoldsQueue = _sequenceMatchesQueue(_player);
           if (playerHoldsQueue &&
               materialised >= 0 &&
               materialised < _queueItems.length) {
@@ -703,13 +705,17 @@ extension _NavisNavigation on NavisAudioHandler {
     required int current,
     required int newCurrent,
     required OperationToken token,
+    bool stopOnFailure = false,
   }) async {
+    final transport = _transportGeneration;
     final restore = _QueueRestorePoint(
       head: List<_DeferredQueueEntry>.of(_deferredHead),
       items: List<MediaItem>.of(_queueItems),
       tail: List<_DeferredQueueEntry>.of(_deferredTail),
       capture: (
-        index: _player.currentIndex,
+        // A player rebuilt empty has no index: reload at the current row, at
+        // its start (the position went with the player).
+        index: _player.currentIndex ?? current - _deferredHead.length,
         position: _player.position,
         playing: _player.playing,
       ),
@@ -737,6 +743,7 @@ extension _NavisNavigation on NavisAudioHandler {
           end,
           generation: generation,
           operation: 'shuffle order upcoming',
+          cancelAfterSuccess: false,
         );
       }
       if (!keepHistory) {
@@ -753,6 +760,7 @@ extension _NavisNavigation on NavisAudioHandler {
             materialisedCurrent,
             generation: generation,
             operation: 'shuffle order history',
+            cancelAfterSuccess: false,
           );
         }
         final materialise = before.sublist(before.length - keep);
@@ -784,11 +792,22 @@ extension _NavisNavigation on NavisAudioHandler {
       } on PlaybackSourceTemporarilyUnavailableException {
         // Unplayable-for-now songs stay deferred; releases retry later.
       }
-    } on PlaybackLoadTimeoutException {
-      // Timed edits reload the partly edited queue. Restore the original
+    } on Object catch (error, stackTrace) {
+      // A newer queue cancels this edit and owns the lists. A row tap moves
+      // the load generation too, but keeps both the queue and the edit.
+      if (error is! PlaybackLoadTimeoutException) {
+        if (token.isCancelled) rethrow;
+        AppLogger.warning('Reordering the queue failed. $error\n$stackTrace');
+        // Reloaded as playing at the finished song's end, a next pass would
+        // start again and fail again. A timeout's retry can succeed.
+        if (stopOnFailure && _isCurrentTransportIntent(transport)) {
+          _latestExplicitTransportPlaying = false;
+        }
+      }
+      // The failed edit reloads the partly edited queue. Restore the original
       // lists and current occurrence before rolling the shuffle mode back.
-      await _player.pause();
       _restoreQueueLists(restore);
+      await _player.pause();
       await _reloadQueueAfterTimeout(restore.capture);
       return false;
     }
@@ -863,6 +882,8 @@ extension _NavisNavigation on NavisAudioHandler {
           current: current,
           newCurrent: order.indexOf(finished),
           token: token,
+          // The cross-faded song is still playing and ends first.
+          stopOnFailure: !crossfade,
         );
         token.checkCancelled();
       });

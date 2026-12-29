@@ -600,3 +600,17 @@ player. So in `just_audio.dart` only the newest seek clears `_seeking` or
 reactivates the platform, and a new source list or a platform switch retires the
 one outstanding. Otherwise a lost reply would hide every later gapless advance,
 and a late one would report the next seek as an advance.
+
+### A newer list no longer kills an activation (#1774)
+`_setPlatformActive(true)`: a newer `setAudioSources` while the native player is still being set up (Play pressed
+while the old one closes) threw "Loading interrupted" out of the activation. `_platform` stayed that failed future
+with `_active` true, so every later call failed. Now only a newer activation or `dispose` aborts it. Its own load is
+skipped and its duration fails with "Loading interrupted"; the newer request loads itself. `load()` gives up the same
+way when a newer list arrived while it waited for the activation.
+
+### A refused insert leaves the list as it was (#1774)
+`add`, `insert`, `addAll`, `insertAll` share `ConcatenatingAudioSource._insert`. When the platform insert throws, the
+new sources and their shuffle positions are taken out again and the sequence is broadcast, then the error goes on.
+Upstream keeps them, so the list no longer matched the player. After a Stop or a native
+idle while the insert was running they are taken out too, as nothing has loaded the list yet. The list stays as it is
+when a new native player is active, or after dispose.

@@ -396,6 +396,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
       count,
       generation: _activeLoadGeneration,
       operation: 'trim played songs',
+      cancelAfterSuccess: false,
     );
     token?.checkCancelled();
     await _syncNativeLoopMode();

@@ -81,10 +81,13 @@ void main() {
   UriAudioSource current(ControllableAudioPlayer player) =>
       player.sequence[player.index!] as UriAudioSource;
 
+  late RollingCacheSidecarDownloader downloader;
+
   Future<(NavisAudioHandler, ControllableAudioPlayer, _SongHttpClient)>
   setUp647() async {
     final directory = await Directory.systemTemp.createTemp('navis-refill-');
     final client = _SongHttpClient({'song-1'});
+    downloader = RollingCacheSidecarDownloader(httpClientFactory: () => client);
     final (handler, player, db) = await createHandler(
       directory,
       3,
@@ -95,9 +98,7 @@ void main() {
         format: 'opus',
       ),
       supportsTranscodeOffset: true,
-      sidecarDownloader: RollingCacheSidecarDownloader(
-        httpClientFactory: () => client,
-      ),
+      sidecarDownloader: downloader,
     );
     addTearDown(() async {
       await handler.disposeHandler();
@@ -141,7 +142,7 @@ void main() {
     final path = Uri.parse(current(player).uri.toString()).toFilePath();
     File(path).deleteSync();
     await handler.toggleLike();
-    await pumpEventQueue(times: 50);
+    await until(() => client.requests['song-2'] == 2, reason: 'warm re-armed');
 
     expect(client.requests['song-2'], 2);
   });
@@ -159,10 +160,20 @@ void main() {
       for (final open in client.hung) {
         open.completeError(const HttpException('cut'));
       }
-      await pumpEventQueue(times: 50);
+      // The failed warm releases the downloader once its backoff is set.
+      await until(() => downloader.activeSongId == null, reason: 'warm failed');
       File(path).writeAsBytesSync(bytes);
       await handler.toggleLike();
-      await pumpEventQueue(times: 50);
+      if (retried > 1) {
+        await until(
+          () => client.requests['song-2'] == retried,
+          reason: 'refill cleared the backoff',
+        );
+      } else {
+        // The complete file is decided inside toggleLike; only a late extra
+        // request could still show up, so give it a fixed window.
+        await pumpEventQueue(times: 50);
+      }
 
       expect(client.requests['song-2'], retried);
     });
