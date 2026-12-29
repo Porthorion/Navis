@@ -44,6 +44,7 @@ class _Native extends FailingPlatform {
 
   /// The song being left fails just as the seek is sent.
   bool oldSongFails = false;
+  bool advancesOnAppend = false;
   Completer<void>? insertGate;
 
   /// Holds the handler's network check.
@@ -104,7 +105,34 @@ class _Player extends FailingPlayer {
     await native.insertGate?.future;
     final x = await super.concatenatingInsertAll(r);
     if (r.index <= at) at += r.children.length;
+    if (native.advancesOnAppend &&
+        state == p.ProcessingStateMessage.completed &&
+        at + 1 < songs.length) {
+      // AudioPlayer.onTimelineChanged: seekToNextMediaItem.
+      at++;
+      emit(
+        native.isDead(songs[at])
+            ? p.ProcessingStateMessage.buffering
+            : p.ProcessingStateMessage.ready,
+        index: at,
+      );
+      return x;
+    }
     emit(state, index: at);
+    return x;
+  }
+
+  @override
+  Future<p.ConcatenatingRemoveRangeResponse> concatenatingRemoveRange(
+    p.ConcatenatingRemoveRangeRequest r,
+  ) async {
+    final x = await super.concatenatingRemoveRange(r);
+    if (r.startIndex < at) {
+      at -= (r.endIndex < at ? r.endIndex : at) - r.startIndex;
+      // Reported while a seek waits: elsewhere the tests' hand-made end of
+      // queue (position 0) would be taken for a stream that broke off.
+      if (pending != null) emit(state, index: at);
+    }
     return x;
   }
 
@@ -155,6 +183,22 @@ class _Player extends FailingPlayer {
     emit(p.ProcessingStateMessage.ready, index: at);
     return Future.value(p.SeekResponse());
   }
+}
+
+List<String> listed(NavisPlayer player) => [
+  for (final source in player.sequence)
+    // A cached stream is no UriAudioSource, but has the address too.
+    if ((source as dynamic).uri as Uri case final uri)
+      uri.queryParameters['id'] ?? uri.pathSegments.last.replaceAll('.mp3', ''),
+];
+
+/// What the player holds is what the queue shows, past the rows left out of
+/// it at the start.
+void inStep(NavisAudioHandler h) {
+  final rows = h.snapshot.queueSongIds.skip(h.debugDeferredHeadLength);
+  final held = listed(h.debugActivePlayer);
+  expect(held, rows.take(held.length), reason: 'player list = queue rows');
+  expect(held.isEmpty, rows.isEmpty, reason: 'player holds the queue');
 }
 
 AudioSource song(int id) =>
@@ -658,6 +702,7 @@ void main() {
       final s = await playing(queue: ['song-0', 'song-1'], dead: dead);
       endQueue(s.native, 1);
       await pass(50);
+      addTearDown(() => inStep(s.h));
       return s;
     }
 
@@ -679,6 +724,10 @@ void main() {
       final s = await ended();
       await s.h.setShuffleMode(AudioServiceShuffleMode.all);
       await s.h.setRepeatMode(AudioServiceRepeatMode.one);
+      // Shuffling an ended queue may move it on: end it on its last row again.
+      await pass(200);
+      endQueue(s.native, 1);
+      await pass(50);
       await add(s.h, 'song-2').timeout(const Duration(seconds: 1));
       await landed(s.h, 'song-2');
       expect(s.h.snapshot.playing, isTrue);
@@ -1086,6 +1135,7 @@ void main() {
       );
       endQueue(s.native, 1);
       await pass(50);
+      addTearDown(() => inStep(s.h));
       return s;
     }
 
@@ -1156,6 +1206,214 @@ void main() {
       }
       await pass(2000);
       expect(ids(s), ['song-0', 'song-1', ...added]);
+    });
+
+    /// The server is back: every seek still waiting is answered.
+    Future<void> revive(_Stuck s) async {
+      s.native.dead = false;
+      for (final x in s.native.players.cast<_Player>()) {
+        if (x.pending == null) continue;
+        x.emit(p.ProcessingStateMessage.ready, index: x.at);
+        x.answer();
+      }
+      await pass(2000);
+    }
+
+    const slow = <String, List<String>>{
+      'add': ['song-0', 'song-1', server, 'song-3'],
+      'remove,add': ['song-1', server, 'song-3'],
+      'add,remove': ['song-1', server, 'song-3'],
+      'add,add': ['song-0', 'song-1', server, 'song-3', 'song-3'],
+      'playNext,remove': ['song-1', server, 'song-4'],
+    };
+    for (final MapEntry(key: edits, value: rows) in slow.entries) {
+      test(
+        '$edits while the first cannot be delivered stays in step',
+        () async {
+          final s = await ended(dead: true);
+          unawaited(s.h.addToQueue([server], expandMatchFlows: false));
+          await seekInFlight(s.native);
+          for (final edit in edits.split(',')) {
+            unawaited(switch (edit) {
+              'remove' => s.h.removeAt(0),
+              'playNext' => s.h.playNext(['song-4']),
+              _ => s.h.addToQueue(['song-3'], expandMatchFlows: false),
+            });
+            await pass(20);
+          }
+          await pass(6000);
+          expect(ids(s), rows);
+          inStep(s.h);
+          await revive(s);
+          expect(ids(s), rows);
+          inStep(s.h);
+          // Row 0 of the queue on screen is the first one the player holds.
+          final top = s.h.queue.value.first.id;
+          await s.h.skipToQueueItem(0);
+          await landed(s.h, top);
+        },
+      );
+    }
+
+    test('a page of adds behind a dead first song stays in step', () async {
+      final s = await ended(dead: true, page: 2);
+      final added = [server, 'song-2', 'song-3', 'song-4'];
+      unawaited(s.h.addToQueue(added, expandMatchFlows: false));
+      await seekInFlight(s.native);
+      unawaited(s.h.addToQueue(['song-5'], expandMatchFlows: false));
+      await pass(13000);
+      await revive(s);
+      expect(ids(s), ['song-0', 'song-1', ...added, 'song-5']);
+    });
+
+    for (final second in [false, true]) {
+      test(
+        'Pause stays when the start is answered, second add $second',
+        () async {
+          final s = await ended(dead: true);
+          unawaited(s.h.addToQueue([server], expandMatchFlows: false));
+          await seekInFlight(s.native);
+          if (second) {
+            unawaited(s.h.addToQueue(['song-3'], expandMatchFlows: false));
+          }
+          await pass(100);
+          await s.h.pause();
+          await pass(2500);
+          await revive(s);
+          await pass(3000);
+          expect(s.h.snapshot.playing, isFalse);
+        },
+      );
+    }
+
+    test('Remove before the start does not move the start', () async {
+      final s = await ended();
+      final gate = s.native.insertGate = Completer<void>();
+      final a = s.h.addToQueue(['song-2'], expandMatchFlows: false);
+      final r = s.h.removeAt(0);
+      final b = s.h.addToQueue(['song-3'], expandMatchFlows: false);
+      await pass();
+      s.native.insertGate = null;
+      gate.complete();
+      await a;
+      await r;
+      await b;
+      await pass(1000);
+      expect(s.h.mediaItem.value?.id, 'song-2');
+    });
+
+    /// The deck answers no seek, and the state stays `completed`.
+    Future<_Stuck> unanswered() async {
+      final s = await ended();
+      live(s.native).hangs = true;
+      return s;
+    }
+
+    test('a second add while the player still says completed starts '
+        'nothing else', () async {
+      final s = await unanswered();
+      final seeks = s.native.seeks;
+      await s.h.addToQueue(['song-2'], expandMatchFlows: false);
+      await s.h.addToQueue(['song-3'], expandMatchFlows: false);
+      live(s.native).emit(p.ProcessingStateMessage.completed, index: 1);
+      await pass(300);
+      expect(s.native.seeks, seeks + 1);
+      expect(s.h.mediaItem.value?.id, 'song-2');
+      expect(s.h.snapshot.playing, isTrue);
+    });
+
+    test('Play next while the start waits goes behind it', () async {
+      final s = await unanswered();
+      await s.h.addToQueue(['song-2'], expandMatchFlows: false);
+      await s.h.removeAt(0);
+      await s.h.playNext(['song-3']);
+      expect(ids(s), ['song-1', 'song-2', 'song-3']);
+    });
+
+    test('a stalling song is watched, and a tap is obeyed at once', () async {
+      final s = await ended(dead: true);
+      unawaited(s.h.addToQueue([server], expandMatchFlows: false));
+      await seekInFlight(s.native);
+      await pass(100);
+      expect(s.h.snapshot.isLoading, isFalse);
+      expect(s.h.mediaItem.value?.id, server);
+      expect(s.h.debugRemoteStallTimerArmed, isTrue);
+      final w = Stopwatch()..start();
+      await s.h.skipToQueueItem(0);
+      await landed(s.h, 'song-0');
+      expect(w.elapsedMilliseconds, lessThan(1500));
+    });
+
+    for (final fails in [false, true]) {
+      test(
+        'a song that ${fails ? 'errors' : 'stalls'} is followed by the next',
+        () async {
+          final s = await ended(dead: true);
+          await s.h.addToQueue([server, 'song-2'], expandMatchFlows: false);
+          await seekInFlight(s.native);
+          if (fails) deckOf(s.native).fail();
+          await until(
+            () =>
+                s.h.mediaItem.value?.id == 'song-2' &&
+                s.h.debugActivePlayer.processingState == ProcessingState.ready,
+            reason: 'goes on: ${decisions(s.trace)}',
+          );
+          expect(s.h.snapshot.playing, isTrue);
+          expect(
+            decisions(s.trace).where((d) => d == 'recoverRemoteSong'),
+            hasLength(1),
+          );
+        },
+      );
+    }
+
+    for (final remove in [false, true]) {
+      test(
+        'a missing file is shown stopped${remove ? ' after a Remove' : ''}',
+        () async {
+          final s = await ended(dead: true);
+          s.native.deadFile = 'song-2.mp3';
+          await s.h.addToQueue(['song-2'], expandMatchFlows: false);
+          await seekInFlight(s.native);
+          if (remove) await s.h.removeAt(0);
+          deckOf(s.native).fail();
+          await until(() => !s.h.snapshot.playing, reason: 'stopped');
+          expect(s.h.mediaItem.value?.id, 'song-2');
+        },
+      );
+    }
+
+    for (final command in ['pause', 'stop', 'clear', 'next', 'previous']) {
+      test('$command while the start waits is obeyed', () async {
+        final s = await ended(dead: true);
+        await s.h.addToQueue([server, 'song-2'], expandMatchFlows: false);
+        await seekInFlight(s.native);
+        await switch (command) {
+          'pause' => s.h.pause(),
+          'stop' => s.h.stop(),
+          'clear' => s.h.clearQueue(),
+          'next' => s.h.skipToNext(),
+          _ => s.h.skipToPrevious(),
+        }.timeout(const Duration(milliseconds: 1500));
+        await revive(s);
+        if (command == 'next') await landed(s.h, 'song-2');
+        if (command == 'previous') await landed(s.h, 'song-1');
+        if (command == 'pause' || command == 'stop') {
+          expect(s.h.snapshot.playing, isFalse);
+        }
+        if (command == 'clear') expect(ids(s), isEmpty);
+      });
+    }
+
+    test('a stalling song the player went to by itself gives way', () async {
+      final s = await ended(dead: true);
+      s.native.advancesOnAppend = true;
+      await s.h.addToQueue([server], expandMatchFlows: false);
+      await seekInFlight(s.native);
+      expect(s.h.mediaItem.value?.id, server);
+      expect(s.h.debugRemoteStallTimerArmed, isTrue);
+      await s.h.skipToQueueItem(0);
+      await landed(s.h, 'song-0');
     });
 
     test('a row tapped while an add waits its turn wins', () async {

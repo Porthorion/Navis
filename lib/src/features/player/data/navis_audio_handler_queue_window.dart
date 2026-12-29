@@ -283,6 +283,8 @@ extension _NavisQueueWindow on NavisAudioHandler {
     if (player.processingState == ProcessingState.completed) {
       _endedSeekEcho = (index: index, transport: _transportGeneration);
     }
+    // By source: a row removed before it moves the target's index.
+    final target = player.sequence.elementAtOrNull(index);
     final failed = Completer<void>();
     final failures = player.playbackEventStream.listen((event) {
       final code = event.errorCode;
@@ -293,7 +295,10 @@ extension _NavisQueueWindow on NavisAudioHandler {
       }
       // The song being left can still fail. That only ends the wait, and
       // the caller loads the target.
-      if (event.currentIndex != index) {
+      if (!identical(
+        player.sequence.elementAtOrNull(event.currentIndex ?? -1),
+        target,
+      )) {
         failed.complete();
       } else {
         failed.completeError(PlayerException(code, event.errorMessage, index));
@@ -338,6 +343,25 @@ extension _NavisQueueWindow on NavisAudioHandler {
     }
   }
 
+  /// [_seekPlayerToIndex] out of an ended queue; false when the player failed
+  /// the song. A stream's recovery has started from the player's error event.
+  /// A file has none: it is shown stopped, for the next Play to load it.
+  Future<bool> _seekOutOfEndedQueue(int index, int transport) async {
+    try {
+      await _seekPlayerToIndex(index);
+      return true;
+    } on PlayerException {
+      if (!_isRemoteStreamKind(_currentSourceKind) &&
+          _isCurrentTransportIntent(transport)) {
+        _supersedeTransportIntent(shouldPlay: false);
+        await _player.pause();
+        _broadcastPlaybackState();
+        _emitSnapshot();
+      }
+      return false;
+    }
+  }
+
   /// Whether the player is still in that echo. Any other state, a second of
   /// progress or a newer transport command retires it, so it cannot hide the
   /// real end of the restarted song. (A desktop jump to another song can still
@@ -359,6 +383,9 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// release, or wraps a queue whose played head has been released.
   void _continueIntoDeferredTail() {
     if (_continuingIntoDeferredTail ||
+        // An add starts its row itself; a navigation here would be a second.
+        _insertStartsRow ||
+        _insertStartRow != null ||
         _nextShufflePass != null ||
         _isCrossfading ||
         _radioStation != null ||

@@ -51,6 +51,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     final firstInsertedIndex = _queueItems.length;
     final queueWasCompletedBeforeInsertion =
         _player.processingState == ProcessingState.completed;
+    _insertStartsRow = wasPlayingBeforeMutation && prepared.isNotEmpty;
     if (prepared.isNotEmpty) {
       inserted = await _applyMaterialisedInsert(
         prepared,
@@ -67,9 +68,9 @@ extension _NavisQueueEditing on NavisAudioHandler {
       _deferredTail.addAll(entries.sublist(materialize.length));
       await _syncNativeLoopMode();
     }
-    // Last: a start that fails rebuilds the queue as it is listed now.
+    // Last: the start must find every row listed.
     if (prepared.isNotEmpty) {
-      await _resumeInsertedItemIfCompleted(
+      _resumeInsertedItemIfCompleted(
         wasPlayingBeforeMutation: wasPlayingBeforeMutation,
         queueWasCompletedBeforeInsertion: queueWasCompletedBeforeInsertion,
         firstInsertedIndex: firstInsertedIndex,
@@ -423,6 +424,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
             await edit(token);
           } finally {
             _invalidateTranscodeEndOccurrence();
+            _insertStartsRow = false;
           }
         });
       } on Object catch (error, stackTrace) {
@@ -642,12 +644,12 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
   }
 
-  Future<void> _resumeInsertedItemIfCompleted({
+  void _resumeInsertedItemIfCompleted({
     required bool wasPlayingBeforeMutation,
     required bool queueWasCompletedBeforeInsertion,
     required int firstInsertedIndex,
     required int userIntent,
-  }) async {
+  }) {
     final resumeIndex = navisResumeIndexAfterQueueInsertion(
       wasPlayingBeforeMutation: wasPlayingBeforeMutation,
       queueWasCompletedBeforeMutation: queueWasCompletedBeforeInsertion,
@@ -656,28 +658,55 @@ extension _NavisQueueEditing on NavisAudioHandler {
       queueLength: _queueItems.length,
     );
     // A tap, skip or Pause since the add was asked for owns playback now.
-    if (resumeIndex == null || userIntent != _userPlaybackIntent) {
+    // Nor is a second row started while one still is.
+    if (resumeIndex == null ||
+        userIntent != _userPlaybackIntent ||
+        _insertStartRow != null) {
       return;
     }
 
     _clearQueueReplacementMetadataAnchor();
-    // A navigation of its own: this edit must not hold the lane for a server.
-    // Again for a row already being started, to take in the rows added since.
-    unawaited(
-      _selectIndex(_deferredHead.length + (_insertStartRow ?? resumeIndex)),
-    );
-    _insertStartRevision = _navigationIntent.revision;
+    // The player holds the rows: send it there and let go of the edit lane, as
+    // at a gapless change. A stalling or failing stream is the stall watchdog's
+    // and recovery's from here; a tap or skip is an ordinary navigation.
+    final item = _queueItems[resumeIndex];
+    final stale = _player.currentIndex;
+    if (stale != null && stale != resumeIndex) {
+      // The player reports the new row late: an edit made meanwhile must take
+      // the started song for the current one.
+      _reorderStaleIndex = stale;
+      _reorderMetadataAnchor = NavisQueueReplacementMetadataAnchor(
+        expectedIndex: resumeIndex,
+        mediaItem: item,
+      );
+    }
+    unawaited(_startInsertedRow(resumeIndex));
+    _setCurrentMediaItem(item);
+    unawaited(_playWithFocusRecovery());
   }
 
-  /// The row an add to an ended queue is starting while that still waits.
+  Future<void> _startInsertedRow(int row) async {
+    final transport = _transportGeneration;
+    final seek = Object();
+    _insertStart = (item: _queueItems[row], transport: transport, seek: seek);
+    try {
+      await _seekOutOfEndedQueue(row, transport);
+    } on Object catch (error) {
+      AppLogger.debug('start of an added song failed: $error');
+    } finally {
+      // A start after this row was removed owns the field now.
+      if (identical(_insertStart?.seek, seek)) _insertStart = null;
+    }
+  }
+
+  /// Where the row being started is now.
   int? get _insertStartRow {
-    final index = _navigationIntent.desiredIndex;
-    if (index == null ||
-        !_navigationIntent.isPending ||
-        _navigationIntent.revision != _insertStartRevision) {
+    final start = _insertStart;
+    if (start == null || !_isCurrentTransportIntent(start.transport)) {
       return null;
     }
-    return (index - _deferredHead.length).clamp(0, _queueItems.length - 1);
+    final row = _queueItems.indexWhere((item) => identical(item, start.item));
+    return row < 0 ? null : row;
   }
 
   /// [removeAt] for index [index] past the deferred head.

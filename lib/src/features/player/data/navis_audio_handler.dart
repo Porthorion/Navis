@@ -822,8 +822,12 @@ class NavisAudioHandler extends BaseAudioHandler
   Duration? _remotePlaybackStallBufferedPosition;
   bool _remotePlaybackRecoveryInProgress = false;
 
-  /// The navigation that starts a row added to an ended queue (#1770).
-  int? _insertStartRevision;
+  /// The row an add to an ended queue is starting, while that seek is
+  /// unanswered.
+  ({MediaItem item, int transport, Object seek})? _insertStart;
+
+  /// An add to a playing queue is inserting and has yet to start its row.
+  bool _insertStartsRow = false;
   final Set<String> _remotePlaybackRecoveryAttempts = <String>{};
   final Set<String> _firstByteAllowanceUsed = <String>{};
   bool _isDucked = false;
@@ -2829,6 +2833,7 @@ class NavisAudioHandler extends BaseAudioHandler
           _player.processingState == ProcessingState.completed;
       final originalRanks = _originalRanksFor(_logicalQueueIds);
       final originalOrder = _originalOrder;
+      _insertStartsRow = wasPlayingBeforeMutation;
       final inserted = await _applyMaterialisedInsert(
         prepared,
         at: insertAt,
@@ -2836,7 +2841,8 @@ class NavisAudioHandler extends BaseAudioHandler
       );
       if (inserted.isEmpty) return;
       if (originalRanks != null && originalOrder != null) {
-        // Record duplicates before occurrence matching can confuse new and old.
+        // Record duplicates before occurrence matching can confuse new and
+        // old.
         _originalOrder = List<String>.of(originalOrder)
           ..insertAll(
             originalRanks[_deferredHead.length + currentIndex] + 1,
@@ -2844,7 +2850,7 @@ class NavisAudioHandler extends BaseAudioHandler
           );
       }
 
-      await _resumeInsertedItemIfCompleted(
+      _resumeInsertedItemIfCompleted(
         wasPlayingBeforeMutation: wasPlayingBeforeMutation,
         queueWasCompletedBeforeInsertion: queueWasCompletedBeforeInsertion,
         firstInsertedIndex: insertAt,
@@ -3468,20 +3474,7 @@ class NavisAudioHandler extends BaseAudioHandler
           await seek(Duration.zero);
           return;
         }
-        try {
-          await _seekPlayerToIndex(0);
-        } on PlayerException {
-          // A stream's recovery has started from the player's error event. A
-          // file has none: show it stopped, for the next Play to load it.
-          if (!_isRemoteStreamKind(_currentSourceKind) &&
-              _isCurrentTransportIntent(transportGeneration)) {
-            _supersedeTransportIntent(shouldPlay: false);
-            await _player.pause();
-            _broadcastPlaybackState();
-            _emitSnapshot();
-          }
-          return;
-        }
+        if (!await _seekOutOfEndedQueue(0, transportGeneration)) return;
         if (!_isCurrentTransportIntent(transportGeneration)) return;
       }
     }
@@ -4471,6 +4464,10 @@ class NavisAudioHandler extends BaseAudioHandler
 
   @visibleForTesting
   bool get debugRemoteStallTimerArmed => _remotePlaybackStallTimer != null;
+
+  /// The rows before the first one the player holds.
+  @visibleForTesting
+  int get debugDeferredHeadLength => _deferredHead.length;
 
   /// Gives queue entry [index] a transcode offset, as an offset seek would.
   @visibleForTesting

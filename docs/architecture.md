@@ -9508,9 +9508,15 @@ one native seek). A stream that fails there gets the same recovery as one that
 fails while playing: retry, wait for the network, skip. A file has no recovery
 and is shown stopped. A failure that arrives while another recovery or a user
 seek is busy is held and run when that ends, so a failed skip never stays
-"playing" over an idle player. Adding songs to an ended queue starts the first
-as a navigation of its own, after the rows are listed; a later add keeps that
-row (Play next goes behind it), and a tap, skip or Pause made meanwhile wins.
+"playing" over an idle player. Adding songs to an ended queue is no navigation:
+once the rows are listed the player is sent to the first one, unawaited and
+with no time limit, and the edit lane is free. From there a stalling or failing
+stream is the stall watchdog's and recovery's, as at a gapless change, a failed
+file is shown stopped as on Play of an ended queue, and a tap or skip is an
+ordinary navigation. The add owns that step, so the queue does not also continue
+into the new rows by itself. While the seek is unanswered a later add starts
+nothing and Play next goes behind that row; a tap, skip or Pause made meanwhile
+wins.
 
 Song identity aliases (`applySongIdentityAliases`) take effect at once and
 the queue catches up as an edit nobody waits for, which saves the queue with
