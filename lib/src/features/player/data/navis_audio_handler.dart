@@ -1699,42 +1699,26 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     }
 
-    // A large saved queue is restored like a queue replacement: the current
-    // item first, so startup and media-session Play are not blocked by
-    // resolving every song, then the rest in the queue lane.
-    final restoreInTwoPhases = queuedSongs.length > _eagerQueueRestoreLimit;
-    int? fillGeneration;
+    // Restored like a queue replacement: the current item first, so startup
+    // and media-session Play are not blocked by resolving every song, then the
+    // rest in the queue lane.
+    final generation = ownershipGeneration ?? ++_loadGeneration;
     _PreparedQueueItem? restoredStartItem;
     try {
-      if (restoreInTwoPhases) {
-        final generation = ownershipGeneration ?? ++_loadGeneration;
-        fillGeneration = generation;
-        _activeLoadGeneration = generation;
-        _pendingLogicalQueueSongIds = List<String>.unmodifiable(
-          queuedSongs.map((song) => song.id),
-        );
-        restoredStartItem = await _replaceQueuePhase1(
-          songs: queuedSongs,
-          startIndex: startIndex,
-          autoPlay: false,
-          persist: false,
-          storedQueue: true,
-          generation: generation,
-          token: token ?? OperationToken(),
-          initialPosition: restorePosition,
-        );
-      } else {
-        await _setQueueFromSongs(
-          queuedSongs,
-          startIndex: startIndex,
-          autoPlay: false,
-          initialPosition: restorePosition,
-          persist: false,
-          preloadWhenPaused: false,
-          forcePreloadWhenPaused: true,
-          token: token,
-        );
-      }
+      _activeLoadGeneration = generation;
+      _pendingLogicalQueueSongIds = List<String>.unmodifiable(
+        queuedSongs.map((song) => song.id),
+      );
+      restoredStartItem = await _replaceQueuePhase1(
+        songs: queuedSongs,
+        startIndex: startIndex,
+        autoPlay: false,
+        persist: false,
+        storedQueue: true,
+        generation: generation,
+        token: token ?? OperationToken(),
+        initialPosition: restorePosition,
+      );
     } on PlaybackSourceUnavailableException catch (error) {
       token?.checkCancelled();
       _clearPendingLogicalQueue();
@@ -1805,9 +1789,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _broadcastPlaybackState();
     _emitSnapshot();
 
-    final generation = fillGeneration;
     final startItem = restoredStartItem;
-    if (generation == null) return;
     if (startItem == null) {
       _clearPendingLogicalQueue();
       return;
@@ -1881,10 +1863,6 @@ class NavisAudioHandler extends BaseAudioHandler
       return const {};
     }
   }
-
-  /// Saved queues up to this size are restored in one step; larger ones
-  /// restore the current item first and fill the rest in the background.
-  static const int _eagerQueueRestoreLimit = 64;
 
   /// Phase 2 of two-phase queue replacement: resolve the remaining songs
   /// in batches and incrementally insert them into the player.
