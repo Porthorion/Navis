@@ -78,6 +78,14 @@ extension _NavisQueueEditing on NavisAudioHandler {
     // The repair mirrors its twin itself, after the Dart queue is final.
     bool mirrorDeck = true,
   }) async {
+    // A player that lost the queue (#1774) takes nothing: each song it refuses
+    // below would leave the queue as a bad one. Nothing leaves the deferred
+    // lists either.
+    if (!_sequenceMatchesQueue(_player)) {
+      prepared.forEach(_disposeUnattached);
+      if (_reorderMetadataAnchor != null) _anchorPlayingRow((row) => row);
+      throw StateError('The player does not hold the queue.');
+    }
     final inactiveDeck = _crossfadePlayer;
     final deckInSync =
         inactiveDeck != null &&

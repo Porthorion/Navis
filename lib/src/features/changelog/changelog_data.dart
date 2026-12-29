@@ -208,6 +208,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Pressing Play during a far jump in a long queue no longer stops playback, and moving a song afterwards no longer drops others.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A radio station that cannot be reached is now retried after short pauses instead of over and over without a break.',
         type: ChangelogEntryType.fix,
       ),

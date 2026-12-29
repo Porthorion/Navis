@@ -6997,6 +6997,11 @@ any other index or a replacement; a following edit re-anchors the same song by i
 identity, and a failed native edit drops it. It is separate from the replacement
 anchor, which also means "a replacement is loading". A playing song moved behind the
 loaded window is not anchored.
+An insert into the player (a move, Play next or add that brings songs into it) first
+checks that it still holds the listed rows: one that does not takes nothing, so none
+of those songs leaves the queue as unplayable. Only the rows are checked: songs a
+player with the right rows refuses still leave the queue, and a queue fill makes no
+such check.
 When provisional persistence starts over radio, the existing station and metadata
 subscription stay alive until the queue loader accepts the replacement. Failed
 persistence republishes that station's current metadata; radio callbacks cannot
