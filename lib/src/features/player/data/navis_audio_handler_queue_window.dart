@@ -81,6 +81,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
         _desiredLoopMode == LoopMode.all &&
             ((_shuffleEnabled && _logicalQueueIds.length > 1) ||
                 _pendingLogicalQueueSongIds != null ||
+                _openFill != null ||
                 _deferredTail.isNotEmpty ||
                 _deferredHead.isNotEmpty)
         ? LoopMode.off
@@ -126,7 +127,10 @@ extension _NavisQueueWindow on NavisAudioHandler {
     final retryAt = _tailReleaseRetryAt;
     if (retryAt != null && DateTime.now().isBefore(retryAt)) return false;
     final current = _player.currentIndex ?? 0;
-    return _queueItems.length - 1 - current < _queueWindow.lowWater;
+    return _queueItems.length - 1 - current < _queueWindow.lowWater &&
+        // A fill that was cut off can leave a player without the queue; a
+        // release would fail and retry for ever.
+        _sequenceMatchesQueue(_player);
   }
 
   /// Seeks the active player to [index] from the start. ExoPlayer reports a
@@ -437,7 +441,8 @@ extension _NavisQueueWindow on NavisAudioHandler {
         current > _queueWindow.behind + _queueWindow.trimSlack &&
         _shouldDeferTail(
           _deferredHead.length + _queueItems.length + _deferredTail.length,
-        );
+        ) &&
+        _sequenceMatchesQueue(_player);
   }
 
   Future<List<SongsTableData?>> _rowsForDeferredEntries(

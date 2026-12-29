@@ -346,6 +346,7 @@ extension _NavisPersistence on NavisAudioHandler {
   }
 
   void _scheduleQueueItemsPersistence({required String context}) {
+    _queueSaveOwed = false;
     _queueItemsPersistTimer?.cancel();
     _queueItemsPersistContext = context;
     // Coalesce bursts, but never postpone a save by more than two seconds.

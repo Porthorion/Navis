@@ -19,6 +19,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Navigation keeps the queue, so a coalesced save of an earlier edit
     // must still land; any other supersession persists its own queue.
     if (!navigation) {
+      // The save it cancels is owed, unless the new queue lands.
+      _queueSaveOwed |= _queueItemsPersistTimer != null;
       _queueItemsPersistTimer?.cancel();
       _queueItemsPersistTimer = null;
       _queueItemsPersistContext = null;
@@ -67,6 +69,21 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _emitSnapshot();
     if (releaseWarmMute) _releaseWarmMute();
     return generation;
+  }
+
+  /// Stop's supersede. A queue still being filled stays listed until the fill
+  /// ends and [_settleOpenFill] has it, so a tap in between finds its row.
+  void _stopQueueLoad() {
+    final fill = _openFill;
+    final pending = fill == null ? null : _pendingLogicalQueueSongIds;
+    _supersedeQueueWork(pendingLogicalQueueSongIds: pending);
+    final start = _queueItems.firstOrNull;
+    if (pending != null && start != null) {
+      _setQueueReplacementMetadataAnchor(
+        expectedIndex: fill!.start,
+        mediaItem: start,
+      );
+    }
   }
 
   /// Whether the playing deck is held silent for a cold remote warm-up.
@@ -314,6 +331,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (!_isActiveLoadGeneration(generation)) {
       return;
     }
+    if (_openFill?.generation == generation) _settleOpenFill();
     _activeStartupTrace?.mark(failed ? 'queueLoadFailed' : 'queueLoadComplete');
     _isLoading = false;
     _loadingSongId = null;
@@ -379,6 +397,115 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ),
       );
     }
+    _saveOwedQueue();
+  }
+
+  /// Called before each piece of queue work and when there is none left: the
+  /// open fill is dead when its token or load generation is no longer
+  /// current, or when nothing is left to run it (restore and recovery fills
+  /// wait under a token of their own).
+  void _onQueueLane() {
+    if (_disposeHandlerStarted) return;
+    final fill = _openFill;
+    if (fill != null) {
+      if (!_isActiveLoadGeneration(fill.generation)) {
+        _settleOpenFill();
+      } else if (fill.token.isCancelled || _queueLane.isIdle) {
+        // Cancelled without a newer load: nothing else ends this one.
+        _completeQueueLoad(fill.generation);
+      }
+    }
+    if (_queueLane.isIdle) _saveOwedQueue();
+  }
+
+  /// Phase 1 lists its start song alone and phase 2 lists the rest at its end.
+  /// When that end never comes (overtaken, stopped, failed or timed out), this
+  /// lists the whole queue: what the player took around the start song, and
+  /// the other songs as deferred entries on both sides.
+  void _settleOpenFill() {
+    final fill = _openFill;
+    if (fill == null) return;
+    _openFill = null;
+    // Only a queue still cut down to the songs phase 1 listed is completed.
+    if (_radioStation != null ||
+        _queueItems.isEmpty ||
+        _deferredHead.isNotEmpty ||
+        _deferredTail.isNotEmpty ||
+        fill.start + _queueItems.length > fill.songs.length) {
+      return;
+    }
+    for (var i = 0; i < _queueItems.length; i++) {
+      if (_canonicalSongId(_queueItems[i].id) !=
+          _canonicalSongId(fill.songs[fill.start + i].id)) {
+        return;
+      }
+    }
+    var from = fill.start;
+    var to = fill.start + _queueItems.length;
+    final start = _queueItems.first;
+    final rows = fill.prepared.keys.toList()..sort();
+    if (rows.length > _queueItems.length &&
+        _player.sequence.length == rows.length) {
+      // Around the listed items: they may carry a like or rename by now.
+      final before = [
+        for (final row in rows)
+          if (row < from) fill.prepared[row]!.mediaItem,
+      ];
+      final after = [
+        for (final row in rows)
+          if (row >= to) fill.prepared[row]!.mediaItem,
+      ];
+      from = rows.first;
+      to = rows.last + 1;
+      _queueItems
+        ..insertAll(0, before)
+        ..addAll(after);
+    }
+    _deferredHead.addAll(fill.songs.take(from).map(_deferredEntryFor));
+    _deferredTail.addAll(fill.songs.skip(to).map(_deferredEntryFor));
+    if (!_isLoading) {
+      _clearPendingLogicalQueue();
+      _clearQueueReplacementMetadataAnchor();
+    }
+    queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    unawaited(
+      _syncNativeLoopMode().catchError((Object error) {
+        AppLogger.debug('Repeat mode sync of a cut fill failed: $error');
+      }),
+    );
+    final held = _sequenceMatchesQueue(_player);
+    if (!_isLoading) {
+      _setCurrentMediaItem(
+        held ? _queueItems.elementAtOrNull(_player.currentIndex ?? 0) : start,
+      );
+    }
+    // The first song never landed: the saved queue and place stay. One that
+    // loaded after its work was overtaken is in the player all the same.
+    final landed =
+        fill.prepared.isNotEmpty ||
+        (held &&
+            switch (_player.processingState) {
+              ProcessingState.idle || ProcessingState.loading => false,
+              _ => true,
+            });
+    // Songs the fill could not load stay on disk: only a whole list is saved.
+    final whole =
+        _deferredHead.length + _queueItems.length + _deferredTail.length ==
+        fill.songs.length;
+    if (landed && whole) {
+      if (!_isLoading) {
+        _afterQueueEdit(context: 'interrupted queue fill');
+        return;
+      }
+      _queueSaveOwed = true;
+    }
+    _broadcastPlaybackState();
+    _emitSnapshot();
+  }
+
+  void _saveOwedQueue() {
+    if (!_queueSaveOwed || _isLoading || _radioStation != null) return;
+    _scheduleQueueItemsPersistence(context: 'owed queue save');
   }
 
   void _reportDroppedSongs(List<String> songIds, QueueDropReason reason) {
@@ -1692,8 +1819,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
 
     _checkQueueWorkCurrent(token, generation);
-    await _clearDeferredTail();
-    _checkQueueWorkCurrent(token, generation);
     // A slow resolve of the next song must not delay this one: past the bound
     // the queue starts with one source and phase 2 appends the next song.
     var nextItem = nextFuture == null
@@ -1726,6 +1851,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // The old queue is torn down only now: an aborted replacement keeps its
     // pending swaps (#692). The rebuilt queue holds fresh sources (#685).
     _fileSwapPending.clear();
+    _queueSaveOwed = false;
+    final landed = <int, _PreparedQueueItem>{};
+    _openFill = songs.length < 2
+        ? null
+        : (
+            generation: generation,
+            token: token,
+            songs: songs,
+            start: clampedIndex,
+            prepared: landed,
+          );
     // Native index 0 must resolve to the selected occurrence as soon as
     // setAudioSources starts emitting events, including single-song loads.
     _restoredQueueIndex = null;
@@ -1735,12 +1871,16 @@ extension _NavisQueueLoading on NavisAudioHandler {
       ..clear()
       ..add(startItem.mediaItem)
       ..addAll([?nextItem?.mediaItem]);
+    // No await since the cut: a command from here on finds it in _openFill.
+    final deferredCleared = _clearDeferredTail();
     _setQueueReplacementMetadataAnchor(
       expectedIndex: clampedIndex,
       mediaItem: startItem.mediaItem,
     );
     _setCurrentMediaItem(startItem.mediaItem);
     _emitSnapshot();
+    await deferredCleared;
+    _checkQueueWorkCurrent(token, generation);
     startupTrace?.mark('selectedSourceApplyStart');
     try {
       await _setAudioSourcesWithFallback(
@@ -1835,6 +1975,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     _checkQueueWorkCurrent(token, generation);
     startupTrace?.mark('selectedSourceApplyComplete');
+    landed[clampedIndex] = startItem;
+    if (nextItem != null) landed[clampedIndex + 1] = nextItem;
 
     queue.add(List<MediaItem>.unmodifiable(_queueItems));
     _setCurrentMediaItem(startItem.mediaItem);
@@ -1969,6 +2111,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
     }
+    _openFill = null;
+    _queueSaveOwed = false;
     _queueItems
       ..clear()
       ..addAll(prepared.map((entry) => entry.mediaItem));

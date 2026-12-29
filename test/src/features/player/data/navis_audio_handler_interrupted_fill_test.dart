@@ -198,6 +198,18 @@ void main() {
     /// A new queue whose native load failed after it was listed: it alone is
     /// listed and saved, on [row] at 0:00 with its own modes, not playing.
 
+    /// A failed skip or tap: the queue is whole, the song shown is the one the
+    /// player is on, still playing as before, and a good row plays.
+    Future<void> expectFailedTap({required int loads}) async {
+      await check(six, loads: loads);
+      final shown = handler.snapshot.currentSongId;
+      expect(shown, active().sourceIds[active().index!]);
+      expect(active().isPlaying, isTrue, reason: 'it was playing');
+      await handler.playFromIndex(1);
+      await idle();
+      await check(six, audible: 'song-1');
+    }
+
     for (final paused in [true, false]) {
       test('V1 paused=$paused far 4, fill held before, tap 1 fails', () async {
         await start(paused: paused);
@@ -220,7 +232,7 @@ void main() {
       await handler.playFromIndex(5);
       release.complete();
       await calm();
-      await check(six, audible: 'song-5', loads: loads);
+      await expectFailedTap(loads: loads);
     });
 
     test('V1b far 3, tap 5 fails (not in the player yet)', () async {
@@ -544,12 +556,7 @@ void main() {
         previous ? await handler.skipToPrevious() : await handler.skipToNext();
         release.complete();
         await calm();
-        // Previous goes on past it, as it does once the fill has left it out.
-        await check(
-          six,
-          audible: previous ? 'song-2' : 'song-5',
-          loads: previous ? null : loads,
-        );
+        await expectFailedTap(loads: loads);
       });
     }
 
@@ -567,7 +574,8 @@ void main() {
             .replaceQueue(six, startIndex: row, expandMatchFlows: false)
             .catchError((Object _) {});
         await idle();
-        await check(six, audible: 'song-$row');
+        // A hung append at row 1 is blamed on song-2, and recovery plays that.
+        await check(six, audible: row == 1 ? 'song-2' : 'song-$row');
       });
     }
 
@@ -600,6 +608,8 @@ void main() {
       await start(paused: false);
       final release = await landAndHoldFill(4, 'song-3');
       await handler.stop();
+      expect(handler.snapshot.currentSongId, 'song-4');
+      expect(handler.snapshot.currentIndex, 4);
       await handler.playFromIndex(1);
       release.complete();
       await calm();

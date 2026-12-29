@@ -186,7 +186,11 @@ class NavisAudioHandler extends BaseAudioHandler
     _radioMetadataService = _newRadioMetadataService();
     if (_filesCanStream) JustAudioMediaKit.standInForFile = _standInForFile;
     _wirePlayerListeners();
-    _queueLane.onDrained = _maybeReleaseTail;
+    _queueLane.beforeWork = _onQueueLane;
+    _queueLane.onDrained = () {
+      _onQueueLane();
+      _maybeReleaseTail();
+    };
     _queueEmissionCounter = queue.listen((items) {
       _queueEmissionCount++;
       _queueEmittedItemCount += items.length;
@@ -576,6 +580,20 @@ class NavisAudioHandler extends BaseAudioHandler
   late final Future<void> _ready;
   late final Future<void> _startupQueueRestore;
   Future<void>? _cacheMaintenance;
+
+  /// A queue whose first song was listed alone, until the fill lists the rest.
+  /// [prepared] is what the player took, by row of [songs].
+  ({
+    int generation,
+    OperationToken token,
+    List<SongsTableData> songs,
+    int start,
+    Map<int, _PreparedQueueItem> prepared,
+  })?
+  _openFill;
+
+  /// The listed queue is not on disk and no save is scheduled for it.
+  bool _queueSaveOwed = false;
   int? _restoredQueueIndex;
   Duration _restoredQueuePosition = Duration.zero;
 
@@ -1914,6 +1932,13 @@ class NavisAudioHandler extends BaseAudioHandler
       if (preloadedNext != null) clampedIndex + 1: preloadedNext,
     };
     final skippedSongIds = <String>[];
+    _openFill = (
+      generation: generation,
+      token: token,
+      songs: songs,
+      start: clampedIndex,
+      prepared: preparedByIndex,
+    );
 
     AppLogger.debug(
       'Queue replacement phase 2 start: requested=${songs.length} '
@@ -1957,25 +1982,24 @@ class NavisAudioHandler extends BaseAudioHandler
       appended = batchEnd;
     }
 
-    var insertedBeforeCount = 0;
-    var resolvedBefore = 0;
-    while (resolvedBefore < beforeStart.length) {
-      final batchEnd = math.min(
-        resolvedBefore + _queueFillBatchSize(resolvedBefore),
-        beforeStart.length,
+    // Nearest songs first, so an interrupted fill leaves one unbroken window.
+    var beforeEnd = beforeStart.length;
+    while (beforeEnd > 0) {
+      final batchStart = math.max(
+        0,
+        beforeEnd - _queueFillBatchSize(beforeStart.length - beforeEnd),
       );
-      final insertAt = insertedBeforeCount;
-      insertedBeforeCount += await _fillQueueBatch(
-        batch: beforeStart.sublist(resolvedBefore, batchEnd),
-        firstOriginalIndex: headSongs.length + resolvedBefore,
+      await _fillQueueBatch(
+        batch: beforeStart.sublist(batchStart, beforeEnd),
+        firstOriginalIndex: headSongs.length + batchStart,
         preparedByIndex: preparedByIndex,
         skippedSongIds: skippedSongIds,
         generation: generation,
         token: token,
         operation: 'replace queue insert before',
-        apply: (sources) => _player.insertAudioSources(insertAt, sources),
+        apply: (sources) => _player.insertAudioSources(0, sources),
       );
-      resolvedBefore = batchEnd;
+      beforeEnd = batchStart;
     }
 
     fillTimings['applyMs'] = fillWatch.elapsedMilliseconds;
@@ -2014,6 +2038,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _deferredHead
       ..clear()
       ..addAll(headSongs.map(_deferredEntryFor));
+    _openFill = null;
     _clearPendingLogicalQueue();
     if (_queueItems.length > 1 &&
         finalStartIndex >= 0 &&
@@ -2429,6 +2454,7 @@ class NavisAudioHandler extends BaseAudioHandler
       if (normalizedSongId.isEmpty) {
         return;
       }
+      _openFill = null;
 
       if (_queueItems.isEmpty) {
         await _replaceQueueFromIds(
@@ -2615,6 +2641,7 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> clearQueue() {
     _userPlaybackIntent++;
+    _openFill = null;
     _restoredQueueIndex = null;
     _restoredQueuePosition = Duration.zero;
     _invalidatePendingStartupSelection();
@@ -2626,6 +2653,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _radioMetadataService.stop();
     _radioStation = null;
     final generation = _supersedeQueueWork();
+    _queueSaveOwed = false;
     return _queueLane.run((token) async {
       await _ready;
       _checkQueueWorkCurrent(token, generation);
@@ -3637,7 +3665,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _userPlaybackIntent++;
     _invalidatePendingStartupSelection();
     final transportGeneration = _supersedeTransportIntent(shouldPlay: false);
-    if (_isLoading) _supersedeQueueWork();
+    if (_isLoading) _stopQueueLoad();
     await _ready;
     if (!_isCurrentTransportIntent(transportGeneration)) return;
     _cancelCrossfade();
