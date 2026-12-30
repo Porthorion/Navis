@@ -43,6 +43,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/fake_playback_handler.dart';
+import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
 class _MockSettingsRepository extends Mock implements SettingsRepository;
@@ -59,9 +60,30 @@ class _FakeAdjustments extends PlaybackAdjustmentController {
 
 class _CountingHandler extends InertPlaybackHandler {
   int applied = 0;
+  bool failNext = false;
 
   @override
-  Future<void> applyRuntimeSettings() async => applied++;
+  Future<void> applyRuntimeSettings() async {
+    applied++;
+    if (failNext) {
+      failNext = false;
+      throw StateError('synthetic apply failure');
+    }
+  }
+}
+
+/// The real repository, with its first save held until [gate] completes.
+class _HeldRepository extends SettingsRepository {
+  new(super._dao);
+
+  final gate = Completer<void>();
+  int saves = 0;
+
+  @override
+  Future<void> saveSettings(AppSettingsModel settings) async {
+    if (++saves == 1) await gate.future;
+    await super.saveSettings(settings);
+  }
 }
 
 class _FakeEq extends EqController {
@@ -484,6 +506,113 @@ void main() {
         final volume = header('Volume');
         expect(volume, findsOneWidget);
         expect(tester.getTopLeft(volume).dy, lessThan(100));
+      });
+    });
+
+    group('a running save and leaving the page', () {
+      late _HeldRepository held;
+      late _CountingHandler handler;
+      late bool before;
+
+      final follow = find.widgetWithText(
+        NavisSwitchListTile,
+        'Lyrics Follow Seeking',
+      );
+
+      /// Opens the page and flips the switch; that save is now running.
+      Future<void> pumpAndSave(WidgetTester tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2400));
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        held = _HeldRepository(database.appSettingsDao);
+        handler = _CountingHandler();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: withTestDatabase(
+              database,
+              overrides: [
+                audioHandlerProvider.overrideWithValue(handler),
+                playbackAdjustmentsProvider.overrideWith(_FakeAdjustments.new),
+                equalizerProvider.overrideWith(_FakeEq.new),
+                settingsRepositoryProvider.overrideWithValue(held),
+                serverConfigStateProvider.overrideWithValue(
+                  const AsyncData(null),
+                ),
+                replayGainLibraryGainsProvider.overrideWith(
+                  (ref) async =>
+                      (count: 0, median: null, total: 0, withData: 0),
+                ),
+              ],
+            ),
+            child: _buildTestApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(follow);
+        await tester.pumpAndSettle();
+        before = tester.widget<NavisSwitchListTile>(follow).value;
+        await tester.tap(follow);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(held.saves, 1);
+      }
+
+      // No pumpAndSettle below: the page spins until the held save ends.
+      Future<void> flipBack(WidgetTester tester) async {
+        await tester.tap(follow);
+        await tester.pump();
+        expect(tester.widget<NavisSwitchListTile>(follow).value, before);
+      }
+
+      Future<bool> leaveThenFinishSave(WidgetTester tester) async {
+        Navigator.of(tester.element(find.byType(PlaybackSettingsScreen)))
+            .pushReplacement(
+              MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+            );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(PlaybackSettingsScreen), findsNothing);
+        held.gate.complete();
+        await tester.pumpAndSettle();
+        return (await held.getSettings()).lyricFollowSeeking;
+      }
+
+      testWidgets('a setting switched back is stored as switched back', (
+        tester,
+      ) async {
+        await pumpAndSave(tester);
+        await flipBack(tester);
+        expect(await leaveThenFinishSave(tester), before);
+      });
+
+      testWidgets('an unchanged form is saved and applied once', (
+        tester,
+      ) async {
+        await pumpAndSave(tester);
+        expect(await leaveThenFinishSave(tester), !before);
+        expect(held.saves, 1);
+        expect(handler.applied, 1);
+      });
+
+      testWidgets('a reset keeps the defaults', (tester) async {
+        await pumpAndSave(tester);
+        final reset = find.text('Reset Defaults');
+        await tester.ensureVisible(reset);
+        await tester.pump();
+        await tester.tap(reset);
+        await tester.pump();
+        expect(await leaveThenFinishSave(tester), before);
+        expect(held.saves, 1);
+      });
+
+      testWidgets('switched back survives a failed apply of the first save', (
+        tester,
+      ) async {
+        await pumpAndSave(tester);
+        handler.failNext = true;
+        await flipBack(tester);
+        expect(await leaveThenFinishSave(tester), before);
+        expect(held.saves, 2);
       });
     });
 

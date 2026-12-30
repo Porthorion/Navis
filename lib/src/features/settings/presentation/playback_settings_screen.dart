@@ -1246,12 +1246,13 @@ class _PlaybackSettingsScreenState
         likedQueueEnabled: _likedQueueEnabled,
       );
       await repository.saveSettings(settings);
+      // Stored from here on, also when applying it to the player fails.
+      _lastSavedSignature = signature;
       // A row received before this save is older than the form.
       if (mounted && !_disposing) {
         _shownSettings = ref.read(appSettingsProvider).asData?.value;
       }
       if (!forExit) await _saveHandler?.applyRuntimeSettings();
-      _lastSavedSignature = signature;
     } on Object catch (error) {
       if (forExit || !mounted || _disposing) {
         AppLogger.warning(
@@ -1275,11 +1276,11 @@ class _PlaybackSettingsScreenState
       done.complete();
       if (_pendingAutosave) {
         _pendingAutosave = false;
-        if (_disposing) {
+        if (!_disposing) {
+          _scheduleAutosave();
+        } else if (_formSignature() != _lastSavedSignature) {
           // No debounce timer once the page is gone: write the newer choice now.
           unawaited(_persistAutosave(_formSignature()));
-        } else {
-          _scheduleAutosave();
         }
       }
       _dropPendingSave();
@@ -1538,7 +1539,9 @@ class _PlaybackSettingsScreenState
     _disposing = true;
     if (_didHydrateForm) {
       final signature = _formSignature();
-      if (signature != _lastSavedSignature) {
+      // A running save has not moved _lastSavedSignature yet: a form switched
+      // back matches it, so queue behind that write and compare when it ends.
+      if (_isAutoSaving || signature != _lastSavedSignature) {
         unawaited(_persistAutosave(signature));
       }
     }

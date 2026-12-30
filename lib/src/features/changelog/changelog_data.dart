@@ -299,6 +299,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A playback setting switched back right before you leave its page is now kept, instead of the choice you had just taken back.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'While the download folder card shows on a small screen or with large '
         'text, the Downloads page scrolls so the queue and downloads stay '
         'reachable, and a song whose artwork fails to load no longer shows a '
