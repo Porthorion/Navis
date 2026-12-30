@@ -1007,6 +1007,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     final songArtists = playback.isRadioMode
         ? null
         : currentSongAsync.asData?.value?.artists;
+    // For the small players, which show the artists as one plain line.
+    final songArtistText = songArtistLine(songArtists, songArtist);
     final artistId = playback.isRadioMode
         ? null
         : currentSongAsync.asData?.value?.artistId;
@@ -1783,7 +1785,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                               _DesktopMiniPlayerSurface(
                                 playback: playback,
                                 songTitle: songTitle,
-                                songArtist: songArtist,
+                                songArtist: songArtistText,
                                 coverArtId: coverArtId,
                                 coverArtUrl: nowPlayingArtUrl,
                                 isExternalSource: isExternalSource,
@@ -2061,7 +2063,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                                   songTitle:
                                                                       songTitle,
                                                                   songArtist:
-                                                                      songArtist,
+                                                                      songArtistText,
                                                                   coverArtId:
                                                                       coverArtId,
                                                                   coverArtUrl:
@@ -2176,7 +2178,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                                             songTitle:
                                                                                 songTitle,
                                                                             songArtist:
-                                                                                songArtist,
+                                                                                songArtistText,
                                                                             coverArtId:
                                                                                 coverArtId,
                                                                             coverArtUrl:
@@ -2401,7 +2403,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                 enableVerticalExpandGesture:
                                                     false,
                                                 songTitle: songTitle,
-                                                songArtist: songArtist,
+                                                songArtist: songArtistText,
                                                 coverArtId: coverArtId,
                                                 coverArtUrl: coverArtUrl,
                                                 isExternalSource:

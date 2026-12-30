@@ -757,9 +757,12 @@ void main() {
     int artists, {
     PlaybackSnapshot playback = _activePlayback,
     double textScale = 1,
+    Size size = const Size(1280, 800),
+    bool desktopRuntime = true,
+    DesktopWindowController? window,
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.physicalSize = size;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -773,10 +776,12 @@ void main() {
     final container = _createContainerWithDatabase(
       overrides: <Override>[
         ..._authenticatedShellOverrides(
-          desktopRuntime: true,
+          desktopRuntime: desktopRuntime,
           playback: playback,
         ),
         songByIdProvider.overrideWith((ref, id) => Stream.value(song)),
+        if (window != null)
+          desktopWindowControllerProvider.overrideWith((ref) => window),
       ],
     );
     await tester.pumpWidget(
@@ -784,6 +789,55 @@ void main() {
     );
     await tester.pumpAndSettle();
     return container;
+  }
+
+  for (final surface in [
+    'phone mini player',
+    'desktop mini player',
+    'desktop lyrics header',
+  ]) {
+    for (final artists in [1, 3]) {
+      testWidgets('the $surface names all $artists of a song\'s artists', (
+        tester,
+      ) async {
+        final window = DesktopWindowController.fallback(desktopRuntime: true);
+        final mini = surface == 'desktop mini player';
+        if (mini) await window.setMiniPlayerMode(true);
+        await pumpBar(
+          tester,
+          artists,
+          size: switch (surface) {
+            'phone mini player' => const Size(390, 844),
+            'desktop mini player' => const Size(560, 360),
+            _ => const Size(1280, 800),
+          },
+          desktopRuntime: surface != 'phone mini player',
+          window: mini ? window : null,
+        );
+        final lyrics = surface == 'desktop lyrics header';
+        if (lyrics) {
+          await tester.tap(
+            find.byKey(const ValueKey('desktopPlayerLyricsButton')),
+          );
+          await tester.pumpAndSettle();
+        }
+        final line = artists == 1 ? 'Kano' : 'Kano \u2022 G2 \u2022 G3';
+        // The player bar under the lyrics draws links, not this plain line.
+        expect(
+          find.text(line),
+          lyrics && artists == 1 ? findsWidgets : findsOneWidget,
+        );
+        if (lyrics) {
+          expect(
+            find.bySemanticsLabel('${_longMetadataSong.title}, $line'),
+            findsOneWidget,
+          );
+        }
+        // The phone strip's title marquee leaves a timer behind.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 3));
+      });
+    }
   }
 
   testWidgets('the desktop player bar links every artist', (tester) async {
