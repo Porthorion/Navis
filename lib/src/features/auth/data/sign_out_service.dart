@@ -6,6 +6,7 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -647,6 +648,16 @@ class ServerDataResetService {
       await _database.serverDao.clearSyncTimestamps();
       return tracks;
     });
+    // App storage only: a folder of the user's keeps its files, folders and
+    // index.
+    Directory? root;
+    try {
+      root = await _readDefaultDownloadRoot?.call();
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Default download folder is unknown: ${error.runtimeType}.',
+      );
+    }
     var kept = 0;
     for (final track in cachedTracks) {
       // A download outside app storage is in a folder of the user's, the
@@ -665,6 +676,13 @@ class ServerDataResetService {
                 .get();
         if (named.isNotEmpty) continue;
         await deleteFileWithSuffixes(track.filePath);
+        if (root != null) {
+          // The folders are named after the artist and the album.
+          await pruneEmptyParentDirectories(
+            startDirectoryPath: p.dirname(track.filePath),
+            stopAtDirectoryPath: root.path,
+          );
+        }
       } on Object catch (error) {
         AppLogger.warning(
           'Server audio-file reset failed: ${error.runtimeType}.',
@@ -674,17 +692,8 @@ class ServerDataResetService {
     if (kept > 0) {
       AppLogger.info('Server reset kept $kept file(s) in the user folder.');
     }
-    // App storage only, where a missing file is really gone. The index of a
-    // folder of the user's stays with its files.
-    try {
-      final root = await _readDefaultDownloadRoot?.call();
-      if (root != null) {
-        await forgetMissingIndexedDownloads(root, abandoned: abandoned);
-      }
-    } on Object catch (error) {
-      AppLogger.warning(
-        'Server download-index reset failed: ${error.runtimeType}.',
-      );
+    if (root != null) {
+      await forgetMissingIndexedDownloads(root, abandoned: abandoned);
     }
     try {
       await _clearCoverArt?.call();

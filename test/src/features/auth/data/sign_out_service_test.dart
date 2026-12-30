@@ -778,7 +778,19 @@ void main() {
 
         expect(file.existsSync(), isFalse);
         expect(index.existsSync(), isFalse);
+        // The folder is named after the artist.
+        expect(root.listSync(), isEmpty);
       }, skip: !sqliteAvailable);
+
+      test('keeps the row of a file it may not look at', () async {
+        final file = await download('Artist/Song.flac');
+        Process.runSync('chmod', ['000', file.parent.path]);
+        addTearDown(() => Process.runSync('chmod', ['755', file.parent.path]));
+
+        await reset();
+
+        expect(rows(), {'Artist/Song.flac'});
+      }, skip: !sqliteAvailable || Platform.isWindows);
 
       test('of an earlier sign-out goes without any cached track', () async {
         (await download('Artist/Song.flac')).deleteSync();

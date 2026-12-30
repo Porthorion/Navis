@@ -52,14 +52,16 @@ Future<void> forgetMissingIndexedDownloads(
         final key = row['relative_path'] as String;
         // Older builds keyed records with the platform separator.
         var stays = false;
-        try {
-          for (final name in <String>{key, key.replaceAll(r'\', '/')}) {
-            // Async for the same reason as above.
-            // ignore: avoid_slow_async_io
-            stays = stays || await File(p.join(root.path, name)).exists();
+        for (final name in <String>{key, key.replaceAll(r'\', '/')}) {
+          try {
+            // exists() also says no to a file it may not look at.
+            await File(p.join(root.path, name)).length();
+            stays = true;
+          } on PathNotFoundException {
+            // Really gone.
+          } on FileSystemException {
+            stays = true;
           }
-        } on FileSystemException {
-          stays = true;
         }
         if (!stays) missing.add(<Object?>[key, row['updated_at']]);
       }
@@ -76,7 +78,7 @@ Future<void> forgetMissingIndexedDownloads(
       db.execute('COMMIT;');
       emptied = db.select('SELECT 1 FROM download_records LIMIT 1').isEmpty;
       // Copies that earlier rewrites left in free space go too.
-      if (!emptied) db.execute('VACUUM;');
+      db.execute('VACUUM;');
     } finally {
       db.close();
     }
