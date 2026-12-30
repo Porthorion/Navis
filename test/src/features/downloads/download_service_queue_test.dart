@@ -535,6 +535,24 @@ void main() {
     expect(await queue(), isEmpty);
   }, skip: !sqliteAvailable);
 
+  test('a waiting download survives a library reset (#1829)', () async {
+    await addSongs(1);
+    onWifi = online = false;
+    final service = buildService();
+    await service.start();
+    await service.enqueueSong('song-0');
+    expect((await queue()).single.songId, 'song-0');
+
+    await database.libraryDao.clearLibraryData();
+    onWifi = online = true;
+    server.releaseAll();
+    await service.processQueuedDownloads();
+    await waitUntil(() => service.activeQueueIds.isEmpty);
+
+    expect(server.requests.map(server.songOf), ['song-0']);
+    expect(await database.cacheDao.getCachedTrack('song-0'), isNotNull);
+  }, skip: !sqliteAvailable);
+
   for (final uploaded in [false, true]) {
     test(
       'SAF finish journal reconciles a crash ${uploaded ? 'after' : 'before'} upload',

@@ -1111,6 +1111,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Downloads that are still waiting no longer disappear when the library is reset.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A Match Flow keeps its songs when the library is reset after the server gave them new ids.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Likes and ratings made while the server could not be reached are now sent as soon as it is back, not up to an hour later.',
         type: ChangelogEntryType.fix,
       ),

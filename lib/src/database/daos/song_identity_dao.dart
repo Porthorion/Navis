@@ -1033,8 +1033,9 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
           AND NOT EXISTS (
             SELECT 1 FROM cached_tracks c WHERE c.song_id = songs.id
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM download_queue d WHERE d.song_id = songs.id
+          -- Not NOT EXISTS: song_id has no index, slow for a long queue.
+          AND id NOT IN (
+            SELECT song_id FROM download_queue WHERE song_id IS NOT NULL
           )
           AND NOT EXISTS (
             SELECT 1 FROM play_queue_items q WHERE q.song_id = songs.id

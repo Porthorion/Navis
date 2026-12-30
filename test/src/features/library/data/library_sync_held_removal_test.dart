@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
@@ -682,6 +683,91 @@ void resetKeepsTests() {
     'INSERT INTO play_history (song_id, played_at) VALUES (?, 1)',
     [id],
   );
+
+  for (final resetFirst in [false, true]) {
+    test('a Match Flow follows new song ids, reset=$resetFirst', () async {
+      Album issued(String one, String two) => _album('a', [
+        _song(one, 'a').copyWith(title: 'Part One'),
+        _song(two, 'a').copyWith(title: 'Part Two'),
+      ]);
+      server([issued('p', 'q')]);
+      await run();
+      final flow = await database.matchFlowDao.createFlow();
+      await database.matchFlowDao.addSong(flow, 'p');
+      await database.matchFlowDao.addSong(flow, 'q');
+
+      server([issued('n1', 'n2')]);
+      if (resetFirst) await reset();
+      await run();
+
+      final songs = (await database.matchFlowDao.watchFlowsWithSongs().first)
+          .single
+          .songs;
+      expect(
+        [for (final e in songs) '${e.link.songId} ${e.song?.title}'],
+        ['n1 Part One', 'n2 Part Two'],
+      );
+    });
+  }
+
+  test('a waiting download follows the rebuild (#1829)', () async {
+    server([
+      _album('a', [_song('stays', 'a'), _song('gone', 'a')]),
+    ]);
+    await run();
+    for (final id in ['stays', 'gone']) {
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: Value(id),
+          status: DownloadStatus.paused,
+          addedAt: _likedAt,
+        ),
+      );
+    }
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(
+        id: 'ext-x',
+        title: 'ext-x',
+        serverId: const Value(1),
+        isExternal: const Value(true),
+      ),
+    ]);
+    await database.downloadQueueDao.enqueue(
+      DownloadQueueTableCompanion.insert(
+        songId: const Value('ext-x'),
+        status: DownloadStatus.paused,
+        addedAt: _likedAt,
+      ),
+    );
+    await reset();
+    server([
+      _album('a', [_song('stays', 'a')]),
+    ]);
+    await run();
+
+    final stays = (await song('stays'))!;
+    expect(stays.isProvisional, isFalse);
+    expect(stays.catalogAvailability, isNull);
+    // Hidden, so the queue drops its entry as for any deleted song.
+    expect((await song('gone'))?.serverDeletedAt, isNotNull);
+    expect(await database.libraryDao.searchSongsLocal('gone'), isEmpty);
+    expect(await entries(), isEmpty);
+    expect(
+      await database.select(database.downloadQueueTable).get(),
+      hasLength(3),
+    );
+    expect(await song('ext-x'), isNotNull);
+
+    // The entries end: nothing of an unavailable song shows afterwards.
+    await database.delete(database.downloadQueueTable).go();
+    await run();
+    expect((await song('gone'))?.serverDeletedAt, isNotNull);
+    expect(await database.libraryDao.searchSongsLocal('gone'), isEmpty);
+    expect(await entries(), isEmpty);
+    await database.songIdentityDao
+        .garbageCollectUnreferencedProvisionalMetadata();
+    expect(await song('ext-x'), isNull);
+  });
 
   test('what the server dropped before a check is listed', () async {
     server(
