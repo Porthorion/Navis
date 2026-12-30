@@ -1616,10 +1616,10 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
       rollingCacheManager: ref.read(rollingCacheManagerProvider),
       readRollingCacheBudgetBytes: () =>
           ref.read(rollingCacheBudgetBytesProvider),
-      scrobbleService: ref.read(scrobbleServiceProvider),
-      listenBrainzFeedbackService: ref.read(
-        listenBrainzFeedbackServiceProvider,
-      ),
+      readScrobbleService: () =>
+          ref.mounted ? ref.read(scrobbleServiceProvider) : null,
+      readListenBrainzFeedbackService: () =>
+          ref.mounted ? ref.read(listenBrainzFeedbackServiceProvider) : null,
       starSyncDao: database.starSyncDao,
       initialVolume: initialVolume,
       reportNetworkUsage: _networkUsageReporter(networkUsageMeter),

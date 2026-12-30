@@ -455,6 +455,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Songs you play after signing out and in again are counted. Before, they were not until you restarted Navis.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A song that starts by itself and is skipped after a few seconds is no longer scrobbled.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.ios},

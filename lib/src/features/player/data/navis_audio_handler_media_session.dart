@@ -1575,7 +1575,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     if (!_sentNowPlayingScrobble) {
       _sentNowPlayingScrobble = true;
       unawaited(
-        _scrobbleService.enqueueNowPlaying(
+        _readScrobbleService()?.enqueueNowPlaying(
           songId: songId,
           sessionKey: sessionKey,
           track: _scrobblePayloadFor(currentItem),
@@ -1621,7 +1621,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     // The saved position is what tells a restart that this listen was sent.
     _scheduleTransportPersistence(context: 'scrobble');
     unawaited(
-      _scrobbleService.enqueueSubmission(
+      _readScrobbleService()?.enqueueSubmission(
         songId: songId,
         sessionKey: sessionKey,
         track: _scrobblePayloadFor(currentItem),
@@ -1865,7 +1865,7 @@ extension _NavisMediaSession on NavisAudioHandler {
       _setCurrentMediaItem(_queueItems[currentIndex]);
     }
     unawaited(
-      _listenBrainzFeedbackService.enqueueSongFeedback(
+      _readListenBrainzFeedbackService()?.enqueueSongFeedback(
         current.id,
         liked: liked,
       ),

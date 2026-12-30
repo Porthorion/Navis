@@ -548,8 +548,8 @@ void main() {
       readApiClient: () => null,
       rollingCacheManager: cache,
       readRollingCacheBudgetBytes: () => 1024 * 1024,
-      scrobbleService: _NoopScrobbleService(),
-      listenBrainzFeedbackService: ListenBrainzFeedbackService(
+      readScrobbleService: _NoopScrobbleService.new,
+      readListenBrainzFeedbackService: () => ListenBrainzFeedbackService(
         dao: database.listenBrainzFeedbackDao,
         libraryDao: database.libraryDao,
         readCredentials: () async => null,

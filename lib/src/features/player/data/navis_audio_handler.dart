@@ -118,8 +118,8 @@ class NavisAudioHandler extends BaseAudioHandler
     this._readPlaylistViewer,
     required this._rollingCacheManager,
     required this._readRollingCacheBudgetBytes,
-    required this._scrobbleService,
-    required this._listenBrainzFeedbackService,
+    required this._readScrobbleService,
+    required this._readListenBrainzFeedbackService,
     required this._readRuntimeSettings,
     required this._starSyncDao,
     this.reconcileNetwork,
@@ -367,8 +367,11 @@ class NavisAudioHandler extends BaseAudioHandler
   final String? Function()? _readPlaylistViewer;
   final RollingCacheManager _rollingCacheManager;
   final int Function() _readRollingCacheBudgetBytes;
-  final ScrobbleService _scrobbleService;
-  final ListenBrainzFeedbackService _listenBrainzFeedbackService;
+  // Sign-out replaces both services, so they are read at every use. Null once
+  // the app's providers are gone.
+  final ScrobbleService? Function() _readScrobbleService;
+  final ListenBrainzFeedbackService? Function()
+  _readListenBrainzFeedbackService;
   final PlaybackRuntimeSettings Function() _readRuntimeSettings;
   final StarSyncDao _starSyncDao;
   final NetworkUsageReporter? _reportNetworkUsage;
@@ -1243,7 +1246,10 @@ class NavisAudioHandler extends BaseAudioHandler
       );
     }
     unawaited(
-      _scrobbleService.flushDue().catchError((Object error, StackTrace stack) {
+      _readScrobbleService()?.flushDue().catchError((
+        Object error,
+        StackTrace stack,
+      ) {
         AppLogger.warning(
           'Scrobble flush failed during startup: $error\n$stack',
         );

@@ -2043,6 +2043,14 @@ createHandler(
     lockCacheFailureCooldown: lockCacheFailureCooldown,
   );
   final resolver = wrapResolver?.call(baseResolver) ?? baseResolver;
+  final scrobbles = scrobbleService ?? NoopScrobbleService();
+  final feedback = ListenBrainzFeedbackService(
+    dao: database.listenBrainzFeedbackDao,
+    libraryDao: database.libraryDao,
+    readCredentials: () async => null,
+    createClient: () => throw StateError('not used'),
+    readReachable: () => false,
+  );
   NavisAudioHandler buildHandler() => NavisAudioHandler(
     reconcileNetwork: reconcileNetwork,
     checkDeviceConnected: checkDeviceConnected,
@@ -2072,14 +2080,8 @@ createHandler(
     readApiClient: readApiClient ?? () => apiClient,
     rollingCacheManager: cache,
     readRollingCacheBudgetBytes: () => rollingCacheBudgetBytes,
-    scrobbleService: scrobbleService ?? NoopScrobbleService(),
-    listenBrainzFeedbackService: ListenBrainzFeedbackService(
-      dao: database.listenBrainzFeedbackDao,
-      libraryDao: database.libraryDao,
-      readCredentials: () async => null,
-      createClient: () => throw StateError('not used'),
-      readReachable: () => false,
-    ),
+    readScrobbleService: () => scrobbles,
+    readListenBrainzFeedbackService: () => feedback,
     readRuntimeSettings: () => PlaybackRuntimeSettings(
       gaplessEnabled: true,
       fastSeekingEnabled: fastSeeking,
