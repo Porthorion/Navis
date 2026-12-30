@@ -1442,7 +1442,7 @@ final annotationSyncDispatcherProvider = Provider<AnnotationSyncDispatcher>((
           ref.read(serverReachabilityControllerProvider).status ==
               ServerReachabilityStatus.online) {
         unawaited(
-          ref.read(serverReachabilityControllerProvider.notifier).retryNow(),
+          ref.read(serverReachabilityControllerProvider.notifier).joinCheck(),
         );
       }
     },
