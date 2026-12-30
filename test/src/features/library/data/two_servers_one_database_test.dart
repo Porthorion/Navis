@@ -320,6 +320,7 @@ const _neverFilled = {
   'library_sync_candidate_songs.id',
   'library_sync_candidate_songs.album_id',
   'library_sync_candidate_songs.artist_id',
+  'library_sync_candidate_songs.artists',
   'library_sync_candidate_songs.cover_art',
   'library_sync_candidate_songs.recording_mbid',
   // Written by the coordinator, which this test does not run.

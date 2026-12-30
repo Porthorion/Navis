@@ -56,6 +56,7 @@ class TrackMatchCandidate {
       userRating: song.userRating,
       playCount: song.playCount,
       created: song.createdAt,
+      artists: song.artists,
       replayGain:
           song.replayGainTrackGain == null &&
               song.replayGainAlbumGain == null &&

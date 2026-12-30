@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/downloads/domain/backfill_progress.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -112,7 +113,10 @@ class _DownloadMissingSectionState
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _openList(context, l10n.downloadsMissingSongsTitle, [
               for (final song in gaps.songsMissingLyrics)
-                (title: song.title, artist: song.artist),
+                (
+                  title: song.title,
+                  artist: songArtistLine(song.artists, song.artist),
+                ),
             ]),
           ),
         if (gaps != null && gaps.albumsMissingArtwork.isNotEmpty)

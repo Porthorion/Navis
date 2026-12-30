@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/cached_tracks_table.dart';
@@ -15,6 +16,7 @@ typedef DownloadMetadataGap = ({
   String songId,
   String title,
   String? artist,
+  List<ArtistRef>? artists,
   String? album,
   String? albumId,
   String? coverArt,
@@ -217,6 +219,7 @@ class CacheDao extends DatabaseAccessor<NavisDatabase>
         songs.id,
         songs.title,
         songs.artistName,
+        songs.artists,
         songs.albumName,
         songs.albumId,
         songs.coverArt,
@@ -229,6 +232,7 @@ class CacheDao extends DatabaseAccessor<NavisDatabase>
             songId: row.read(songs.id)!,
             title: row.read(songs.title)!,
             artist: row.read(songs.artistName),
+            artists: row.readWithConverter(songs.artists),
             album: row.read(songs.albumName),
             albumId: row.read(songs.albumId),
             coverArt: row.read(songs.coverArt),

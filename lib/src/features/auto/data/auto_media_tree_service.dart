@@ -27,6 +27,7 @@ import 'package:navis/src/features/auto/domain/android_auto_layout.dart';
 import 'package:navis/src/features/auto/domain/auto_content_style.dart';
 import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 
 /// Maximum number of items returned per browse level.
 const int _kMaxBrowseItems = 500;
@@ -618,7 +619,7 @@ class AutoMediaTreeService {
         MediaItem(
           id: AutoMediaId.song(s.id),
           title: s.title,
-          artist: s.artist,
+          artist: songArtistLine(s.artists, s.artist),
           album: s.album,
           duration: s.duration != null
               ? Duration(seconds: math.max(0, s.duration!))
@@ -755,7 +756,7 @@ class AutoMediaTreeService {
         contextId: contextId,
       ),
       title: song.title,
-      artist: song.artistName,
+      artist: songArtistLine(song.artists, song.artistName),
       album: song.albumName,
       duration: song.duration != null
           ? Duration(seconds: math.max(0, song.duration!))

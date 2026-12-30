@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
@@ -280,7 +281,7 @@ class _QuickSearchPreviewListState extends State<QuickSearchPreviewList> {
               '${l10n.artistCardAlbumCount(hit.albumCount)}',
         ),
         Album() => (hit.name, hit.artist ?? ''),
-        Song() => (hit.title, hit.artist ?? ''),
+        Song() => (hit.title, songArtistLine(hit.artists, hit.artist) ?? ''),
         PlaylistsTableData() => (
           hit.name,
           hit.songCount == null ? '' : l10n.playlistsSongCount(hit.songCount!),

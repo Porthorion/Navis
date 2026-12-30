@@ -299,7 +299,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 144;
+  static const currentSchemaVersion = 145;
 
   /// Whether a file at [version] was used by a newer Navis. A number no Navis
   /// will reach is damage, which the repair page handles.
@@ -517,6 +517,7 @@ class NavisDatabase extends _$NavisDatabase {
       from141To142,
       from142To143,
       from143To144,
+      from144To145,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -1096,6 +1097,20 @@ class NavisDatabase extends _$NavisDatabase {
     ).getSingleOrNull();
     if (unkeyed != null) {
       await serverDao.claimOwnerlessRows(unkeyed.read<int>('id'));
+    }
+  }
+
+  /// Every artist of a song. Columns only: the sync model '60' resync fills
+  /// them. A file from 1.5.6 (schema 122) already has both.
+  Future<void> from144To145(Migrator migrator) async {
+    if (!await _columnExists('songs', 'artists')) {
+      await migrator.addColumn(songsTable, songsTable.artists);
+    }
+    if (!await _columnExists('library_sync_candidate_songs', 'artists')) {
+      await migrator.addColumn(
+        librarySyncCandidateSongsTable,
+        librarySyncCandidateSongsTable.artists,
+      );
     }
   }
 

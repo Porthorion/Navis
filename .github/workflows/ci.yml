@@ -114,7 +114,7 @@ jobs:
       - run: python3 tool/validation_gate_test.py
       - run: for script in tool/*.sh tool/lib/*.sh; do bash -n "$script"; done
       - run: ./tool/test_shards_test.sh
-      - run: ./tool/test_shards.sh --check 5
+      - run: ./tool/test_shards.sh --check 6
       # Everything under tool/ that tool/check.sh runs must run in some job here, so
       # green means the same as a green local check. Left out: the local run's own helpers.
       - name: Nothing of tool/check.sh is missing here
@@ -236,7 +236,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -270,12 +270,12 @@ jobs:
           source tool/lib/check_test_log.sh
           queue=test/src/features/player/data/navis_audio_handler_navigation_queue_test.dart
           test -f "$queue"
-          tool/test_shards.sh 5 "$SHARD" > "$RUNNER_TEMP/shard-files.txt"
+          tool/test_shards.sh 6 "$SHARD" > "$RUNNER_TEMP/shard-files.txt"
           mapfile -t files < <(grep -vxF "$queue" "$RUNNER_TEMP/shard-files.txt")
           test "${#files[@]}" -gt 0
           flutter test "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
           assert_no_blocking_warnings "$RUNNER_TEMP/test.log"
-          flutter test --total-shards 5 --shard-index "$SHARD" "$queue" 2>&1 | tee "$RUNNER_TEMP/queue.log"
+          flutter test --total-shards 6 --shard-index "$SHARD" "$queue" 2>&1 | tee "$RUNNER_TEMP/queue.log"
           assert_no_blocking_warnings "$RUNNER_TEMP/queue.log"
 
   native:

@@ -21,6 +21,10 @@ import 'dart:ui' show Tristate;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:navis/src/features/player/presentation/media_info.dart';
+import 'package:navis/src/features/player/presentation/artist_links_line.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -304,6 +308,10 @@ void main() {
       TextDirection? direction,
       String style = 'compact',
       bool autohide = false,
+      SongsTableData? song,
+      Stream<SongsTableData>? songs,
+      bool desktopRuntime = true,
+      DesktopWindowController? window,
     }) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
@@ -318,7 +326,7 @@ void main() {
       final container = snCreateContainerWithDatabase(
         overrides: <Override>[
           ...snAuthenticatedShellOverrides(
-            desktopRuntime: true,
+            desktopRuntime: desktopRuntime,
             playback: playback,
           ),
           appSettingsProvider.overrideWithValue(AsyncData(settings)),
@@ -327,6 +335,12 @@ void main() {
           connectivityProvider.overrideWith((_) => const Stream.empty()),
           eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
           equalizerProvider.overrideWith(FakeEqController.new),
+          if (window != null)
+            desktopWindowControllerProvider.overrideWith((ref) => window),
+          if (song != null || songs != null)
+            songByIdProvider.overrideWith(
+              (_, _) => songs ?? Stream.value(song),
+            ),
         ],
       );
       Widget app = UncontrolledProviderScope(
@@ -348,6 +362,166 @@ void main() {
       await tester.pumpWidget(app);
       await tester.pumpAndSettle();
     }
+
+    SongsTableData artistsSong(int count) => snLongMetadataSong.copyWith(
+      artistName: const Value('Kano'),
+      artists: Value(<ArtistRef>[
+        for (var i = 1; i <= count; i++)
+          ArtistRef(id: 'artist-$i', name: i == 1 ? 'Kano' : 'G$i'),
+      ]),
+    );
+    final links = find.byType(ArtistLinksLine);
+    final more = find.descendant(of: links, matching: find.textContaining('+'));
+
+    for (final desktop in [false, true]) {
+      for (final artists in [1, 3]) {
+        testWidgets(
+          'the ${desktop ? 'desktop' : 'phone'} mini player names all $artists '
+          "of a song's artists",
+          (tester) async {
+            final window = DesktopWindowController.fallback(
+              desktopRuntime: true,
+            );
+            if (desktop) await window.setMiniPlayerMode(true);
+            await pumpBar(
+              tester,
+              desktop ? const Size(560, 360) : const Size(390, 844),
+              song: artistsSong(artists),
+              desktopRuntime: desktop,
+              window: desktop ? window : null,
+            );
+            expect(
+              find.text(artists == 1 ? 'Kano' : 'Kano \u2022 G2 \u2022 G3'),
+              findsOneWidget,
+            );
+            // The phone strip's title marquee leaves a timer behind.
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pump(const Duration(seconds: 3));
+          },
+        );
+      }
+    }
+
+    testWidgets('the bar links every artist and a tap opens that one', (
+      tester,
+    ) async {
+      await pumpBar(tester, const Size(1280, 800), song: artistsSong(3));
+      expect(links, findsOneWidget);
+      await tester.tap(find.descendant(of: links, matching: find.text('G2')));
+      await tester.pumpAndSettle();
+      expect(
+        GoRouter.of(tester.element(links)).state.uri.toString(),
+        contains('artist-2'),
+      );
+    });
+
+    testWidgets('"+N" in the bar opens Track Info with every artist', (
+      tester,
+    ) async {
+      await pumpBar(tester, const Size(1280, 800), song: artistsSong(24));
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.text('Show Less'), findsOneWidget);
+      final info = tester.widget<MediaInfoView>(find.byType(MediaInfoView));
+      expect(info.openFor, isNotNull, reason: 'shortcut rows would be dead');
+      final rect = tester.getRect(find.byType(MediaInfoView));
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.bottom, lessThanOrEqualTo(800));
+    });
+
+    testWidgets('Track Info from "+N" stays open when the line is gone', (
+      tester,
+    ) async {
+      final songs = StreamController<SongsTableData>();
+      addTearDown(songs.close);
+      songs.add(artistsSong(24));
+      // Below 1200 the queue is an overlay; docked, it is a stored setting.
+      await pumpBar(tester, const Size(1024, 768), songs: songs.stream);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      songs.add(artistsSong(1));
+      await tester.pumpAndSettle();
+      expect(links, findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(MediaInfoView),
+          matching: find.text('Queue'),
+        ),
+      );
+      // The queue's loading rows animate, so no pumpAndSettle.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      expect(find.byType(MediaInfoView), findsNothing);
+      final container = ProviderScope.containerOf(tester.element(bar));
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+    });
+
+    testWidgets('more artists do not move anything in the bar', (tester) async {
+      for (final (size, scale) in const <(Size, double)>[
+        (Size(1280, 800), 1),
+        (Size(1280, 800), 1.5),
+        (Size(800, 600), 2),
+      ]) {
+        Future<List<Rect>> rects(int count) async {
+          await pumpBar(
+            tester,
+            size,
+            textScale: scale,
+            song: artistsSong(count),
+          );
+          expect(links, count > 1 ? findsOneWidget : findsNothing);
+          expect(tester.takeException(), isNull);
+          final result = <Rect>[
+            tester.getRect(bar),
+            tester.getRect(
+              find.byKey(const ValueKey<String>('desktopPlayerSeekSlider')),
+            ),
+            tester.getRect(
+              find
+                  .descendant(
+                    of: bar,
+                    matching: find.text(snLongMetadataSong.title),
+                  )
+                  .first,
+            ),
+          ];
+          await tester.pumpWidget(const SizedBox.shrink());
+          return result;
+        }
+
+        final one = await rects(1);
+        final three = await rects(3);
+        expect(three.take(2), one.take(2), reason: '$size at $scale');
+        expect(three.last.topLeft, one.last.topLeft, reason: '$size at $scale');
+      }
+    });
+
+    testWidgets('radio keeps its own artist line in the bar', (tester) async {
+      await pumpBar(
+        tester,
+        const Size(1280, 800),
+        playback: const PlaybackSnapshot(
+          queueSongIds: <String>[],
+          currentSongId: null,
+          currentIndex: null,
+          playing: true,
+          processingState: AudioProcessingState.ready,
+          position: Duration.zero,
+          duration: Duration.zero,
+          bufferedPosition: Duration.zero,
+          shuffleMode: AudioServiceShuffleMode.none,
+          repeatMode: AudioServiceRepeatMode.none,
+          radioStation: RadioStationMetadata(
+            stationId: 'radio-1',
+            stationName: 'Station',
+            streamUrl: 'https://example.com/radio',
+          ),
+        ),
+        song: artistsSong(3),
+      );
+      expect(links, findsNothing);
+    });
 
     Rect coverRect(WidgetTester tester) {
       final box = find

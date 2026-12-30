@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
+import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
@@ -108,10 +110,13 @@ final mediaInfoPrefetchProvider = Provider<void>((ref) {
 /// its own live context and ref (see `trackInfoOpenFor`). A tap pops the sheet
 /// and then calls the closure, so it must never depend on the sheet's own (by
 /// then disposed) ref. A row it returns null for is display only.
+///
+/// [expandArtists] opens it with every artist of the song shown.
 Future<void> showMediaInfo(
   BuildContext context, {
   BuildContext? anchorContext,
   Future<void> Function()? Function(NowPlayingInfoPage page)? openFor,
+  bool expandArtists = false,
 }) {
   final container = ProviderScope.containerOf(context, listen: false);
   final songId = container.read(playerStateProvider).currentSongId;
@@ -123,6 +128,7 @@ Future<void> showMediaInfo(
       container.invalidate(details);
     }
   }
+  final expandedSongId = expandArtists ? songId : null;
   final anchor = anchorContext == null
       ? null
       : resolveAdaptiveContextFor(anchorContext);
@@ -132,8 +138,11 @@ Future<void> showMediaInfo(
   if (!popover && resolveAdaptiveContextFor(context).desktopRuntime) {
     return showDialog<void>(
       context: context,
-      builder: (_) =>
-          MediaInfoView(host: MediaInfoHost.dialog, openFor: openFor),
+      builder: (_) => MediaInfoView(
+        host: MediaInfoHost.dialog,
+        openFor: openFor,
+        expandedSongId: expandedSongId,
+      ),
     );
   }
   final screenHeight = MediaQuery.sizeOf(context).height;
@@ -149,6 +158,7 @@ Future<void> showMediaInfo(
     builder: (_) => MediaInfoView(
       host: popover ? MediaInfoHost.popover : MediaInfoHost.sheet,
       openFor: openFor,
+      expandedSongId: expandedSongId,
     ),
   );
 }
@@ -160,9 +170,12 @@ enum MediaInfoHost { sheet, popover, dialog }
 /// Track info for the playing song, shared by the phone sheet, the desktop
 /// popover and the dialog. Empty fields are hidden.
 class MediaInfoView extends ConsumerWidget {
-  const new({required this.host, this.openFor, super.key});
+  const new({required this.host, this.openFor, this.expandedSongId, super.key});
 
   final MediaInfoHost host;
+
+  /// The song whose artists start out all shown.
+  final String? expandedSongId;
 
   /// What a shortcut row opens; see [showMediaInfo].
   final Future<void> Function()? Function(NowPlayingInfoPage page)? openFor;
@@ -238,6 +251,19 @@ class MediaInfoView extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
+                  if (info.artists.isNotEmpty) ...<Widget>[
+                    _SectionLabel(
+                      l10n.mediaInfoArtistsTitle(info.artists.length),
+                    ),
+                    const SizedBox(height: NavisSpace.xs),
+                    _ArtistChips(
+                      // Another song starts out short again.
+                      key: ValueKey<String>('mediaInfoArtists:${song!.id}'),
+                      artists: info.artists,
+                      expanded: song.id == expandedSongId,
+                    ),
+                    const SizedBox(height: NavisSpace.md),
+                  ],
                   if (ref.watch(castingEnabledProvider)) ...<Widget>[
                     _SectionLabel(l10n.mediaInfoNowPlaying),
                     const SizedBox(height: NavisSpace.xs),
@@ -453,6 +479,74 @@ class _TrackInfoShortcutsState extends ConsumerState<_TrackInfoShortcuts> {
       onEditRating: canRate ? (edit) => setState(() => _editing = edit) : null,
       editingRating: _editing,
       onRate: canRate ? _rate : null,
+    );
+  }
+}
+
+/// Every artist of the song as a chip; a chip closes Track Info and opens that
+/// artist. Past nine, the first eight and a chip that shows the rest.
+class _ArtistChips extends ConsumerStatefulWidget {
+  const new({required this.artists, required this.expanded, super.key});
+
+  final List<ArtistRef> artists;
+  final bool expanded;
+
+  @override
+  ConsumerState<_ArtistChips> createState() => _ArtistChipsState();
+}
+
+class _ArtistChipsState extends ConsumerState<_ArtistChips> {
+  late bool _expanded = widget.expanded;
+
+  // A chip sizes its height from the label at any width, so a long name wraps
+  // only when the label itself is bounded.
+  Widget _chipName(String name, double maxWidth) => ConstrainedBox(
+    constraints: BoxConstraints(maxWidth: maxWidth),
+    child: Text(name, softWrap: true, maxLines: 3),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final colors = Theme.of(context).colorScheme;
+    final artists = widget.artists;
+    final long = artists.length > 9;
+    final shown = long && !_expanded ? artists.take(8) : artists;
+    return LayoutBuilder(
+      builder: (context, constraints) => Wrap(
+        spacing: 8,
+        // Without it rows touch once a chip outgrows its touch padding (large
+        // text) or has none (desktop).
+        runSpacing: 4,
+        children: <Widget>[
+          for (final artist in shown)
+            if (artist.id.trim().isEmpty)
+              Chip(label: _chipName(artist.name, constraints.maxWidth - 40))
+            else
+              ActionChip(
+                label: _chipName(artist.name, constraints.maxWidth - 40),
+                // Opens the tapped artist, not the song's own artist id. This
+                // also closes Track Info.
+                onPressed: () => NavService.openArtistDetail(
+                  context,
+                  ref,
+                  artist.id,
+                  name: artist.name,
+                ),
+              ),
+          if (long)
+            ActionChip(
+              color: WidgetStatePropertyAll<Color>(colors.primary),
+              labelStyle: TextStyle(color: colors.onPrimary),
+              label: Text(
+                _expanded
+                    ? l10n.mediaInfoShowLessArtists
+                    : l10n.mediaInfoShowAllArtists(artists.length),
+              ),
+              onPressed: () => setState(() => _expanded = !_expanded),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -847,6 +941,7 @@ enum MediaInfoOrigin { downloaded, server, remote }
 class MediaInfo {
   const new({
     required this.origin,
+    required this.artists,
     required this.subtitle,
     required this.fileTitle,
     required this.hero,
@@ -861,6 +956,10 @@ class MediaInfo {
   final MediaInfoOrigin origin;
 
   /// Artist and album.
+  /// The artists shown as chips; empty when no artist can be opened or listed.
+  final List<ArtistRef> artists;
+
+  /// Album, after the artist name when [artists] is empty.
   final String subtitle;
 
   /// The section title naming whose file the facts describe.
@@ -986,10 +1085,23 @@ MediaInfo buildMediaInfo({
     _ => l10n.mediaInfoFileServer,
   };
 
+  final listed = song.artists ?? const <ArtistRef>[];
+  final artistId = text(song.artistId);
+  final artistName = text(song.artistName);
+  // One entry without an id is only a name, which the subtitle already is.
+  final artists =
+      listed.length > 1 || (listed.firstOrNull?.id.trim() ?? '') != ''
+      ? listed
+      : <ArtistRef>[
+          if (artistId != null && artistName != null)
+            ArtistRef(id: artistId, name: artistName),
+        ];
+
   return MediaInfo(
     origin: origin,
+    artists: artists,
     subtitle: <String>[
-      ?text(song.artistName),
+      if (artists.isEmpty) ?artistName,
       ?text(song.albumName),
     ].join(' · '),
     fileTitle: fileTitle,

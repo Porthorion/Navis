@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -431,6 +433,25 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('downloadedStorageToggle')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the desktop table names all of a song\'s artists', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      songs: [
+        _song('a', 'Nights').copyWith(
+          artists: const Value(<ArtistRef>[
+            ArtistRef(id: '1', name: 'Alpha'),
+            ArtistRef(id: '2', name: 'Beta'),
+          ]),
+        ),
+      ],
+      size: const Size(1280, 800),
+      desktop: true,
+    );
+    expect(find.text('Alpha \u2022 Beta'), findsOneWidget);
   });
 
   testWidgets('wide desktop view is a table with Format, Size and Time', (

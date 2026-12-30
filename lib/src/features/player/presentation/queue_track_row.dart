@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart'
     show trackRowReservedHeight;
@@ -575,7 +576,9 @@ class QueueTrackTile extends StatelessWidget {
     );
     final rowPadding = NavisDensityScope.of(context).trackRowPadding;
 
-    final artist = song.artistName ?? l10n.queueUnknownArtist;
+    final artist =
+        songArtistLine(song.artists, song.artistName) ??
+        l10n.queueUnknownArtist;
     final subtitle = sheetRow && (song.duration ?? 0) > 0
         ? '$artist \u00b7 ${formatSeconds(song.duration)}'
         : artist;

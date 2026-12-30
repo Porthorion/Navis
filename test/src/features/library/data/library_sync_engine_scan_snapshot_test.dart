@@ -1086,7 +1086,7 @@ void main() {
               as Map;
       expect(
         capabilities['libraryCandidateScanToken'],
-        scan3.toIso8601String(),
+        '$currentLibrarySyncModelVersion|${scan3.toIso8601String()}',
       );
     },
     skip: !sqliteAvailable,

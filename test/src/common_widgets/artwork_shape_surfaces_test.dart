@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
+import 'package:navis/src/api/models/song.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
@@ -181,6 +183,31 @@ void main() {
       _tileDecoration(tester, find.byType(CoverArtImage)).borderRadius,
       NavisRadius.lgAll,
     );
+  });
+
+  testWidgets('a quick search song row names all of its artists', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      QuickSearchPreviewList(
+        hits: const <Object>[
+          Song(
+            id: 's',
+            title: 'Creep',
+            artist: 'Alpha',
+            artists: [
+              ArtistRef(id: '1', name: 'Alpha'),
+              ArtistRef(id: '2', name: 'Beta'),
+            ],
+          ),
+        ],
+        selected: 0,
+        onOpen: (_) {},
+      ),
+      coverArtShape: 'rounded',
+    );
+    expect(find.text('Alpha \u2022 Beta'), findsOneWidget);
   });
 
   testWidgets('quick search row art follows the shapes of its hit kind', (

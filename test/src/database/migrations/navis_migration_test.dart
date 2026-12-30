@@ -7176,6 +7176,42 @@ SET group_listening_enabled = 1,
     expect(saved.map((entry) => entry.song.id), ['b', 'a']);
     expect(saved.map((entry) => entry.originalOrder), [1, 0]);
   }, skip: !sqliteAvailable);
+
+  test(
+    'a 144 database gains the song artist columns, keeping its rows',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('navis_v145_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      for (final statement in [
+        "INSERT INTO songs (id, title, starred) VALUES ('s', 'S', 1)",
+        'ALTER TABLE songs DROP COLUMN artists',
+        'ALTER TABLE library_sync_candidate_songs DROP COLUMN artists',
+        'PRAGMA user_version = 144',
+      ]) {
+        await seed.customStatement(statement);
+      }
+      await seed.close();
+
+      final db = createTestDatabase(file: file);
+      addTearDown(db.close);
+      Future<List<String>> values(String sql) async => [
+        for (final row in await db.customSelect(sql).get())
+          row.data.values.join('|'),
+      ];
+      expect(await values('SELECT id, starred, artists FROM songs'), [
+        's|1|null',
+      ]);
+      expect(
+        await values('SELECT artists FROM library_sync_candidate_songs'),
+        isEmpty,
+      );
+      expect(await values('PRAGMA user_version'), [
+        '${NavisDatabase.currentSchemaVersion}',
+      ]);
+    },
+  );
 }
 
 /// Reads the retired Listen Together columns straight from SQLite; the app no

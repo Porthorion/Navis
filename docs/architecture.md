@@ -825,9 +825,12 @@ spelling in the library. The genre queries (`getGenres`, `searchGenres`,
 `getGenre`, `getAlbumsByGenre`, `getSongsByGenre`) read the local database
 only and take a `downloadedOnly` filter.
 
-Existing libraries gain genres through `currentLibrarySyncModelVersion`
-('59'): the startup check runs one non-destructive forced full sync, deferred
-on mobile data, and stamps the version after promotion. Permanent downloads
+Existing libraries gain new song fields through `currentLibrarySyncModelVersion`
+(now '60': '59' brought genres, '60' artist lists): the startup check runs one
+non-destructive forced full sync, deferred on mobile data, and stamps the
+version after promotion. An interrupted snapshot is resumed only under the same
+sync model, and a resumed full repair asks again for albums filled from the
+local library. Permanent downloads
 and the rolling cache are untouched. There is no Android Auto genre node;
 instead a spoken query that is exactly a genre ("jazz", "jazz music", by
 `genreKey`) plays that genre shuffled through the normal queue load
@@ -4613,7 +4616,10 @@ returns the group, centre and side widths, the right cluster width, the
 transport slot width and whether the right cluster fits one row; `actions` is
 the action-row button count (6 with casting, else 5). Left: 48 dp cover and the
 title / artist text, with a 12 dp end gap so it never runs flush against the
-transport. Centre: seven transport slots (EQ, Instant Mix, previous, Play, next,
+transport. A song with several artists shows them on that one artist line as
+separate links (`ArtistLinksLine`) with "+N" for those that do not fit, which
+opens Track Info with all artists open; one-artist songs and radio keep their
+own line. Centre: seven transport slots (EQ, Instant Mix, previous, Play, next,
 repeat, speed; radio keeps EQ, Play and Stop on slots 1, 4 and 7), 40 dp tall,
 over the seek row, so Play sits on the window axis. Right: the actions and the
 volume control, flush to the group end. At 1204 dp and wider (1124 without
@@ -7808,6 +7814,18 @@ streamed quality on the detail line, and bit depth shows only for lossless
 formats.
 Its ReplayGain rows are the file's tags; what ReplayGain applies to the
 playing song is the Now Playing ReplayGain page (see ReplayGain above).
+
+**Songs with several artists.** The server's OpenSubsonic `artists` list is
+stored with each song (`songs.artists`, schema 145, sync model '60'; null when
+the server names none, and names are never split). Song rows and album pages
+write every name (`songArtistLine`), and page filters match what the row shows.
+Artist pages match the list too, so Featured In includes releases where the
+artist is only one of a song's artists. Track Info lists them as chips (more
+than nine: eight and Show All); a chip opens that artist. Every Now Playing
+layout draws each artist as its own link (`ArtistLinksLine`: as many as fit,
+two lines where the layout has the height, else one, then "+N", which opens
+Track Info with every artist); a tap opens the artist by id, and an entry
+without an id is plain text. Radio keeps its own credit line.
 
 Radio accepts only hosted HTTP(S) stream URLs and keeps them in handler memory,
 never `MediaItem.extras`. AzuraCast polling is derived only from `/listen/` or

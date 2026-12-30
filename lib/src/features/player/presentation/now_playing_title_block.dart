@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+import 'package:navis/src/api/models/artist_ref.dart';
+import 'package:navis/src/features/player/presentation/artist_links_line.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
@@ -48,6 +52,10 @@ class NowPlayingTitleBlock extends StatelessWidget {
     this.onAlbumTap,
     this.onShowUpNext,
     this.artistLinks,
+    this.songArtists,
+    this.artistLines = 1,
+    this.onSongArtistTap,
+    this.onMoreArtists,
     this.isExternalSource = false,
     this.phone,
     this.startAligned = false,
@@ -78,6 +86,13 @@ class NowPlayingTitleBlock extends StatelessWidget {
   /// When non-null, the artist row renders each entry as an individual
   /// tappable link separated by commas. Takes precedence over [onArtistTap].
   final List<NowPlayingArtistLink>? artistLinks;
+
+  /// Every artist of a song that has more than one: each its own link on up
+  /// to [artistLines] lines, then "+N" ([onMoreArtists]).
+  final List<ArtistRef>? songArtists;
+  final int artistLines;
+  final void Function(ArtistRef artist)? onSongArtistTap;
+  final VoidCallback? onMoreArtists;
   final bool isExternalSource;
 
   /// The portrait phone layout; its type steps replace [compact]'s and its
@@ -170,6 +185,45 @@ class NowPlayingTitleBlock extends StatelessWidget {
             ),
           )
         : line;
+    final songArtists = this.songArtists;
+    final songLinks = songArtists == null || songArtists.length < 2
+        ? null
+        : ArtistLinksLine(
+            artists: songArtists,
+            style: artistStyle!,
+            strutStyle: artistStrut,
+            maxLines: foldAlbum ? 1 : artistLines,
+            moreColor: NowPlayingArtworkLayerScope.accentOf(context),
+            alignment: startAligned
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
+            onArtistTap: onSongArtistTap!,
+            onMore: onMoreArtists!,
+          );
+    final songNames = songArtists?.map((a) => a.name).join(', ') ?? '';
+    // The folded "· Album" after the artist or artists.
+    Widget foldedLine(Widget artists) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        artists,
+        if (album.isNotEmpty) ...<Widget>[
+          Text(' \u00b7 ', style: artistStyle, strutStyle: artistStrut),
+          Flexible(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onAlbumTap,
+              child: Text(
+                album,
+                style: artistStyle,
+                strutStyle: artistStrut,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
     return Column(
       crossAxisAlignment: perLine
           ? CrossAxisAlignment.stretch
@@ -221,6 +275,35 @@ class NowPlayingTitleBlock extends StatelessWidget {
         ],
         if (dropArtist)
           const SizedBox.shrink()
+        else if (songLinks != null && !foldAlbum)
+          lineOf(songNames, songLinks)
+        else if (songLinks != null)
+          // The links take what the album does not need of the one line, and
+          // at least half of it, so the album keeps the share it has beside
+          // one artist.
+          lineOf(
+            '$songNames \u00b7 $album',
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final room =
+                    constraints.maxWidth -
+                    measureTextWidth(context, ' \u00b7 ', artistStyle!);
+                final linksRoom = album.isEmpty
+                    ? constraints.maxWidth
+                    : room -
+                          math.min(
+                            measureTextWidth(context, album, artistStyle),
+                            room / 2,
+                          );
+                return foldedLine(
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: linksRoom),
+                    child: songLinks,
+                  ),
+                );
+              },
+            ),
+          )
         else if (links != null && links.isNotEmpty && phone != null)
           lineOf(
             links.map((l) => l.name).join(', '),
@@ -276,39 +359,20 @@ class NowPlayingTitleBlock extends StatelessWidget {
           // ellipsizes on its own.
           lineOf(
             '$artist \u00b7 $album',
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Flexible(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onArtistTap,
-                    child: Text(
-                      artist,
-                      style: artistStyle,
-                      strutStyle: artistStrut,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+            foldedLine(
+              Flexible(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onArtistTap,
+                  child: Text(
+                    artist,
+                    style: artistStyle,
+                    strutStyle: artistStrut,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (album.isNotEmpty) ...<Widget>[
-                  Text(' \u00b7 ', style: artistStyle, strutStyle: artistStrut),
-                  Flexible(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onAlbumTap,
-                      child: Text(
-                        album,
-                        style: artistStyle,
-                        strutStyle: artistStrut,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           )
         else

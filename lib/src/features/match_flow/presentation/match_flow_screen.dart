@@ -19,6 +19,7 @@ import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 
 final matchFlowsProvider = StreamProvider<List<MatchFlowWithSongs>>((ref) {
   return ref.watch(matchFlowDaoProvider).watchFlowsWithSongs();
@@ -596,7 +597,7 @@ class _MatchFlowSongTile extends ConsumerWidget {
     final subtitle = song == null
         ? entry.link.songId
         : [
-            song.artistName,
+            songArtistLine(song.artists, song.artistName),
             song.albumName,
           ].where((value) => value != null && value.isNotEmpty).join(' · ');
     final row = Material(
