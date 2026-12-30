@@ -43,13 +43,7 @@ class AnnotationSyncDispatcher {
 
   void _kick() {
     if (_disposed) return;
-    unawaited(
-      flush().catchError((Object error) {
-        AppLogger.warning(
-          'Annotation dispatch deferred: ${error.runtimeType}.',
-        );
-      }),
-    );
+    unawaited(flush().catchError(_logDeferred));
   }
 
   Future<void> sessionChanged() async {
@@ -58,6 +52,25 @@ class AnnotationSyncDispatcher {
     await _dao.releaseAuthenticationFailures();
     await flush();
   }
+
+  /// Sends at once what waited because the server could not be reached.
+  Future<void> serverReachable() async {
+    try {
+      // A row that fails in a running pass must not keep its wait.
+      while (_inFlight != null) {
+        // The pass's own caller reports its error.
+        await _inFlight?.catchError((Object _) {});
+      }
+      if (_disposed) return;
+      await _dao.releaseConnectionFailures();
+      await flush();
+    } on Object catch (error) {
+      _logDeferred(error);
+    }
+  }
+
+  static void _logDeferred(Object error) =>
+      AppLogger.warning('Annotation dispatch deferred: ${error.runtimeType}.');
 
   Future<void> flush() {
     if (_disposed) return Future<void>.value();
@@ -202,6 +215,13 @@ class AnnotationSyncDispatcher {
           return;
         }
         final authentication = error is SubsonicAuthException;
+        // A 502-504 without a Subsonic answer is a proxy whose server is away.
+        // A Retry-After is the server's own wait and is kept.
+        final unreachable =
+            error is SubsonicConnectionException ||
+            (error is SubsonicGenericException &&
+                const {502, 503, 504}.contains(error.code) &&
+                error.retryAt == null);
         final delay = authentication
             ? const Duration(days: 1)
             : Duration(
@@ -217,6 +237,8 @@ class AnnotationSyncDispatcher {
             entry,
             errorType: authentication
                 ? 'authentication'
+                : unreachable
+                ? 'connection'
                 : error.runtimeType.toString(),
             retryAt:
                 error is SubsonicApiException &&
@@ -228,7 +250,7 @@ class AnnotationSyncDispatcher {
         )) {
           return;
         }
-        if (authentication || error is SubsonicConnectionException) {
+        if (authentication || unreachable) {
           stopped.add(client);
         }
       } finally {

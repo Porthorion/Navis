@@ -12509,8 +12509,10 @@ pending ratings as well as favorites.
 The shared Riverpod instance starts with audio initialization or the shell,
 serializes delivery, observes queue changes, and schedules persisted backoff
 without requiring a connectivity transition. Authentication failures remain
-queued and are released on session change; other errors remain retryable rather
-than silently dropping intent. Each acknowledgement checks client/account
+queued and are released on session change. A server that could not be reached
+(a connection failure, or a 502/503/504 without Retry-After) is released as soon
+as it comes online again, so a like does not sit out its backoff; other errors
+remain retryable rather than silently dropping intent. Each acknowledgement checks client/account
 identity. A like, rating or server play goes only to the server that owns its
 item (`sourceForProvider`). A row with no connected owner waits unchanged and
 lets later rows through. A sign-in or connection failure stops only that

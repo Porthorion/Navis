@@ -301,10 +301,17 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
   Stream<List<StarSyncQueueTableData>> watchPendingActions() =>
       select(starSyncQueueTable).watch();
 
-  Future<void> releaseAuthenticationFailures() async {
+  Future<void> releaseAuthenticationFailures() =>
+      _releaseFailures(const ['authentication']);
+
+  /// The second name is what earlier builds stored.
+  Future<void> releaseConnectionFailures() =>
+      _releaseFailures(const ['connection', 'SubsonicConnectionException']);
+
+  Future<void> _releaseFailures(List<String> errorTypes) async {
     await (update(
       starSyncQueueTable,
-    )..where((t) => t.lastErrorType.equals('authentication'))).write(
+    )..where((t) => t.lastErrorType.isIn(errorTypes))).write(
       const StarSyncQueueTableCompanion(
         notBefore: Value(null),
         lastErrorType: Value(null),

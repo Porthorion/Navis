@@ -80,6 +80,11 @@ void main() {
   final requests = <RequestOptions>[];
   Completer<void>? responseGate;
   int? errorCode;
+  // How many of the next requests do not reach the server.
+  var unreachable = 0;
+  // A bare HTTP status, as a proxy in front of the server answers.
+  int? httpStatus;
+  String? retryAfter;
   // What getMusicDirectory answers; one with a `code` is a failure.
   Map<String, Object?>? directory;
   setUp(() async {
@@ -96,6 +101,9 @@ void main() {
     requests.clear();
     responseGate = null;
     errorCode = null;
+    unreachable = 0;
+    httpStatus = null;
+    retryAfter = null;
     directory = null;
     dio = Dio();
     dio.interceptors.add(
@@ -103,6 +111,27 @@ void main() {
         onRequest: (options, handler) async {
           requests.add(options);
           await responseGate?.future;
+          if (unreachable > 0 || httpStatus != null) {
+            unreachable--;
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                type: httpStatus == null
+                    ? DioExceptionType.connectionError
+                    : DioExceptionType.badResponse,
+                response: httpStatus == null
+                    ? null
+                    : Response<dynamic>(
+                        requestOptions: options,
+                        statusCode: httpStatus,
+                        headers: Headers.fromMap({
+                          if (retryAfter != null) 'retry-after': [retryAfter!],
+                        }),
+                      ),
+              ),
+            );
+            return;
+          }
           if (options.path.contains('getMusicDirectory')) {
             final code = directory!['code'];
             handler.resolve(
@@ -518,6 +547,95 @@ void main() {
       expect(await db.starSyncDao.getPendingActions(), hasLength(1));
     },
   );
+
+  group('the server is reachable again', () {
+    Future<StarSyncQueueTableData> queued() async =>
+        (await db.starSyncDao.getPendingActions()).single;
+
+    Future<void> like() =>
+        db.starSyncDao.setStarred(itemId: 's', itemType: 'song', liked: true);
+
+    test('a like that failed for two hours is sent at once', () async {
+      await like();
+      unreachable = 1000;
+      final end = now.add(const Duration(hours: 2));
+      while (now.isBefore(end)) {
+        await dispatcher.flush();
+        now = (await queued()).notBefore!;
+      }
+      await dispatcher.flush();
+      expect((await queued()).notBefore!.isAfter(now), isTrue);
+      final attempts = (await queued()).attemptCount;
+      expect(attempts, greaterThan(8));
+      final sentWhileDown = requests.length;
+      unreachable = 0;
+
+      await dispatcher.serverReachable();
+
+      expect(requests, hasLength(sentWhileDown + 1));
+      expect(await db.starSyncDao.getPendingActions(), isEmpty);
+    });
+
+    for (final (name, code, status, after, sent) in [
+      ('a generic refusal', 0, null, null, false),
+      ('a forbidden item', 50, null, null, false),
+      ('a missing item', 70, null, null, false),
+      ('a refused password', 40, null, null, false),
+      ('a server error', null, 500, null, false),
+      ('a 503 with Retry-After', null, 503, '7200', false),
+      ('a 502', null, 502, null, true),
+      ('a 503', null, 503, null, true),
+      ('a 504', null, 504, null, true),
+    ]) {
+      test('$name ${sent ? 'is sent at once' : 'keeps its wait'}', () async {
+        await like();
+        errorCode = code;
+        httpStatus = status;
+        retryAfter = after;
+        await dispatcher.flush();
+        final failed = await queued();
+        errorCode = null;
+        httpStatus = null;
+
+        await dispatcher.serverReachable();
+
+        expect(requests, hasLength(sent ? 2 : 1));
+        final left = await db.starSyncDao.getPendingActions();
+        expect(left.map((row) => row.notBefore), [if (!sent) failed.notBefore]);
+      });
+    }
+
+    test('a send that fails while it comes back is repeated', () async {
+      await like();
+      unreachable = 1;
+      responseGate = Completer<void>();
+      final delivery = dispatcher.flush();
+      while (requests.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      final reachable = dispatcher.serverReachable();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      responseGate!.complete();
+      await Future.wait([delivery, reachable]);
+
+      expect(requests, hasLength(2));
+      expect(await db.starSyncDao.getPendingActions(), isEmpty);
+    });
+
+    test('nothing happens after dispose', () async {
+      await like();
+      unreachable = 1;
+      await dispatcher.flush();
+      final failed = await queued();
+      dispatcher.dispose();
+
+      await dispatcher.serverReachable();
+
+      expect(requests, hasLength(1));
+      expect((await queued()).notBefore, failed.notBefore);
+    });
+  });
 
   group('two servers', () {
     const key = 'bbbbbbbb';

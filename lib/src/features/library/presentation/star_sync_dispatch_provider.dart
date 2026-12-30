@@ -21,15 +21,16 @@ class StarSyncDispatchController extends Notifier<int> {
       return 0;
     }
     final dispatcher = ref.watch(annotationSyncDispatcherProvider);
+    // Fires at once too: the server may be online before this is mounted.
     ref.listen<ServerReachabilityState>(serverReachabilityControllerProvider, (
       previous,
       next,
     ) {
       if (next.status == ServerReachabilityStatus.online &&
           previous?.status != next.status) {
-        unawaited(dispatcher.flush());
+        unawaited(dispatcher.serverReachable());
       }
-    });
+    }, fireImmediately: true);
     ref.listen<AsyncValue<ServerConfigModel?>>(serverConfigStateProvider, (
       previous,
       next,

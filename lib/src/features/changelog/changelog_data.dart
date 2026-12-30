@@ -1106,6 +1106,10 @@ const List<ChangelogVersion> changelogs = [
         'Items has a Remove All button for each album.',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'Likes and ratings made while the server could not be reached are now sent as soon as it is back, not up to an hour later.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(
