@@ -24,6 +24,7 @@ import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart'
     show debugDesktopRuntimeOverride;
@@ -1531,6 +1532,127 @@ void main() {
 
       expect(engine.automaticRequests, [_automaticRequest]);
       expect(engine.explicitCatalogRequests, isEmpty);
+    });
+
+    const hour = Duration(hours: 1);
+    const day = Duration(days: 1);
+    for (final (name, deadline, checkedAt, loaded, expected) in [
+      ('a day ahead is limited', day, null, true, hour),
+      ('after a last check in the future is limited', null, day, true, hour),
+      ('within the interval stays', hour ~/ 2, null, true, hour ~/ 2),
+      ('stays until the settings are loaded', day, null, false, day),
+      ('overdue runs', -day, null, true, null),
+    ]) {
+      test('a stored check time $name', () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final config = await _saveAuthenticatedServer(database);
+        final start = DateTime.now().toUtc();
+        if (deadline != null) {
+          await database.librarySyncDao.setNextAutomaticCheckAt(
+            serverId: config.id!,
+            nextAutomaticCheckAt: start.add(deadline),
+          );
+        }
+        if (checkedAt != null) {
+          await database.librarySyncDao.writeState(
+            LibrarySyncStateTableCompanion(
+              serverId: Value(config.id!),
+              lastCheckedAt: Value(start.add(checkedAt)),
+            ),
+          );
+        }
+        final engine = StubLibrarySyncEngine(
+          (request, {onProgress}) async => _succeeded,
+        );
+        final settings = StreamController<AppSettingsModel>();
+        addTearDown(settings.close);
+        if (loaded) settings.add(const AppSettingsModel.defaults());
+        final container = _container(
+          engine,
+          database: database,
+          server: config,
+          interval: _hourlyInterval,
+          extra: [
+            appSettingsProvider.overrideWith((_) => settings.stream),
+            requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(appSettingsProvider, (_, _) {});
+        // As the app shell does: an unlistened controller is paused.
+        container.listen(librarySyncControllerProvider, (_, _) {});
+        if (loaded) await container.read(appSettingsProvider.future);
+
+        await container
+            .read(librarySyncControllerProvider.notifier)
+            .syncIfStale();
+
+        if (expected == null) {
+          expect(engine.automaticRequests, isNotEmpty);
+          return;
+        }
+        expect(engine.automaticRequests, isEmpty);
+        final next = (await database.librarySyncDao.getOrCreateState(
+          config.id!,
+        )).nextAutomaticCheckAt!;
+        expect(
+          next.difference(start.add(expected)).abs(),
+          lessThan(const Duration(seconds: 5)),
+        );
+        if (loaded) return;
+
+        settings.add(const AppSettingsModel.defaults());
+        var ahead = expected;
+        for (var i = 0; i < 200 && ahead > hour; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          ahead = (await database.librarySyncDao.getOrCreateState(config.id!))
+              .nextAutomaticCheckAt!
+              .difference(DateTime.now().toUtc());
+        }
+        expect(ahead, lessThanOrEqualTo(hour));
+      });
+    }
+
+    test('only a change by the user moves the stored check time', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await _saveAuthenticatedServer(database);
+      final stored = DateTime.now().toUtc().add(const Duration(hours: 2));
+      await database.librarySyncDao.setNextAutomaticCheckAt(
+        serverId: config.id!,
+        nextAutomaticCheckAt: stored,
+      );
+      Future<Duration> ahead() async =>
+          (await database.librarySyncDao.getOrCreateState(config.id!))
+              .nextAutomaticCheckAt!
+              .difference(stored);
+      final settings = StreamController<AppSettingsModel>();
+      addTearDown(settings.close);
+      final container = _container(
+        StubLibrarySyncEngine((request, {onProgress}) async => _succeeded),
+        database: database,
+        server: config,
+        interval: [appSettingsProvider.overrideWith((_) => settings.stream)],
+        extra: [
+          requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(librarySyncControllerProvider, (_, _) {});
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      const defaults = AppSettingsModel.defaults();
+      settings.add(defaults.copyWith(syncIntervalMinutes: 360));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect((await ahead()).abs(), lessThan(const Duration(seconds: 2)));
+
+      settings.add(defaults.copyWith(syncIntervalMinutes: 1440));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(
+        (await ahead() - const Duration(hours: 22)).abs(),
+        lessThan(const Duration(seconds: 5)),
+      );
     });
 
     test('automatic checks honor a persisted deadline and manual checks leave it unchanged', () async {

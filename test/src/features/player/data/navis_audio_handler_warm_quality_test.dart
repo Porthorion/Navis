@@ -249,8 +249,9 @@ void main() {
         () => f.requests.contains('song-1:mp3'),
         reason: '${f.requests}',
       );
-      expect(old.isDownloading, isFalse);
-      expect(f.writerAt(1).isDownloading, isTrue);
+      // The old download is cancelled without waiting for it.
+      await until(() => !old.isDownloading, reason: 'old still downloading');
+      await until(() => f.writerAt(1).isDownloading, reason: 'new not running');
       expect(f.handler.debugLockCacheWarmSongId, 'song-1');
     });
   }

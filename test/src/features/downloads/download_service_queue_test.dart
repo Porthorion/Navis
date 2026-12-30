@@ -800,6 +800,7 @@ void main() {
       final started = service.start();
       unawaited(service.processQueuedDownloads());
       await started;
+      await waitUntil(() => server.active > 0);
       await settle();
       expect(server.active, 1);
     }, skip: !sqliteAvailable);

@@ -59,6 +59,14 @@ final syncIntervalDurationProvider = Provider<Duration?>((ref) {
   return Duration(minutes: minutes);
 });
 
+/// One value, so that the first load is told apart from a change by the user.
+final _loadedSyncIntervalProvider = Provider<({bool loaded, int minutes})>(
+  (ref) => (
+    loaded: ref.watch(appSettingsProvider.select((s) => s.hasValue)),
+    minutes: ref.watch(syncIntervalMinutesProvider),
+  ),
+);
+
 /// Durable, server-scoped mutation evidence for Sync Settings.
 ///
 /// This deliberately reads the operation ledger directly instead of keeping a
@@ -445,6 +453,9 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   /// The retry of a stale run when automatic sync is off.
   Timer? _staleRetryTimer;
   int _automaticScheduleEpoch = 0;
+
+  /// A stored check time was read before the settings that limit it loaded.
+  bool _checkTimeUnlimited = false;
   final Set<Future<void>> _syncStateTasks = {};
   StreamSubscription<int>? _pendingWorkCountSub;
   StreamSubscription<int>? _pendingHydrationCountSub;
@@ -544,12 +555,18 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         }
       }),
     );
-    ref.listen<int>(syncIntervalMinutesProvider, (previous, next) {
-      // App settings hydrate asynchronously. That first value is not a user
-      // changing their preference and must not erase a server's persisted
-      // deadline simply because the controller was rebuilt.
-      if (previous != null && previous != next) {
-        _onSyncIntervalChanged(next);
+    ref.listen(_loadedSyncIntervalProvider, (previous, next) {
+      if (previous == null) return;
+      if (!previous.loaded && next.loaded) {
+        // App settings hydrate asynchronously. That first value is not a user
+        // changing their preference and must not erase a server's persisted
+        // deadline. The timer needs it only if it was armed for another
+        // interval, or for a time that could not be limited yet.
+        if (_checkTimeUnlimited || previous.minutes != next.minutes) {
+          _schedulePeriodicSync(next.minutes);
+        }
+      } else if (previous.minutes != next.minutes) {
+        _onSyncIntervalChanged(next.minutes);
       }
     });
     // Do not create the app-settings-backed network-policy provider on other
@@ -1850,12 +1867,19 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     final dao = ref.read(navisDatabaseProvider).librarySyncDao;
     final persisted = await dao.getOrCreateState(serverId);
     final existing = persisted.nextAutomaticCheckAt;
-    if (existing != null) {
-      return existing;
-    }
+    if (!ref.mounted) return existing;
     final now = DateTime.now().toUtc();
     final anchor = persisted.lastCheckedAt ?? config?.lastSynced;
-    final next = anchor == null ? now : anchor.add(interval);
+    var next = existing ?? (anchor == null ? now : anchor.add(interval));
+    // A clock set back leaves a time further ahead than the interval. Not
+    // before the settings load: until then [interval] is only the default.
+    // Read here: [interval] may be the default from before the settings loaded.
+    final latest = now.add(ref.read(syncIntervalDurationProvider) ?? interval);
+    if (next.isAfter(latest)) {
+      _checkTimeUnlimited = !ref.read(appSettingsProvider).hasValue;
+      if (!_checkTimeUnlimited) next = latest;
+    }
+    if (next == existing) return next;
     await _writeNextAutomaticCheck(serverId, config!, next);
     return next;
   }
@@ -2863,7 +2887,6 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     _cancelPeriodicSync();
     final config = ref.read(serverConfigStateProvider).asData?.value;
     final serverId = config?.id;
-    final interval = ref.read(syncIntervalDurationProvider);
     if (serverId == null) {
       _schedulePeriodicSync(minutes);
       return;
@@ -2872,7 +2895,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     if (!ref.mounted || _startupSyncSuppressed || await _setupPending()) {
       return;
     }
-    final next = interval == null ? null : DateTime.now().toUtc().add(interval);
+    // Not syncIntervalDurationProvider: it can still hold the old interval here.
+    final next = minutes <= 0
+        ? null
+        : DateTime.now().toUtc().add(Duration(minutes: minutes));
     await _writeNextAutomaticCheck(serverId, config!, next);
     if (ref.mounted) {
       _schedulePeriodicSync(minutes);

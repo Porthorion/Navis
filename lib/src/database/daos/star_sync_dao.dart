@@ -14,16 +14,26 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
 
   static const dispatchLeaseTtl = Duration(minutes: 1);
 
+  /// The longest waits stored after a failed send. Only a server's own
+  /// Retry-After may be longer, stored as [retryAfterFailure].
+  static const maxRetryWait = Duration(hours: 1);
+  static const authenticationRetryWait = Duration(days: 1);
+  static const retryAfterFailure = 'retryAfter';
+
   Future<bool> acquireDispatchLease(String owner, DateTime now) =>
       transaction(() async {
         await customStatement(
           'INSERT INTO annotation_dispatch_lease (id, owner_token, expires_at) '
           'VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET owner_token = excluded.owner_token, '
-          'expires_at = excluded.expires_at WHERE annotation_dispatch_lease.expires_at <= ?',
+          'expires_at = excluded.expires_at WHERE annotation_dispatch_lease.expires_at <= ? '
+          // Further ahead than any lease lasts: the clock was set back. Twice
+          // the TTL, so that a corrected second does not take a live one.
+          'OR annotation_dispatch_lease.expires_at > ?',
           [
             owner,
             now.add(dispatchLeaseTtl).millisecondsSinceEpoch ~/ 1000,
             now.millisecondsSinceEpoch ~/ 1000,
+            now.add(dispatchLeaseTtl * 2).millisecondsSinceEpoch ~/ 1000,
           ],
         );
         final row = await customSelect(
@@ -307,6 +317,22 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
   /// The second name is what earlier builds stored.
   Future<void> releaseConnectionFailures() =>
       _releaseFailures(const ['connection', 'SubsonicConnectionException']);
+
+  /// A clock set back stretches a stored wait: one further ahead than its
+  /// maximum is due again. The error type stays.
+  Future<void> releaseStretchedWaits(DateTime now) async {
+    await (update(starSyncQueueTable)..where(
+          (t) =>
+              (t.lastErrorType.equals('authentication') &
+                  t.notBefore.isBiggerThanValue(
+                    now.add(authenticationRetryWait),
+                  )) |
+              (t.lastErrorType.isNotValue('authentication') &
+                  t.lastErrorType.isNotValue(retryAfterFailure) &
+                  t.notBefore.isBiggerThanValue(now.add(maxRetryWait))),
+        ))
+        .write(const StarSyncQueueTableCompanion(notBefore: Value(null)));
+  }
 
   Future<void> _releaseFailures(List<String> errorTypes) async {
     await (update(
