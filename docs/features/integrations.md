@@ -130,7 +130,8 @@ rejects a token; any other 403 (proxy, block page) is a temporary failure.
 A temporary failure of the service (no connection, 429, 5xx, such a 403) ends
 the run of waiting likes; they are retried after at least a minute. A recording
 lookup that returns no body or an error counts as such a failure; only a real
-"no match" drops the like. A refusal of a token that is no longer the stored one
+"no match" drops the like. For likes and
+listens, a refusal of a token that is no longer the stored one
 (or cannot be checked) switches nothing off. A like made while secure storage
 cannot be read is queued.
 
