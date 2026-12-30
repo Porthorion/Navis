@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -126,7 +127,7 @@ class _Env {
         nativeNetworkMeteredProvider.overrideWith((_) async => false),
         pingServerProvider.overrideWithValue(() async {
           pings++;
-          return '1.16.1';
+          return pingAnswer?.future ?? Future.value('1.16.1');
         }),
         serverConfigRepositoryProvider.overrideWithValue(_Repository(this)),
         serverAddressProbeProvider.overrideWithValue((
@@ -183,6 +184,8 @@ class _Env {
   final delays = <String, Duration>{};
   final calls = <String>[];
   var pings = 0;
+  // Set to hold or fail the single-address ping.
+  Completer<String>? pingAnswer;
   final statuses = <ServerReachabilityStatus>[];
   final onlineBaseUrls = <String>[];
 
@@ -576,6 +579,216 @@ void main() {
     async.elapse(const Duration(minutes: 1));
     expect(async.pendingTimers, isEmpty);
     env.dispose();
+  });
+
+  group('a trigger during a check that fails for the first time', () {
+    const half = Duration(milliseconds: 500);
+
+    // Online on home, then neither address answers a check that is running.
+    // The fake decides each answer as the probe is sent.
+    _Env failingCheck(FakeAsync async) {
+      final env = _Env(async)
+        ..reachable.addAll({_home, _outside})
+        ..signIn(_two);
+      async.elapse(_second);
+      env.reachable.clear();
+      env.delays.addAll({_home: half, _outside: half});
+      env.statuses.clear();
+      unawaited(env.controller.retryNow());
+      return env;
+    }
+
+    void waitsForTheQuickRetry(FakeAsync async, _Env env) {
+      // Past the end of a check started right after the first one.
+      async.elapse(_second * 1.5);
+      expect(env.state.status, ServerReachabilityStatus.checking);
+      env.reachable.addAll({_home, _outside});
+      async.elapse(_second * 3);
+      expect(env.state.status, ServerReachabilityStatus.online);
+      expect(env.statuses, isNot(contains(ServerReachabilityStatus.offline)));
+      // Nothing is left over to start another check.
+      env.calls.clear();
+      async.elapse(_second * 10);
+      expect(env.calls, isEmpty);
+      env.dispose();
+    }
+
+    scenario('a transport failure waits for the quick retry (#1823)', (async) {
+      final env = failingCheck(async);
+      env.controller.onTransportFailure();
+      waitsForTheQuickRetry(async, env);
+    });
+
+    scenario('a manual retry waits for the quick retry', (async) {
+      final env = failingCheck(async);
+      unawaited(env.controller.retryNow());
+      waitsForTheQuickRetry(async, env);
+    });
+
+    scenario('the home follow-up timer waits for the quick retry', (async) {
+      final env = _Env(async)
+        ..reachable.addAll({_home, _outside})
+        ..signIn(_two);
+      async.elapse(_second);
+      env.networkChanged();
+      final followUp = env.container.read(
+        serverAddressHomeFollowUpDelayProvider,
+      );
+      async.elapse(followUp - const Duration(milliseconds: 200));
+      env.reachable.clear();
+      env.delays.addAll({_home: half, _outside: half});
+      env.statuses.clear();
+      unawaited(env.controller.retryNow());
+      waitsForTheQuickRetry(async, env);
+    });
+
+    scenario('a home timer during the wait leaves it to the quick retry', (
+      async,
+    ) {
+      final env = _Env(async)
+        ..reachable.addAll({_home, _outside})
+        ..signIn(_two);
+      async.elapse(_second);
+      env.networkChanged();
+      final followUp = env.container.read(
+        serverAddressHomeFollowUpDelayProvider,
+      );
+      // The check fails 1 s before the follow-up fires.
+      async.elapse(followUp - const Duration(milliseconds: 1500));
+      env.reachable.clear();
+      env.delays.addAll({_home: half, _outside: half});
+      env.statuses.clear();
+      unawaited(env.controller.retryNow());
+      async.elapse(_second);
+      waitsForTheQuickRetry(async, env);
+    });
+
+    scenario('still dead at the quick retry is offline then', (async) {
+      final env = failingCheck(async);
+      env.controller.onTransportFailure();
+      async.elapse(const Duration(milliseconds: 3400));
+      expect(env.state.status, ServerReachabilityStatus.checking);
+      async.elapse(const Duration(milliseconds: 700));
+      expect(env.state.status, ServerReachabilityStatus.offline);
+      env.dispose();
+    });
+
+    scenario('home dying still switches without waiting', (async) {
+      final env = _Env(async)
+        ..reachable.addAll({_home, _outside})
+        ..signIn(_two);
+      async.elapse(_second);
+      env.reachable.remove(_home);
+      env.delays.addAll({_home: half, _outside: half});
+      unawaited(env.controller.retryNow());
+      env.controller.onTransportFailure();
+      async.elapse(const Duration(milliseconds: 600));
+      expect(env.role, ServerAddressRole.external);
+      expect(env.state.status, ServerReachabilityStatus.online);
+      env.dispose();
+    });
+
+    // The network moves while the check is running: what it asked is gone.
+    void move(_Env env, ConnectivityResult to) {
+      env.container
+          .read(_networkProvider.notifier)
+          .set(
+            to == ConnectivityResult.mobile
+                ? NetworkType.cellular
+                : NetworkType.wifi,
+          );
+      env.connectivity.last.add([to]);
+      env.async.flushMicrotasks();
+    }
+
+    scenario('Wi-Fi joining during a failing check finds home at once', (
+      async,
+    ) {
+      final env = _Env(async, network: NetworkType.cellular)
+        ..reachable.add(_outside)
+        ..signIn(_two);
+      async.elapse(_second);
+      env.reachable.clear();
+      env.delays.addAll({_home: half, _outside: half});
+      env.statuses.clear();
+      unawaited(env.controller.retryNow());
+      async.elapse(const Duration(milliseconds: 200));
+      env.reachable.add(_home);
+      move(env, ConnectivityResult.wifi);
+      async.elapse(_second);
+      expect(env.state.status, ServerReachabilityStatus.online);
+      expect(env.role, ServerAddressRole.internal);
+      expect(env.statuses, isNot(contains(ServerReachabilityStatus.offline)));
+      env.dispose();
+    });
+
+    scenario('Wi-Fi lost during a failing check finds outside at once', (
+      async,
+    ) {
+      final env = failingCheck(async);
+      async.elapse(const Duration(milliseconds: 200));
+      env.reachable.add(_outside);
+      move(env, ConnectivityResult.mobile);
+      async.elapse(_second);
+      expect(env.state.status, ServerReachabilityStatus.online);
+      expect(env.role, ServerAddressRole.external);
+      expect(env.statuses, isNot(contains(ServerReachabilityStatus.offline)));
+      env.dispose();
+    });
+
+    scenario('a move with everything dead still gets its quick retry', (async) {
+      final env = failingCheck(async);
+      env.calls.clear();
+      async.elapse(const Duration(milliseconds: 200));
+      move(env, ConnectivityResult.wifi);
+      // The old check ends at 0.5 s, the new first try at 1 s, the quick
+      // retry at 4.5 s.
+      async.elapse(const Duration(seconds: 4));
+      expect(env.state.status, ServerReachabilityStatus.checking);
+      async.elapse(const Duration(milliseconds: 400));
+      expect(env.state.status, ServerReachabilityStatus.offline);
+      // Two checks since the move, no loop. The first one was sent before.
+      expect(env.calls, hasLength(4));
+      env.dispose();
+    });
+
+    scenario('a move during a failing check adds no ping for one address', (
+      async,
+    ) {
+      final env = _Env(async)..signIn(_two.copyWith(alternateUrl: null));
+      async.elapse(_second);
+      final answer = env.pingAnswer = Completer<String>();
+      env.pings = 0;
+      unawaited(env.controller.retryNow());
+      env.networkChanged();
+      answer.completeError(const SubsonicConnectionException('gone'));
+      async.elapse(const Duration(milliseconds: 2900));
+      expect(env.pings, 1);
+      async.elapse(const Duration(milliseconds: 200));
+      expect(env.pings, 2);
+      env.dispose();
+    });
+
+    scenario('an address change asks again at once', (async) {
+      final env = failingCheck(async);
+      async.elapse(const Duration(milliseconds: 200));
+      env.reachable.add(_homeMoved);
+      env.setConfig(_two.copyWith(alternateUrl: _homeMoved));
+      async.elapse(_second);
+      expect(env.state.status, ServerReachabilityStatus.online);
+      expect(env.role, ServerAddressRole.internal);
+      env.dispose();
+    });
+
+    scenario('a session change asks again at once', (async) {
+      final env = failingCheck(async);
+      async.elapse(const Duration(milliseconds: 200));
+      env.calls.clear();
+      env.setConfig(_two.copyWith(username: 'bob'));
+      async.elapse(const Duration(milliseconds: 400));
+      expect(env.calls, containsAll([_home, _outside]));
+      env.dispose();
+    });
   });
 
   group('server verification', () {

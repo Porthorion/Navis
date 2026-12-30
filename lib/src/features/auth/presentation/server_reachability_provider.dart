@@ -83,6 +83,8 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
   bool _homeRecheckDue = false;
   // A request failed to connect: the next check races both addresses.
   bool _transportFailed = false;
+  // The network changed while a check ran: it may have asked the old one.
+  bool _networkMoved = false;
   DateTime? _lastSwitchAt;
   // When the phone last joined a network that can reach home (not cellular
   // only). A switch before it is moot: the dwell guards against flapping on
@@ -167,6 +169,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
           if (joinedLan && !_isCellularOnly) {
             _networkJoinedAt = ref.read(serverAddressClockProvider)();
           }
+          if (_inFlightCheck != null) _networkMoved = true;
           return retryNow();
         }),
       );
@@ -193,6 +196,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _addressFingerprint = null;
       _homeRecheckDue = false;
       _transportFailed = false;
+      _networkMoved = false;
       _lastSwitchAt = null;
       _networkJoinedAt = null;
       _switchCount = 0;
@@ -219,7 +223,9 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
         unawaited(
           Future<void>.microtask(() {
             _syncHomeTimer();
-            return retryNow();
+            // Not retryNow: a running check asked the old addresses, so this
+            // one is queued even when that check fails for the first time.
+            return _checkReachability();
           }),
         );
       }
@@ -234,6 +240,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     _dwellOverride = null;
     _homeRecheckDue = false;
     _transportFailed = false;
+    _networkMoved = false;
     _hasAuthenticatedSession = true;
     _hasUnconfirmedFailure = false;
     _sessionFingerprint = fingerprint;
@@ -346,6 +353,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     _isChecking = true;
     final check = Completer<void>();
     _inFlightCheck = check.future;
+    var awaitsConfirmation = false;
     try {
       if (alternateConfig != null) {
         if (!await _checkAddresses(alternateConfig, sessionFingerprint)) return;
@@ -385,6 +393,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
           clearErrorMessage: true,
         );
         _scheduleQuickRetryTimer();
+        awaitsConfirmation = true;
         return;
       }
       state = state.copyWith(
@@ -400,10 +409,20 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _inFlightCheck = null;
       check.complete();
       // A home re-check (or transport failure) reported while this check ran has
-      // not been served.
-      if ((_homeRecheckDue || _transportFailed) && _hasAlternate) {
+      // not been served. After a first failure the quick retry serves it: a
+      // check at once would count the same blip as its own confirmation.
+      if ((_homeRecheckDue || _transportFailed) &&
+          _hasAlternate &&
+          !awaitsConfirmation) {
         _pendingCheck = true;
       }
+      // The first failure of a check the network moved under says nothing
+      // about the new one: ask now, as a first try again.
+      if (_networkMoved && awaitsConfirmation && _hasAlternate) {
+        _hasUnconfirmedFailure = false;
+        _pendingCheck = true;
+      }
+      _networkMoved = false;
       if (_pendingCheck && ref.mounted) {
         _pendingCheck = false;
         unawaited(_checkReachability());
@@ -624,9 +643,19 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     _homeFollowUp?.cancel();
     _homeFollowUp = Timer(delay, () {
       _homeFollowUp = null;
-      _homeRecheckDue = true;
-      unawaited(_checkReachability());
+      _lookForHome();
     });
+  }
+
+  /// A home timer fired. While a first failure waits for its quick retry,
+  /// that retry looks for home: a check now would confirm the failure early.
+  void _lookForHome() {
+    _homeRecheckDue = true;
+    if (_hasUnconfirmedFailure &&
+        state.status == ServerReachabilityStatus.checking) {
+      return;
+    }
+    unawaited(joinCheck());
   }
 
   /// While outside is active and home exists, look for home periodically.
@@ -650,8 +679,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
             (ref.read(audioHandlerProvider)?.snapshot.defersBackgroundSync ??
                 false);
         if (_isCellularOnly || !visible) return;
-        _homeRecheckDue = true;
-        unawaited(_checkReachability());
+        _lookForHome();
       },
     );
   }
