@@ -38,9 +38,8 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
   /// the history but is left out here unless a complete download still plays
   /// it; a rolling cache copy does not.
   Stream<List<SongsTableData>> watchRecentlyPlayedSongs({int limit = 20}) {
-    // Over-fetch to compensate for duplicate song entries, then
-    // deduplicate in Dart so each song appears only once (most recent
-    // play wins) and replayed songs are pushed to the front of the list.
+    // Grouped in SQL so the limit counts songs, not plays.
+    final newest = playHistoryTable.playedAt.max();
     final query =
         select(playHistoryTable).join([
             innerJoin(
@@ -48,6 +47,7 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
               songsTable.id.equalsExp(playHistoryTable.songId),
             ),
           ])
+          ..addColumns([newest])
           // selectableForBulkUse accepts any complete copy; the resolver plays
           // a song the server lost only from a download.
           ..where(
@@ -60,48 +60,55 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
                       "AND c.download_status = 'complete')",
                     )),
           )
-          ..orderBy([OrderingTerm.desc(playHistoryTable.playedAt)])
-          ..limit(limit * 5);
+          ..groupBy([songsTable.id])
+          ..orderBy([
+            OrderingTerm.desc(newest),
+            OrderingTerm.asc(songsTable.id),
+          ])
+          ..limit(limit);
 
-    return query.watch().map((rows) {
-      final seen = <String>{};
-      final songs = <SongsTableData>[];
-      for (final row in rows) {
-        final song = row.readTable(songsTable);
-        if (seen.add(song.id)) {
-          songs.add(song);
-          if (songs.length >= limit) break;
-        }
-      }
-      return songs;
-    });
+    return query.map((row) => row.readTable(songsTable)).watch();
   }
 
   /// Watch recently played **albums** by deriving them from play history.
   ///
-  /// Joins play_history → songs → albums, deduplicates by album ID and
-  /// returns distinct albums in most-recently-played order.
+  /// Joins play_history → songs → albums and returns each album once, in
+  /// most-recently-played order.
   Stream<List<AlbumsTableData>> watchRecentlyPlayedAlbums({int? limit = 20}) {
-    final query = select(playHistoryTable).join([
-      innerJoin(songsTable, songsTable.id.equalsExp(playHistoryTable.songId)),
-      innerJoin(albumsTable, albumsTable.id.equalsExp(songsTable.albumId)),
-    ])..orderBy([OrderingTerm.desc(playHistoryTable.playedAt)]);
+    // Plays are grouped per song before the join: joining every play first
+    // is several times slower on a long history.
+    final songNewest = playHistoryTable.playedAt.max();
+    final perSong = Subquery(
+      selectOnly(playHistoryTable)
+        ..addColumns([playHistoryTable.songId, songNewest])
+        ..groupBy([playHistoryTable.songId]),
+      'per_song',
+    );
+    final newest = perSong.ref(songNewest).max();
+    final query =
+        select(albumsTable).join([
+            innerJoin(
+              songsTable,
+              songsTable.albumId.equalsExp(albumsTable.id),
+              useColumns: false,
+            ),
+            innerJoin(
+              perSong,
+              perSong.ref(playHistoryTable.songId).equalsExp(songsTable.id),
+              useColumns: false,
+            ),
+          ])
+          ..addColumns([newest])
+          ..groupBy([albumsTable.id])
+          ..orderBy([
+            OrderingTerm.desc(newest),
+            OrderingTerm.asc(albumsTable.id),
+          ]);
     if (limit != null) {
-      query.limit(limit * 5);
+      query.limit(limit);
     }
 
-    return query.watch().map((rows) {
-      final seen = <String>{};
-      final albums = <AlbumsTableData>[];
-      for (final row in rows) {
-        final album = row.readTable(albumsTable);
-        if (seen.add(album.id)) {
-          albums.add(album);
-          if (limit != null && albums.length >= limit) break;
-        }
-      }
-      return albums;
-    });
+    return query.map((row) => row.readTable(albumsTable)).watch();
   }
 
   /// When anything was last played (the newest play-history row), or null.
@@ -149,8 +156,8 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
             ),
           )
           ..orderBy([OrderingTerm.desc(playHistoryTable.playedAt)]);
-    // ponytail: deduplicated in Dart like watchRecentlyPlayedSongs; a window
-    // holds a few days of plays. Group in SQL if one ever holds thousands.
+    // ponytail: deduplicated in Dart; a window holds a few days of plays. Group
+    // in SQL if one ever holds thousands.
     return query.watch().map((rows) {
       final seen = <String>{};
       final plays = <({SongsTableData song, DateTime playedAt})>[];

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,6 +120,106 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    group('recently played, each once', () {
+      final base = DateTime.utc(2026, 6, 1);
+
+      Future<void> play(String id, int second) => database
+          .into(database.playHistoryTable)
+          .insert(
+            PlayHistoryTableCompanion.insert(
+              songId: id,
+              playedAt: base.add(Duration(seconds: second)),
+            ),
+          );
+
+      // 20 albums played once, then one album played 150 times since.
+      setUp(() async {
+        await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
+          for (var i = 0; i <= 20; i++)
+            AlbumsTableCompanion.insert(id: 'al$i', name: 'Album $i'),
+        ]);
+        await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+          for (var i = 0; i <= 20; i++)
+            SongsTableCompanion.insert(
+              id: 's$i',
+              title: 'Song $i',
+              albumId: Value('al$i'),
+            ),
+        ]);
+        for (var i = 1; i <= 20; i++) {
+          await play('s$i', i);
+        }
+        for (var i = 0; i < 150; i++) {
+          await play('s0', 1000 + i);
+        }
+      });
+
+      test('one album on repeat does not push the others out', () async {
+        final albums = await database.historyDao
+            .watchRecentlyPlayedAlbums()
+            .first;
+        expect(albums.map((a) => a.id), [
+          'al0',
+          for (var i = 20; i > 1; i--) 'al$i',
+        ]);
+      }, skip: !sqliteAvailable);
+
+      test('one song on repeat does not push the others out', () async {
+        final songs = await database.historyDao
+            .watchRecentlyPlayedSongs()
+            .first;
+        expect(songs.map((s) => s.id), [
+          's0',
+          for (var i = 20; i > 1; i--) 's$i',
+        ]);
+      }, skip: !sqliteAvailable);
+
+      test('no limit returns every played album', () async {
+        final albums = await database.historyDao
+            .watchRecentlyPlayedAlbums(limit: null)
+            .first;
+        expect(albums, hasLength(21));
+      }, skip: !sqliteAvailable);
+
+      test('a replay moves to the front and the streams emit', () async {
+        final songs = StreamIterator(
+          database.historyDao.watchRecentlyPlayedSongs(limit: 2),
+        );
+        final albums = StreamIterator(
+          database.historyDao.watchRecentlyPlayedAlbums(limit: 2),
+        );
+        addTearDown(songs.cancel);
+        addTearDown(albums.cancel);
+        // The first result is read before the play, so the second one can
+        // only come from the stream watching play_history.
+        await songs.moveNext();
+        await albums.moveNext();
+        expect(songs.current.map((s) => s.id), ['s0', 's20']);
+        expect(albums.current.map((a) => a.id), ['al0', 'al20']);
+
+        await play('s1', 5000);
+
+        await songs.moveNext();
+        await albums.moveNext();
+        expect(songs.current.map((s) => s.id), ['s1', 's0']);
+        expect(albums.current.map((a) => a.id), ['al1', 'al0']);
+      }, skip: !sqliteAvailable);
+
+      test('plays in the same second keep a fixed order', () async {
+        // Inserted against id order, so the order is not the insert order.
+        await play('s9', 9000);
+        await play('s3', 9000);
+        final songs = await database.historyDao
+            .watchRecentlyPlayedSongs(limit: 2)
+            .first;
+        expect(songs.map((s) => s.id), ['s3', 's9']);
+        final albums = await database.historyDao
+            .watchRecentlyPlayedAlbums(limit: 2)
+            .first;
+        expect(albums.map((a) => a.id), ['al3', 'al9']);
+      }, skip: !sqliteAvailable);
+    });
 
     group('watchSongsPlayedAround', () {
       final center = DateTime.utc(2026, 6, 15, 12);

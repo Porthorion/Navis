@@ -1110,6 +1110,10 @@ const List<ChangelogVersion> changelogs = [
         'Likes and ratings made while the server could not be reached are now sent as soon as it is back, not up to an hour later.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Recently Played keeps your other albums and songs when you play one of them over and over.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(
