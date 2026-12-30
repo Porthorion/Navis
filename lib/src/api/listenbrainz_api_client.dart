@@ -342,9 +342,16 @@ class ListenBrainzApiClient {
       _throwIfDenied(error.response);
       rethrow;
     }
-    return parseListenBrainzRecordingMbid(
-      response.data ?? const <String, dynamic>{},
-    );
+    final data = response.data;
+    final mbid = data == null ? null : parseListenBrainzRecordingMbid(data);
+    // No body, or an error sent with a success status, is not "no match".
+    if (mbid == null &&
+        (data == null ||
+            data.containsKey('error') ||
+            data.containsKey('code'))) {
+      throw ListenBrainzUnavailableException(response.statusCode);
+    }
+    return mbid;
   }
 
   Future<void> _submit({

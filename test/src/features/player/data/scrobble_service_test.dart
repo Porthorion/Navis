@@ -924,8 +924,9 @@ void main() {
     /// accepted requests in [accepted] and the rejected ones in [rejected].
     ListenBrainzApiClient tokenCheckingClient(
       List<Object?> accepted,
-      List<Object?> rejected,
-    ) {
+      List<Object?> rejected, {
+      void Function()? onReject,
+    }) {
       final dio = Dio()
         ..interceptors.add(
           InterceptorsWrapper(
@@ -941,6 +942,7 @@ void main() {
                 );
               } else {
                 rejected.add(options.data);
+                onReject?.call();
                 handler.reject(
                   DioException.badResponse(
                     statusCode: 401,
@@ -1018,6 +1020,133 @@ void main() {
         expect((accepted.length, await waitingListens()), (5, 0));
       }, skip: !sqliteAvailable);
     }
+
+    Future<List<ScrobbleQueueTableData>> listenBrainzRows() async => [
+      for (final row in await queueRows())
+        if (row.provider == ScrobbleProvider.listenBrainz.id) row,
+    ];
+
+    for (final (name, after) in <(String, String? Function())>[
+      ('replaced', () => 'new'),
+      ('removed', () => null),
+      ('unreadable', () => throw const CredentialReadException()),
+      // A disposed provider can no longer read.
+      ('out of reach', () => throw StateError('disposed')),
+    ]) {
+      test(
+        'a late refusal of a token now $name switches nothing off',
+        () async {
+          String? Function() stored = () => 'old';
+          var switchedOff = 0;
+          final accepted = <Object?>[];
+          final client = tokenCheckingClient(
+            accepted,
+            [],
+            onReject: () => stored = () {
+              // The reader that is out of reach fails once.
+              if (name == 'out of reach') stored = () => 'new';
+              return after();
+            },
+          );
+          final service = DriftScrobbleService(
+            dao: database.scrobbleDao,
+            sourceFor: onlySource(() => apiClient),
+            readScrobbleEnabled: () => scrobbleEnabled,
+            readListenBrainzCredentials: () async {
+              final token = stored();
+              return token == null
+                  ? null
+                  : ListenBrainzScrobbleCredentials(userToken: token);
+            },
+            createListenBrainzClient: () => client,
+            onListenBrainzInvalidToken: () => switchedOff++,
+            readReachable: () => reachable,
+            now: () => now,
+          );
+          addTearDown(service.dispose);
+          reachable = false;
+          await enqueueListen(service, 'a');
+          await enqueueListen(service, 'b');
+          reachable = true;
+          await service.flushDue();
+
+          expect(switchedOff, 0);
+          final first = (await listenBrainzRows()).first;
+          expect((first.sessionKey, first.attempts), ('a', 0));
+
+          stored = () => 'new';
+          now = now.add(const Duration(minutes: 1));
+          await service.flushDue();
+          expect((accepted.length, await waitingListens()), (2, 0));
+        },
+        skip: !sqliteAvailable,
+      );
+    }
+
+    test(
+      'a refusal of the stored token switches ListenBrainz off once',
+      () async {
+        var switchedOff = 0;
+        final service = DriftScrobbleService(
+          dao: database.scrobbleDao,
+          sourceFor: onlySource(() => apiClient),
+          readScrobbleEnabled: () => scrobbleEnabled,
+          readListenBrainzCredentials: () async =>
+              const ListenBrainzScrobbleCredentials(userToken: 'old'),
+          createListenBrainzClient: () => tokenCheckingClient([], []),
+          onListenBrainzInvalidToken: () => switchedOff++,
+          readReachable: () => reachable,
+          now: () => now,
+        );
+        addTearDown(service.dispose);
+        reachable = false;
+        await enqueueListen(service, 'a');
+        await enqueueListen(service, 'b');
+        reachable = true;
+        await service.flushDue();
+
+        expect(switchedOff, 1);
+        expect((await listenBrainzRows()).map((row) => row.attempts), [0, 0]);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a now-playing row outlives a replaced token', () async {
+      var token = 'old';
+      final accepted = <Object?>[];
+      final client = tokenCheckingClient(
+        accepted,
+        [],
+        onReject: () => token = 'new',
+      );
+      final service = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        sourceFor: onlySource(() => apiClient),
+        readScrobbleEnabled: () => false,
+        readListenBrainzCredentials: () async =>
+            ListenBrainzScrobbleCredentials(userToken: token),
+        createListenBrainzClient: () => client,
+        readReachable: () => reachable,
+        now: () => now,
+      );
+      addTearDown(service.dispose);
+      reachable = false;
+      await service.enqueueNowPlaying(
+        songId: 'song-1',
+        sessionKey: 'a',
+        track: const ScrobbleTrackPayload(
+          songId: 'song-1',
+          title: 'Song 1',
+          artist: 'Artist',
+        ),
+      );
+      reachable = true;
+      await service.flushDue();
+      expect(await listenBrainzRows(), hasLength(1));
+
+      await service.flushDue();
+      expect((accepted.length, await waitingListens()), (1, 0));
+    }, skip: !sqliteAvailable);
 
     test('held ListenBrainz plays do not starve the server', () async {
       for (var i = 0; i < 61; i++) {

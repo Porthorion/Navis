@@ -771,6 +771,45 @@ void main() {
     );
   });
 
+  group('lookupRecordingMbid with real Dio transformation', () {
+    Future<String?> lookup(int status, String body) {
+      final dio = Dio(ListenBrainzApiClient.baseOptions)
+        ..httpClientAdapter = _Adapter(
+          (_) => ResponseBody.fromString(
+            body,
+            status,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+            },
+          ),
+        );
+      addTearDown(dio.close);
+      return ListenBrainzApiClient(dio: dio)
+          .lookupRecordingMbid(userToken: 'fixture', title: 'T', artist: 'A');
+    }
+
+    for (final (name, status, body) in [
+      ('an empty body', 200, ''),
+      ('204', 204, ''),
+      ('JSON null', 200, 'null'),
+      ('an error', 200, '{"error":"Try later"}'),
+      ('a code', 200, '{"code":500}'),
+    ]) {
+      test('$name is no answer, not "no match"', () async {
+        await expectLater(
+          lookup(status, body),
+          throwsA(isA<ListenBrainzUnavailableException>()),
+        );
+      });
+    }
+
+    for (final body in ['{}', '{"recording_mbid":null}']) {
+      test('$body is no match', () async {
+        expect(await lookup(200, body), isNull);
+      });
+    }
+  });
+
   test('lookupRecordingMbid parses MBID and sends auth', () async {
     final dio = _MockDio();
     when(

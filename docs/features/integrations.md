@@ -128,7 +128,11 @@ if the library row changes. A rejected ListenBrainz token disables it until the
 user validates a new one. Only a 401, or a 403 with ListenBrainz' own JSON error,
 rejects a token; any other 403 (proxy, block page) is a temporary failure.
 A temporary failure of the service (no connection, 429, 5xx, such a 403) ends
-the run of waiting likes; they are retried after at least a minute.
+the run of waiting likes; they are retried after at least a minute. A recording
+lookup that returns no body or an error counts as such a failure; only a real
+"no match" drops the like. A refusal of a token that is no longer the stored one
+(or cannot be checked) switches nothing off. A like made while secure storage
+cannot be read is queued.
 
 Unsent plays, likes and ratings do not expire with age; only now-playing updates
 do (2 hours). One exception: a play that the service itself keeps refusing (a
