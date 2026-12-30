@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'A playlist you delete now leaves the list even when the connection drops right after.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A setting you change right before closing Navis, such as volume, speed or a playback option, is now saved.',
         type: ChangelogEntryType.fix,
       ),

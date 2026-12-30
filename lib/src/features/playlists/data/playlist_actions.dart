@@ -556,6 +556,16 @@ class PlaylistActions {
       return;
     }
     await _client(playlist.id).deletePlaylist(playlist.id);
+    if (!_ref.mounted) return;
+    // The list request below may fail, so the stored row goes now.
+    try {
+      await _ref
+          .read(navisDatabaseProvider)
+          .playlistDao
+          .deletePlaylist(playlist.id);
+    } on Object {
+      // The server delete succeeded; the refresh below repairs the list.
+    }
     _refreshServerList();
   }
 

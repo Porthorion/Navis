@@ -10,6 +10,7 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/library/presentation/detail_load_states.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_detail_screen.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
@@ -46,6 +47,8 @@ Future<_MockPlaylistActions> _pump(
   PlaylistsTableData playlist, {
   Future<void> Function()? onDelete,
   bool missing = false,
+  Stream<PlaylistsTableData?>? rows,
+  Future<void> Function()? sync,
   Size size = const Size(390, 844),
   bool desktop = false,
 }) async {
@@ -93,13 +96,16 @@ Future<_MockPlaylistActions> _pump(
           playlistViewerProvider.overrideWithValue('Navis'),
           playlistActionsProvider.overrideWithValue(actions),
           playlistByIdProvider(playlist.id).overrideWith(
-            (ref) => missing
-                ? Stream<PlaylistsTableData?>.fromIterable([playlist, null])
-                : Stream<PlaylistsTableData?>.value(playlist),
+            (ref) =>
+                rows ??
+                (missing
+                    ? Stream<PlaylistsTableData?>.fromIterable([playlist, null])
+                    : Stream<PlaylistsTableData?>.value(playlist)),
           ),
           playlistSongsProvider(playlist.id)
               .overrideWith((ref) => Stream.value(const <SongsTableData>[])),
-          playlistDetailSyncProvider(playlist.id).overrideWith((ref) async {}),
+          playlistDetailSyncProvider(playlist.id)
+              .overrideWith((ref) => sync?.call() ?? Future<void>.value()),
           appSettingsProvider.overrideWithValue(
             const AsyncData(AppSettingsModel.defaults()),
           ),
@@ -184,6 +190,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('Other page'), findsOneWidget);
+  });
+
+  // The stored row goes before the delete returns, while the page is still up.
+  testWidgets('a row vanishing while its request is pending shows no error', (
+    tester,
+  ) async {
+    final rows = StreamController<PlaylistsTableData?>();
+    addTearDown(rows.close);
+    rows.add(_mine);
+    var deleted = false;
+    await _pump(
+      tester,
+      _mine,
+      rows: rows.stream,
+      sync: () async {
+        if (deleted) await Completer<void>().future;
+      },
+      onDelete: () async {
+        deleted = true;
+        rows.add(null);
+        await Future<void>.delayed(Duration.zero);
+      },
+    );
+    await confirmDelete(tester);
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byType(DetailLoadFailedView), findsNothing);
+      expect(find.text('Playlist Not Found'), findsNothing);
+    }
+    expect(tester.takeException(), isNull);
+    expect(find.text('Library page'), findsOneWidget);
+    expect(find.byType(PlaylistDetailScreen), findsNothing);
   });
 
   testWidgets('a failed delete shows the error and stays on the page', (

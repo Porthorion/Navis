@@ -48,12 +48,14 @@ void main() {
   late int detailSyncs;
   late List<(LibrarySyncTarget, bool)> requests;
   late NavisDatabase db;
+  late bool listFails;
 
   setUp(() {
     api = _MockApi();
     headerSyncs = 0;
     detailSyncs = 0;
     requests = [];
+    listFails = false;
     db = createTestDatabase();
     addTearDown(db.close);
     container = ProviderContainer(
@@ -63,6 +65,7 @@ void main() {
         subsonicApiProvider.overrideWithValue(api),
         playlistSyncProvider.overrideWith((ref) async {
           headerSyncs++;
+          if (listFails) throw StateError('connection dropped');
         }),
         playlistDetailSyncProvider.overrideWith((ref, id) async {
           detailSyncs++;
@@ -268,6 +271,72 @@ void main() {
     verify(() => api.updatePlaylist(id: 'p', name: 'New')).called(1);
     verify(() => api.deletePlaylist('p')).called(1);
   });
+
+  Future<void> storeServerPlaylist() async {
+    await db.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(id: 'a', title: 'A'),
+    ]);
+    await db.playlistDao.upsertPlaylists([
+      PlaylistsTableCompanion.insert(id: 'p', name: 'Mix'),
+    ]);
+    await db.playlistDao.replacePlaylistSongs('p', [
+      PlaylistSongsTableCompanion.insert(
+        playlistId: 'p',
+        songId: 'a',
+        sortOrder: 0,
+      ),
+    ]);
+  }
+
+  Future<PlaylistsTableData?> storedRow() =>
+      db.playlistDao.watchPlaylistById('p').first;
+
+  Future<List<SongsTableData>> storedSongs() =>
+      db.playlistDao.watchPlaylistSongs('p').first;
+
+  test(
+    'a server delete removes the stored playlist when the list request fails',
+    () async {
+      await storeServerPlaylist();
+      when(() => api.deletePlaylist('p')).thenAnswer((_) async {});
+      await flush();
+      listFails = true;
+      await actions.delete(_playlist);
+      await flush();
+      expect(headerSyncs, 2);
+      expect(await storedRow(), isNull);
+      expect(await storedSongs(), isEmpty);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test('a failed server delete keeps the stored playlist', () async {
+    await storeServerPlaylist();
+    final error = StateError('server failed');
+    when(() => api.deletePlaylist('p')).thenThrow(error);
+    await expectLater(actions.delete(_playlist), throwsA(same(error)));
+    expect(await storedRow(), isNotNull);
+    expect(await storedSongs(), hasLength(1));
+  }, skip: !sqliteAvailable);
+
+  test(
+    'a delete the server took completes when the local removal fails',
+    () async {
+      await storeServerPlaylist();
+      await db.customStatement(
+        'CREATE TRIGGER keep_playlist BEFORE DELETE ON '
+        '${db.playlistsTable.actualTableName} '
+        "BEGIN SELECT RAISE(ABORT, 'locked'); END",
+      );
+      when(() => api.deletePlaylist('p')).thenAnswer((_) async {});
+      await flush();
+      await actions.delete(_playlist);
+      await flush();
+      expect(headerSyncs, 2);
+      expect(await storedRow(), isNotNull);
+    },
+    skip: !sqliteAvailable,
+  );
 
   var inFlight = 0;
   var maxInFlight = 0;
