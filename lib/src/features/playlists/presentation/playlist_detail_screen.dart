@@ -1009,7 +1009,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                   title: Text(l10n.librarySongMenuPlayNow),
                   onTap: () {
                     Navigator.of(sheetContext).pop();
-                    _playSongFromMenu(song, songIndex);
+                    _playSongFromMenu(song, at);
                   },
                 ),
                 ListTile(
@@ -1218,7 +1218,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
     switch (action) {
       case _PlaylistSongContextAction.playNow:
-        _playSongFromMenu(song, songIndex);
+        _playSongFromMenu(song, at);
         return;
       case _PlaylistSongContextAction.addToQueue:
         ref
@@ -1284,20 +1284,35 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     }
   }
 
-  void _playSongFromMenu(SongsTableData song, int songIndex) {
+  /// Plays the list from the chosen row, found again by song and occurrence
+  /// [at]: the rows may have changed while the menu was open. A song that is
+  /// no longer shown plays alone.
+  void _playSongFromMenu(
+    SongsTableData song,
+    ({int occurrence, int copies}) at,
+  ) {
     final downloadedSongIds = _downloadedOnly
         ? ref.read(downloadedSongIdsProvider).asData?.value ?? const <String>{}
         : const <String>{};
     final songs =
         ref.read(playlistSongsProvider(widget.playlistId)).asData?.value ??
         const <SongsTableData>[];
-    final playableEntries = _visibleEntries(songs, downloadedSongIds);
-    final playableSongs = [for (final entry in playableEntries) entry.song];
-    final visibleIndex = playableEntries.indexWhere(
-      (entry) => entry.playlistIndex == songIndex,
-    );
-    if (visibleIndex >= 0) {
-      _playNow(playableSongs, visibleIndex);
+    final copies = [
+      for (final (index, row) in songs.indexed)
+        if (row.id == song.id) index,
+    ];
+    final playable = _visibleEntries(songs, downloadedSongIds);
+    final index = copies.isEmpty
+        ? -1
+        : playable.indexWhere(
+            (entry) =>
+                entry.playlistIndex ==
+                copies[min(at.occurrence, copies.length - 1)],
+          );
+    if (index < 0) {
+      _playNow([song], 0);
+    } else {
+      _playNow([for (final entry in playable) entry.song], index);
     }
   }
 

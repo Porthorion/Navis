@@ -24,6 +24,7 @@ import 'test_theme.dart';
 /// desktop.
 /// [overrides] are added last (a provider may not be overridden twice);
 /// [textScale] scales the text; [playlistMissing] makes the lookup find none.
+/// [songStream] replaces [songs] for rows that change while the screen is open.
 @visibleForTesting
 Future<AppNoticeController> pumpPlaylistDetail(
   WidgetTester tester,
@@ -36,6 +37,7 @@ Future<AppNoticeController> pumpPlaylistDetail(
   double phoneWidth = 390,
   double desktopWidth = 1280,
   bool playlistMissing = false,
+  Stream<List<SongsTableData>>? songStream,
   List<Override> overrides = const <Override>[],
 }) async {
   final size = desktop ? Size(desktopWidth, 800) : Size(phoneWidth, 844);
@@ -58,7 +60,7 @@ Future<AppNoticeController> pumpPlaylistDetail(
             ),
           ),
           playlistSongsProvider(playlist.id)
-              .overrideWith((ref) => Stream.value(songs)),
+              .overrideWith((ref) => songStream ?? Stream.value(songs)),
           playlistDetailSyncProvider(playlist.id).overrideWith((ref) async {
             if (playlistMissing) throw const PlaylistGoneException();
           }),
