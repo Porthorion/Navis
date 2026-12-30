@@ -200,9 +200,10 @@ const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.6',
     summary:
-        'Navis 1.5.6 names every artist of a song and lets you open each of '
-        'them. Most of this release is repairs: your queue and downloads are '
-        'better protected when the network, the server or a drive goes away, '
+        'Navis 1.5.6 names every artist of a song, and you can open each of '
+        'them from Now Playing. Most of this release is repairs: your queue '
+        'and downloads are better protected when the network, the server or a '
+        'drive goes away, '
         'songs you play to the end are scrobbled more reliably, and likes and '
         'ratings are kept in more cases.',
     entries: [
@@ -296,7 +297,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'A sync that merged two copies of a song could delete one of the music files you had added to your download folder yourself.',
+        'A sync that merges two copies of a song can no longer delete one of the music files you had added to your download folder yourself.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
