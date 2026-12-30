@@ -1115,7 +1115,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Data usage now counts from the right day when you open it again, even if Navis has been running for days.',
+        'Data usage counts from the right day each time you open the page, even if Navis has been running for days.',
         type: ChangelogEntryType.fix,
       ),
     ],
