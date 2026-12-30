@@ -4,12 +4,23 @@ import 'dart:isolate';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/data/server_config_repository.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/library/data/annotation_sync_dispatcher.dart';
+import 'package:navis/src/features/library/presentation/star_sync_dispatch_provider.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/utils/connectivity.dart';
 
 import '../../../../helpers/only_source.dart';
 import '../../../../helpers/test_database.dart';
@@ -70,6 +81,24 @@ Future<int> _dispatchFromSeparateConnection(String path) async {
   }
 }
 
+const _config = ServerConfigModel(
+  url: 'https://example.test',
+  username: 'fixture',
+  password: 'fixture',
+  apiVersion: '1.16.1',
+);
+
+class _Servers extends Fake implements ServerConfigRepository {
+  @override
+  Future<ServerConfigModel?> getActiveServer() async => _config;
+}
+
+Future<void> _until(FutureOr<bool> Function() done) async {
+  for (var i = 0; i < 200 && !await done(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 void main() {
   late NavisDatabase db;
   late Dio dio;
@@ -80,6 +109,11 @@ void main() {
   final requests = <RequestOptions>[];
   Completer<void>? responseGate;
   int? errorCode;
+  // How many of the next requests do not reach the server.
+  var unreachable = 0;
+  // A bare HTTP status, as a proxy in front of the server answers.
+  int? httpStatus;
+  String? retryAfter;
   // What getMusicDirectory answers; one with a `code` is a failure.
   Map<String, Object?>? directory;
   setUp(() async {
@@ -96,6 +130,9 @@ void main() {
     requests.clear();
     responseGate = null;
     errorCode = null;
+    unreachable = 0;
+    httpStatus = null;
+    retryAfter = null;
     directory = null;
     dio = Dio();
     dio.interceptors.add(
@@ -103,6 +140,30 @@ void main() {
         onRequest: (options, handler) async {
           requests.add(options);
           await responseGate?.future;
+          // A song whose requests the proxy always fails.
+          final bad = '${options.queryParameters['id']}'.startsWith('bad');
+          final status = bad ? 502 : httpStatus;
+          if (unreachable > 0 || status != null) {
+            unreachable--;
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                type: status == null
+                    ? DioExceptionType.connectionError
+                    : DioExceptionType.badResponse,
+                response: status == null
+                    ? null
+                    : Response<dynamic>(
+                        requestOptions: options,
+                        statusCode: status,
+                        headers: Headers.fromMap({
+                          if (retryAfter != null) 'retry-after': [retryAfter!],
+                        }),
+                      ),
+              ),
+            );
+            return;
+          }
           if (options.path.contains('getMusicDirectory')) {
             final code = directory!['code'];
             handler.resolve(
@@ -518,6 +579,257 @@ void main() {
       expect(await db.starSyncDao.getPendingActions(), hasLength(1));
     },
   );
+
+  group('the server is reachable again', () {
+    Future<StarSyncQueueTableData> queued() async =>
+        (await db.starSyncDao.getPendingActions()).single;
+
+    Future<void> like() =>
+        db.starSyncDao.setStarred(itemId: 's', itemType: 'song', liked: true);
+
+    test('a like that failed for two hours is sent at once', () async {
+      await like();
+      unreachable = 1000;
+      final end = now.add(const Duration(hours: 2));
+      while (now.isBefore(end)) {
+        await dispatcher.flush();
+        now = (await queued()).notBefore!;
+      }
+      await dispatcher.flush();
+      expect((await queued()).notBefore!.isAfter(now), isTrue);
+      final attempts = (await queued()).attemptCount;
+      expect(attempts, greaterThan(8));
+      final sentWhileDown = requests.length;
+      unreachable = 0;
+
+      await dispatcher.serverReachable();
+
+      expect(requests, hasLength(sentWhileDown + 1));
+      expect(await db.starSyncDao.getPendingActions(), isEmpty);
+    });
+
+    for (final (name, code, status, after, sent) in [
+      ('a generic refusal', 0, null, null, false),
+      ('a forbidden item', 50, null, null, false),
+      ('a missing item', 70, null, null, false),
+      ('a refused password', 40, null, null, false),
+      ('a server error', null, 500, null, false),
+      ('a 503 with Retry-After', null, 503, '7200', false),
+      ('a 502', null, 502, null, true),
+      ('a 503', null, 503, null, true),
+      ('a 504', null, 504, null, true),
+      for (final code in [520, 521, 522, 523, 524, 530])
+        ('a $code', null, code, null, true),
+      ('a 522 with Retry-After', null, 522, '7200', false),
+    ]) {
+      test('$name ${sent ? 'is sent at once' : 'keeps its wait'}', () async {
+        await like();
+        errorCode = code;
+        httpStatus = status;
+        retryAfter = after;
+        await dispatcher.flush();
+        final failed = await queued();
+        errorCode = null;
+        httpStatus = null;
+
+        await dispatcher.serverReachable();
+
+        expect(requests, hasLength(sent ? 2 : 1));
+        final left = await db.starSyncDao.getPendingActions();
+        expect(left.map((row) => row.notBefore), [if (!sent) failed.notBefore]);
+      });
+    }
+
+    test('a send that fails while it comes back is repeated', () async {
+      await like();
+      unreachable = 1;
+      responseGate = Completer<void>();
+      final delivery = dispatcher.flush();
+      while (requests.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      final reachable = dispatcher.serverReachable();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      responseGate!.complete();
+      await Future.wait([delivery, reachable]);
+
+      expect(requests, hasLength(2));
+      expect(await db.starSyncDao.getPendingActions(), isEmpty);
+    });
+
+    test('nothing happens after dispose', () async {
+      await like();
+      unreachable = 1;
+      await dispatcher.flush();
+      final failed = await queued();
+      dispatcher.dispose();
+
+      await dispatcher.serverReachable();
+
+      expect(requests, hasLength(1));
+      expect((await queued()).notBefore, failed.notBefore);
+    });
+  });
+
+  group('gateway errors', () {
+    var checks = 0;
+    late AnnotationSyncDispatcher writer;
+
+    setUp(() {
+      checks = 0;
+      writer = AnnotationSyncDispatcher(
+        dao: db.starSyncDao,
+        sourceFor: onlySource(() => client),
+        readAccountIdentity: () async => account,
+        canConnect: () => true,
+        onUnreachable: () => checks++,
+        now: () => now,
+      );
+      addTearDown(writer.dispose);
+    });
+
+    Future<void> likes(List<String> ids) async {
+      for (final id in ids) {
+        await db.starSyncDao.queueStarAction(
+          itemId: id,
+          itemType: 'song',
+          action: 'star',
+        );
+      }
+    }
+
+    List<Object?> sent() =>
+        requests.map((r) => r.queryParameters['id']).toList();
+
+    test('rows that always fail do not hold up the others', () async {
+      const ids = ['bad1', 'g1', 'bad2', 'bad3', 'g2', 'bad4', 'bad5', 'g3'];
+      await likes(ids);
+
+      await writer.flush();
+
+      expect(sent(), ids);
+      expect(checks, 1);
+    });
+
+    test('a dead proxy gets three requests a pass', () async {
+      await likes([for (var i = 0; i < 10; i++) 's$i']);
+      httpStatus = 502;
+
+      await writer.flush();
+
+      expect(requests, hasLength(3));
+      expect(checks, 1);
+    });
+
+    test('an unreachable server gets one request a pass', () async {
+      await likes(['s1', 's2']);
+      unreachable = 100;
+
+      await writer.flush();
+
+      expect(requests, hasLength(1));
+      expect(checks, 1);
+    });
+  });
+
+  group('with the app wiring', () {
+    var down = false;
+    late ProviderContainer app;
+
+    Future<List<StarSyncQueueTableData>> pending() =>
+        db.starSyncDao.getPendingActions();
+
+    ServerReachabilityStatus status() =>
+        app.read(serverReachabilityControllerProvider).status;
+
+    Future<void> like() =>
+        db.starSyncDao.setStarred(itemId: 's', itemType: 'song', liked: true);
+
+    setUp(() async {
+      down = false;
+      app = ProviderContainer(
+        overrides: [
+          navisDatabaseProvider.overrideWithValue(db),
+          sourceForProvider.overrideWithValue(onlySource(() => client)),
+          serverConfigRepositoryProvider.overrideWithValue(_Servers()),
+          networkTypeProvider.overrideWithValue(NetworkType.wifi),
+          serverConfigStateProvider.overrideWithValue(const AsyncData(_config)),
+          connectivityProvider.overrideWith((_) => const Stream.empty()),
+          reachabilityQuickRetryIntervalProvider.overrideWithValue(
+            const Duration(milliseconds: 20),
+          ),
+          pingServerProvider.overrideWithValue(
+            () async => down ? throw const SocketException('down') : 'ok',
+          ),
+        ],
+      );
+      addTearDown(app.dispose);
+      app.listen(starSyncDispatchControllerProvider, (_, _) {});
+      await _until(() => status() == ServerReachabilityStatus.online);
+    });
+
+    test('an outage nothing else noticed ends with the like sent', () async {
+      down = true;
+      unreachable = 100;
+      await like();
+      await _until(() => status() == ServerReachabilityStatus.offline);
+      expect(status(), ServerReachabilityStatus.offline);
+      expect(await pending(), hasLength(1));
+      down = false;
+      unreachable = 0;
+
+      await app.read(serverReachabilityControllerProvider.notifier).retryNow();
+
+      await _until(() async => (await pending()).isEmpty);
+      expect(await pending(), isEmpty);
+    });
+
+    for (final (name, status502) in [
+      ('a connection error', null),
+      ('a 502', 502),
+    ]) {
+      test('a like failing with $name on a server that answers the ping '
+          'is not repeated', () async {
+        unreachable = status502 == null ? 100 : 0;
+        httpStatus = status502;
+
+        await like();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+
+        expect(requests, hasLength(1));
+        expect((await pending()).single.lastErrorType, 'connection');
+        expect(status(), ServerReachabilityStatus.online);
+      });
+    }
+
+    test('a switch of address sends what failed, once', () async {
+      unreachable = 1;
+      await like();
+      await _until(() async => (await pending()).single.attemptCount == 1);
+
+      app
+          .read(activeServerAddressProvider.notifier)
+          .use(ServerAddressRole.external);
+
+      await _until(() async => (await pending()).isEmpty);
+      expect(await pending(), isEmpty);
+      expect(requests, hasLength(2));
+    });
+
+    test('a switch to an address that fails too does not loop', () async {
+      unreachable = 100;
+      await like();
+      await _until(() async => (await pending()).single.attemptCount == 1);
+
+      app
+          .read(activeServerAddressProvider.notifier)
+          .use(ServerAddressRole.external);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(requests, hasLength(2));
+    });
+  });
 
   group('two servers', () {
     const key = 'bbbbbbbb';

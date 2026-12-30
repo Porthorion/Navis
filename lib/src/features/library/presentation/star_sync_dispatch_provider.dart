@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -21,14 +22,19 @@ class StarSyncDispatchController extends Notifier<int> {
       return 0;
     }
     final dispatcher = ref.watch(annotationSyncDispatcherProvider);
+    // Fires at once too: the server may be online before this is mounted.
     ref.listen<ServerReachabilityState>(serverReachabilityControllerProvider, (
       previous,
       next,
     ) {
       if (next.status == ServerReachabilityStatus.online &&
           previous?.status != next.status) {
-        unawaited(dispatcher.flush());
+        unawaited(dispatcher.serverReachable());
       }
+    }, fireImmediately: true);
+    // A move to the other address publishes online -> online.
+    ref.listen(activeServerAddressProvider, (_, _) {
+      unawaited(dispatcher.serverReachable());
     });
     ref.listen<AsyncValue<ServerConfigModel?>>(serverConfigStateProvider, (
       previous,

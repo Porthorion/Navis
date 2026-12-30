@@ -17,6 +17,41 @@ void main() {
       await database.close();
     });
 
+    test('releaseConnectionFailures frees only connection waits', () async {
+      final dao = database.starSyncDao;
+      final retryAt = DateTime.utc(2030);
+      const types = [
+        'connection',
+        // What builds before 1.6.0 stored.
+        'SubsonicConnectionException',
+        'authentication',
+        'SubsonicGenericException',
+      ];
+      for (final type in types) {
+        await dao.queueStarAction(
+          itemId: type,
+          itemType: 'song',
+          action: 'star',
+        );
+        await dao.recordFailure(
+          (await dao.getPendingActions()).last,
+          errorType: type,
+          retryAt: retryAt,
+        );
+      }
+
+      await dao.releaseConnectionFailures();
+
+      final rows = await dao.getPendingActions();
+      expect(rows.map((row) => row.notBefore == null), [
+        true,
+        true,
+        false,
+        false,
+      ]);
+      expect(rows.map((row) => row.attemptCount), everyElement(1));
+    });
+
     test(
       'queueStarAction keeps only the latest pending action per item',
       () async {
