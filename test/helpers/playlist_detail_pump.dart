@@ -20,7 +20,7 @@ import 'test_database.dart';
 import 'test_theme.dart';
 
 /// Pumps [PlaylistDetailScreen] for [playlist] (stored rows [songs]) as seen
-/// by [viewer], on a phone viewport or, with [desktop], a [desktopWidth]x800
+/// by [viewer] (null [actions]: the real ones), on a phone viewport or, with [desktop], a [desktopWidth]x800
 /// desktop.
 /// [overrides] are added last (a provider may not be overridden twice);
 /// [textScale] scales the text; [playlistMissing] makes the lookup find none.
@@ -31,7 +31,8 @@ Future<AppNoticeController> pumpPlaylistDetail(
   PlaylistsTableData playlist,
   List<SongsTableData> songs, {
   String? viewer,
-  required PlaylistActions actions,
+  required PlaylistActions? actions,
+  NavisDatabase? stored,
   bool desktop = false,
   double textScale = 1,
   double phoneWidth = 390,
@@ -42,8 +43,8 @@ Future<AppNoticeController> pumpPlaylistDetail(
 }) async {
   final size = desktop ? Size(desktopWidth, 800) : Size(phoneWidth, 844);
   setAdaptiveTestViewport(tester, size);
-  final database = createTestDatabase();
-  addTearDown(database.close);
+  final database = stored ?? createTestDatabase();
+  if (stored == null) addTearDown(database.close);
   final notices = AppNoticeController();
   addTearDown(notices.dispose);
   await tester.pumpWidget(
@@ -53,7 +54,8 @@ Future<AppNoticeController> pumpPlaylistDetail(
         database,
         overrides: [
           playlistViewerProvider.overrideWithValue(viewer),
-          playlistActionsProvider.overrideWithValue(actions),
+          if (actions != null)
+            playlistActionsProvider.overrideWithValue(actions),
           playlistByIdProvider(playlist.id).overrideWith(
             (ref) => Stream<PlaylistsTableData?>.value(
               playlistMissing ? null : playlist,
