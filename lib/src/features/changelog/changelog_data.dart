@@ -1115,6 +1115,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'When two entries of the same song are joined, your latest like reaches ListenBrainz and a waiting download is kept.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A Match Flow keeps its songs when the library is reset after the server gave them new ids.',
         type: ChangelogEntryType.fix,
       ),

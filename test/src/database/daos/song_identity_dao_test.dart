@@ -268,6 +268,99 @@ void main() {
     ]);
   }, skip: !sqliteAvailable);
 
+  for (final (name, oldAt, newAt, oldFirst, oldWins) in [
+    ('the old one is later', 2, 1, true, true),
+    ('the new one is later', 1, 2, false, false),
+    ('equal times, the old one added last', 1, 1, false, true),
+    ('equal times, the new one added last', 1, 1, true, false),
+    ('only the old id has one', 1, null, true, true),
+    ('only the new id has one', null, 1, true, false),
+  ]) {
+    test('remap of waiting ListenBrainz feedback: $name', () async {
+      final queue = database.listenBrainzFeedbackQueueTable;
+      for (final (id, at, score) in [
+        if (oldFirst) ('remote-song', oldAt, 1),
+        ('server-song', newAt, 0),
+        if (!oldFirst) ('remote-song', oldAt, 1),
+      ]) {
+        if (at == null) continue;
+        await database
+            .into(queue)
+            .insert(
+              ListenBrainzFeedbackQueueTableCompanion.insert(
+                songId: id,
+                score: score,
+                recordingMbid: Value('mbid-$id'),
+                title: 'Title $id',
+                artist: 'Artist $id',
+                album: Value('Album $id'),
+                attempts: Value(score + 2),
+                queuedAt: DateTime.utc(2026, 1, at),
+                nextAttemptAt: DateTime.utc(2026, 2, score + 1),
+                lastError: Value('error $id'),
+              ),
+            );
+      }
+      final kept = (await database.select(queue).get()).singleWhere(
+        (row) => row.songId == (oldWins ? 'remote-song' : 'server-song'),
+      );
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'remote-song',
+        canonicalSongId: 'server-song',
+        matchReason: 'manual',
+      );
+      expect(await database.select(queue).get(), [
+        kept.copyWith(songId: 'server-song'),
+      ]);
+    }, skip: !sqliteAvailable);
+  }
+
+  const queued = DownloadStatus.queued;
+  const running = DownloadStatus.downloading;
+  const paused = DownloadStatus.paused;
+  const failed = DownloadStatus.failed;
+  for (final (oldStatus, newStatus, oldWins) in [
+    (queued, failed, true),
+    (running, failed, false),
+    (paused, failed, true),
+    (failed, queued, false),
+    (queued, queued, false),
+    (failed, failed, false),
+    (queued, DownloadStatus.complete, false),
+  ]) {
+    test('remap of download queue rows: old ${oldStatus.name}, '
+        'new ${newStatus.name}', () async {
+      final queue = database.downloadQueueTable;
+      for (final (id, status) in [
+        ('remote-song', oldStatus),
+        ('server-song', newStatus),
+      ]) {
+        await database
+            .into(queue)
+            .insert(
+              DownloadQueueTableCompanion.insert(
+                songId: Value(id),
+                status: status,
+                addedAt: DateTime.utc(2026),
+                priority: Value(id.length),
+                quality: Value(id),
+              ),
+            );
+      }
+      final kept = (await database.select(queue).get()).singleWhere(
+        (row) => row.songId == (oldWins ? 'remote-song' : 'server-song'),
+      );
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'remote-song',
+        canonicalSongId: 'server-song',
+        matchReason: 'manual',
+      );
+      expect(await database.select(queue).get(), [
+        kept.copyWith(songId: const Value('server-song')),
+      ]);
+    }, skip: !sqliteAvailable);
+  }
+
   test('notifies playback before deleting a provisional identity', () async {
     var callbackObservedProvisionalRow = false;
     final canonical = await database.libraryDao.getSongById('server-song');

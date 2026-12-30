@@ -537,7 +537,16 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
           canonicalCache: canonicalCache,
           winner: cacheChoice.winner,
         );
-        // A canonical queued download keeps its job and progress intact.
+        // A canonical download job keeps its progress intact, except a failed
+        // one while the old id's job still waits. A running job finishes under
+        // the old id, so there the failed row must stay (#1842).
+        await customUpdate(
+          "DELETE FROM download_queue WHERE song_id = ? AND status = 'failed' "
+          'AND EXISTS (SELECT 1 FROM download_queue WHERE song_id = ? '
+          "AND status IN ('queued', 'paused'))",
+          variables: [Variable<String>(canonicalId), Variable<String>(oldId)],
+          updates: {downloadQueueTable},
+        );
         await customUpdate(
           'DELETE FROM download_queue WHERE song_id = ? AND EXISTS ( '
           'SELECT 1 FROM download_queue WHERE song_id = ?)',
@@ -780,6 +789,16 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         );
       }
       if (kind == _IdentityKind.song) {
+        // One ListenBrainz feedback waits per song: the later choice stays
+        // (see [_queuedLater]), so the loop below can move it.
+        await customUpdate(
+          'DELETE FROM listenbrainz_feedback_queue AS n WHERE n.song_id = ? '
+          'AND EXISTS (SELECT 1 FROM listenbrainz_feedback_queue o '
+          'WHERE o.song_id = ? AND (o.queued_at > n.queued_at '
+          'OR (o.queued_at = n.queued_at AND o.id > n.id)))',
+          variables: [Variable<String>(canonicalId), Variable<String>(oldId)],
+          updates: {listenBrainzFeedbackQueueTable},
+        );
         // History, matches and lyrics have no surrogate IDs to regenerate;
         // their keys ignore the same collisions as the former insert/select.
         // Outbox rows retain the existing update/ignore semantics.
