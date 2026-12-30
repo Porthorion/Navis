@@ -1246,16 +1246,14 @@ class _PlaybackSettingsScreenState
         likedQueueEnabled: _likedQueueEnabled,
       );
       await repository.saveSettings(settings);
+      // Stored from here on, also when applying it to the player fails.
+      _lastSavedSignature = signature;
       // A row received before this save is older than the form.
       if (mounted && !_disposing) {
         _shownSettings = ref.read(appSettingsProvider).asData?.value;
       }
       if (!forExit) await _saveHandler?.applyRuntimeSettings();
-      _lastSavedSignature = signature;
     } on Object catch (error) {
-      // The row may or may not hold this write (the apply can fail after it),
-      // so no form state counts as stored until a save succeeds.
-      _lastSavedSignature = '';
       if (forExit || !mounted || _disposing) {
         AppLogger.warning(
           'Playback settings save on exit or after leaving failed: '
