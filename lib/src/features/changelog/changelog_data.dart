@@ -248,6 +248,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Clearing your local data when you sign out now also removes the song and artist names kept for search.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Navis no longer deletes files it does not know from its download folder, so your own files stay there.',
         type: ChangelogEntryType.fix,
       ),
