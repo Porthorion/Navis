@@ -127,7 +127,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
   /// them until the stored rows catch up.
   List<String>? _pendingOrder;
   int _movesRunning = 0;
-  bool _moveFailed = false;
+
+  /// The last move sent or waiting; false when it, or one before it, failed.
+  /// What the user does next is built on its order, so it waits for it.
+  Future<bool>? _lastMove;
 
   /// [stored] in [_pendingOrder], while both hold exactly the same songs.
   List<SongsTableData> _inPendingOrder(List<SongsTableData> stored) {
@@ -889,16 +892,17 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     if (playlist == null) return;
     final l10n = AppLocalizations.of(context)!;
     final notices = AppNoticeScope.maybeOf(context);
+    final actions = ref.read(playlistActionsProvider);
     try {
-      await ref
-          .read(playlistActionsProvider)
-          .removeAt(
-            playlist,
-            songId: songId,
-            occurrence: at.occurrence,
-            copies: at.copies,
-            dropUnavailable: dropUnavailable,
-          );
+      // [at] counts copies in the order that move makes.
+      if (!(await _lastMove ?? true)) throw const PlaylistChangedException();
+      await actions.removeAt(
+        playlist,
+        songId: songId,
+        occurrence: at.occurrence,
+        copies: at.copies,
+        dropUnavailable: dropUnavailable,
+      );
     } on PlaylistUnavailableSongsException catch (error) {
       if (!mounted) {
         notices?.show(
@@ -940,46 +944,53 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
       _pendingOrder = moved;
       _movesRunning++;
     });
-    final sent = await _sendMove(playlist, shown, oldIndex, newIndex);
+    final sent = await (_lastMove = _sendMove(
+      playlist,
+      shown,
+      oldIndex,
+      newIndex,
+      after: _lastMove,
+    ));
     if (!mounted) return;
     setState(() {
-      // One refused move among several leaves the pending order wrong.
-      _moveFailed |= !sent;
       if (--_movesRunning > 0) return;
+      _lastMove = null;
       final stored =
           ref.read(playlistSongsProvider(widget.playlistId)).asData?.value ??
           const <SongsTableData>[];
       final ids = [for (final song in stored) song.id];
       // Else the stored rows still hold the old order: wait for the next ones.
-      if (_moveFailed ||
+      if (!sent ||
           listEquals(ids, _pendingOrder) ||
           identical(_inPendingOrder(stored), stored)) {
         _pendingOrder = null;
       }
-      _moveFailed = false;
     });
   }
 
-  /// Sends one move; false when it failed or the user cancelled it.
+  /// Sends one move once [after] has arrived; false when it failed, the user
+  /// cancelled it, or [after] did not arrive (which has told the user).
   Future<bool> _sendMove(
     PlaylistsTableData playlist,
     List<String> currentIds,
     int oldIndex,
     int newIndex, {
+    Future<bool>? after,
     bool dropUnavailable = false,
   }) async {
     final l10n = AppLocalizations.of(context)!;
     final notices = AppNoticeScope.maybeOf(context);
+    // Read now: the page may be gone when it is this move's turn.
+    final actions = ref.read(playlistActionsProvider);
+    if (after != null && !await after) return false;
     try {
-      await ref
-          .read(playlistActionsProvider)
-          .reorder(
-            playlist,
-            currentIds,
-            oldIndex,
-            newIndex,
-            dropUnavailable: dropUnavailable,
-          );
+      await actions.reorder(
+        playlist,
+        currentIds,
+        oldIndex,
+        newIndex,
+        dropUnavailable: dropUnavailable,
+      );
       return true;
     } on PlaylistUnavailableSongsException catch (error) {
       if (!mounted) {

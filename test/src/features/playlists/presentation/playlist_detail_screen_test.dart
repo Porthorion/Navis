@@ -1324,48 +1324,115 @@ void main() {
       expect(notices.notice, isNull);
     });
 
-    testWidgets('a refused move among several leaves what the server has', (
+    /// The answers to the moves, in the order they reach the server.
+    void answerMoves(List<bool> accepted) {
+      var move = 0;
+      when(
+        () => api.replacePlaylistSongs(
+          playlistId: _playlistId,
+          songIds: any(named: 'songIds'),
+        ),
+      ).thenAnswer((call) async {
+        await gate.future;
+        if (!accepted[move++]) throw StateError('refused');
+        server = [...call.namedArguments[#songIds] as List<String>];
+      });
+    }
+
+    List<String> seenNotices() {
+      final seen = <String>[];
+      notices.addListener(() {
+        if (notices.notice case final notice?) seen.add(notice.message);
+      });
+      return seen;
+    }
+
+    testWidgets('a refused move takes the next one back, one notice', (
       tester,
     ) async {
-      // The later move is refused while the first still waits (on its
-      // question about unavailable songs), and the first one's rows are
-      // stored before its answer is in.
-      final rows = StreamController<List<SongsTableData>>.broadcast();
-      addTearDown(rows.close);
-      final answers = [Completer<void>(), Completer<void>()];
-      var move = 0;
-      final actions = _MockPlaylistActions();
-      when(
-        () => actions.reorder(
-          any(),
-          any(),
-          any(),
-          any(),
-          dropUnavailable: any(named: 'dropUnavailable'),
-        ),
-      ).thenAnswer((_) => answers[move++].future);
-      await pumpPlaylistDetail(
-        tester,
-        _playlist,
-        const [],
-        viewer: 'Navis',
-        actions: actions,
-        songStream: rows.stream,
-      );
-      rows.add(_twoSongs);
+      await pumpPage(tester, ['a', 'b', 'c']);
+      answerMoves([false, true]);
+      final seen = seenNotices();
+      await drag(tester, 0, 2);
+      await drag(tester, 0, 1);
+      gate.complete();
       await frames(tester);
-      await drag(tester, 0, 1);
-      await drag(tester, 0, 1);
-      expect(shown(tester), 'playlist-1playlist-2');
+      expect(server, ['a', 'b', 'c']);
+      expect(shown(tester), 'abc');
+      expect(seen, ['Failed to reorder tracks']);
 
-      answers[1].completeError(StateError('boom'));
-      await frames(tester);
-      rows.add(_twoSongs.reversed.toList());
-      await frames(tester);
-      answers[0].complete();
-      await frames(tester);
-      expect(shown(tester), 'playlist-2playlist-1');
+      // The page is not stuck: the next move arrives.
+      answerMoves([true]);
+      await drag(tester, 0, 1);
+      expect(server, ['b', 'a', 'c']);
+      expect(shown(tester), 'bac');
     });
+
+    testWidgets('remove behind a refused move removes nothing', (tester) async {
+      await pumpPage(tester, ['a', 'x', 'a', 'y']);
+      await drag(tester, 0, 3);
+      await tester.longPress(find.text('Song a').first);
+      await frames(tester);
+      await tester.tap(find.text('Remove from Playlist'));
+      await frames(tester);
+      final seen = seenNotices();
+      gate.completeError(StateError('refused'));
+      await frames(tester);
+      expect(server, ['a', 'x', 'a', 'y']);
+      expect(shown(tester), 'axay');
+      expect(seen, contains('Failed to remove track'));
+    });
+
+    testWidgets('a waiting move still arrives after the page closed', (
+      tester,
+    ) async {
+      await pumpPage(tester, ['a', 'b', 'c']);
+      await drag(tester, 0, 2);
+      await drag(tester, 0, 1);
+      final page = tester.element(find.byType(PlaylistDetailScreen));
+      unawaited(
+        Navigator.of(page).pushReplacement(
+          MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+        ),
+      );
+      await frames(tester);
+      expect(find.byType(PlaylistDetailScreen), findsNothing);
+      gate.complete();
+      await frames(tester);
+      expect(server, ['c', 'b', 'a']);
+    });
+
+    for (final answer in ['Cancel', 'Remove and Save']) {
+      testWidgets('a move behind the unavailable question: $answer', (
+        tester,
+      ) async {
+        await pumpPage(tester, ['a', 'b', 'c']);
+        answerMoves([true, true]);
+        when(() => api.getPlaylists()).thenAnswer((_) async {
+          await gate.future;
+          return [
+            Playlist(
+              id: _playlistId,
+              name: 'Mix',
+              // One song the server does not list, until a move is saved.
+              songCount: server.length + (server.first == 'a' ? 1 : 0),
+            ),
+          ];
+        });
+        final seen = seenNotices();
+        await drag(tester, 0, 2);
+        await drag(tester, 0, 1);
+        gate.complete();
+        await frames(tester);
+        expect(shown(tester), 'cba');
+        await tester.tap(find.text(answer));
+        await frames(tester);
+        final end = answer == 'Cancel' ? 'abc' : 'cba';
+        expect(server.join(), end);
+        expect(shown(tester), end);
+        expect(seen, isEmpty);
+      });
+    }
   });
 
   group('desktop editable playlist', () {
