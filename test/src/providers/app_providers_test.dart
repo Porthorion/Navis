@@ -86,6 +86,7 @@ class _FakePlaybackHandler extends InertPlaybackHandler {
   final List<bool> addToQueueExpandFlags = <bool>[];
   final List<bool> playNextExpandFlags = <bool>[];
   final List<bool> replaceQueueExpandFlags = <bool>[];
+  Future<void>? volumeGate;
   final List<double> volumeCalls = <double>[];
   int resetSessionCalls = 0;
   final List<void Function()> runtimeSettingsObservers = <void Function()>[];
@@ -317,6 +318,7 @@ class _FakePlaybackHandler extends InertPlaybackHandler {
   Future<void> setVolume(double volume) async {
     this.volume = volume;
     volumeCalls.add(volume);
+    await volumeGate;
   }
 
   @override
@@ -1477,6 +1479,69 @@ void main() {
         ).called(1);
       },
     );
+
+    test('a volume changed right before the exit is saved', () async {
+      final handler = _FakePlaybackHandler();
+      final repository = _MockSettingsRepository();
+      final saved = <double>[];
+      final firstWrite = Completer<void>();
+      final olderWrite = Completer<void>();
+      when(
+        () => repository.saveDesktopPlaybackVolume(
+          volume: any(named: 'volume'),
+          lastAudibleVolume: any(named: 'lastAudibleVolume'),
+        ),
+      ).thenAnswer((call) async {
+        saved.add(call.namedArguments[#volume] as double);
+        if (saved.length == 1) await firstWrite.future;
+        if (saved.last == 0.7) await olderWrite.future;
+      });
+      final container = ProviderContainer(
+        overrides: [
+          audioHandlerProvider.overrideWithValue(handler),
+          settingsRepositoryProvider.overrideWithValue(repository),
+          desktopVolumePersistenceEnabledProvider.overrideWithValue(true),
+          savePlaybackNowProvider.overrideWithValue(() async {}),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await handler.dispose();
+      });
+      final controller = container.read(playbackVolumeProvider.notifier);
+      final exit = container.read(beforeExitProvider);
+
+      // An older write still runs while the newer value waits on its timer.
+      final older = controller.setVolume(0.6, persistImmediately: true);
+      await pumpEventQueue();
+      await controller.setVolume(0.3);
+      firstWrite.complete();
+      await older;
+      await exit();
+      expect(saved, [0.6, 0.3]);
+
+      await exit();
+      expect(saved, [0.6, 0.3], reason: 'nothing left to save');
+
+      final applying = controller.setVolume(0.2);
+      await exit();
+      expect(saved.last, 0.2, reason: 'the player still applied it');
+      await applying;
+
+      // An older write that ends meanwhile must not take the entry out.
+      final writing = controller.setVolume(0.7, persistImmediately: true);
+      await pumpEventQueue();
+      final taken = Completer<void>();
+      handler.volumeGate = taken.future;
+      final later = controller.setVolume(0.1);
+      olderWrite.complete();
+      await writing;
+      await pumpEventQueue();
+      await exit();
+      expect(saved.last, 0.1);
+      taken.complete();
+      await later;
+    });
 
     test('mobile volume remains session-only', () async {
       final handler = _FakePlaybackHandler();

@@ -162,4 +162,48 @@ void main() {
       await expectLater(subject.read(beforeExitProvider)(), completes);
     });
   }
+
+  group('writes still waiting on their debounce', () {
+    test('run beside the playback save and are awaited', () async {
+      final playback = Completer<void>();
+      final write = Completer<void>();
+      var started = false;
+      var done = false;
+      final subject = container((_) async {}, save: () => playback.future);
+      subject.read(pendingSavesProvider)['setting'] = () {
+        started = true;
+        return write.future;
+      };
+
+      final exit = subject.read(beforeExitProvider)().then((_) => done = true);
+      await pumpEventQueue();
+      expect(started, isTrue, reason: 'not after the playback save');
+      playback.complete();
+      await pumpEventQueue();
+      expect(done, isFalse);
+      write.complete();
+      await exit;
+    });
+
+    test('one that throws or hangs does not stop the exit', () {
+      fakeAsync((async) {
+        final subject = container((_) async => calls.add('disconnect'))
+          ..read(castControllerProvider);
+        subject.read(pendingSavesProvider).addAll({
+          'throws': () => throw StateError('disk'),
+          'fails': () => Future<void>.error(StateError('disk')),
+          'hangs': () => Completer<void>().future,
+          'works': () async => calls.add('write'),
+        });
+        final done = start(async, subject);
+
+        expect(calls, ['write', 'save']);
+        async.elapse(const Duration(milliseconds: 1999));
+        expect(done(), isFalse);
+        async.elapse(const Duration(milliseconds: 1));
+        expect(done(), isTrue);
+        expect(calls, ['write', 'save', 'disconnect']);
+      });
+    });
+  });
 }

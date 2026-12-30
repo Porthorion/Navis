@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
@@ -1151,6 +1152,29 @@ void main() {
       expect(saved.themeMode, 'oled');
       await database.appSettingsDao.updateThemeMode('light');
       expect((await repository.getSettings()).colorStyle, 'pastel');
+    }, skip: !sqliteAvailable);
+
+    // The exit writes run together, the page's from a row read before them.
+    test('a general save from an older read keeps the newer volume', () async {
+      final stale = await repository.getSettings();
+      await repository.saveDesktopPlaybackVolume(
+        volume: 0.3,
+        lastAudibleVolume: 0.3,
+      );
+      await repository.savePlaybackAdjustments(
+        values: const PlaybackAdjustments(speed: 1.5),
+        selectedPresetId: null,
+      );
+
+      await repository.saveSettings(
+        stale.copyWith(lyricFollowSeeking: !stale.lyricFollowSeeking),
+      );
+
+      final saved = await repository.getSettings();
+      expect(saved.desktopPlaybackVolume, 0.3);
+      expect(saved.desktopLastAudibleVolume, 0.3);
+      expect(saved.playbackSpeed, 1.5);
+      expect(saved.lyricFollowSeeking, !stale.lyricFollowSeeking);
     }, skip: !sqliteAvailable);
 
     test(

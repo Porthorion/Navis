@@ -2536,12 +2536,21 @@ final savePlaybackNowProvider = Provider<Future<void> Function()>(
   },
 );
 
-/// Longest an exit waits for a speaker to be told to stop.
-const _exitHandBackCap = Duration(seconds: 2);
+/// Writes still waiting on a debounce. The owner (the key) puts its write in
+/// when it starts its timer and takes it out when the write has ended or there
+/// is nothing left to save; [beforeExitProvider] runs what is here (#1807).
+final pendingSavesProvider = Provider<Map<Object, Future<void> Function()>>(
+  (ref) => {},
+);
 
-/// What every exit of the app waits for: [savePlaybackNowProvider], then the
-/// end of a cast session, which sends the renderer its Stop (#1694). Never
-/// throws. Requests while it runs share it.
+/// Longest an exit waits for the [pendingSavesProvider] writes, and then for a
+/// speaker to be told to stop.
+const _exitStepCap = Duration(seconds: 2);
+
+/// What every exit of the app waits for: [savePlaybackNowProvider] beside the
+/// [pendingSavesProvider] writes, then the end of a cast session, which sends
+/// the renderer its Stop (#1694). Never throws. Requests while it runs share
+/// it.
 final beforeExitProvider = Provider<Future<void> Function()>((ref) {
   Future<void>? running;
   // The capped wait for a hand-back, kept until the hand-back itself ends:
@@ -2554,12 +2563,28 @@ final beforeExitProvider = Provider<Future<void> Function()>((ref) {
     // longer than the cap.
     final ended = ref.read(castControllerProvider).disconnect(signOut: true);
     ended.whenComplete(() => handBack = null).ignore();
-    return handBack = ended.timeout(_exitHandBackCap);
+    return handBack = ended.timeout(_exitStepCap);
+  }
+
+  Future<void> write(Future<void> Function() save) async {
+    try {
+      await save();
+    } on Object catch (error) {
+      AppLogger.warning('Save on exit: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> writePending() async {
+    // A copy: an owner takes its entry out when its write ends.
+    final pending = [...ref.read(pendingSavesProvider).values];
+    if (pending.isEmpty) return;
+    await Future.wait(pending.map(write))
+        .timeout(_exitStepCap, onTimeout: () => const []);
   }
 
   Future<void> step() async {
     if (!ref.mounted) return;
-    await ref.read(savePlaybackNowProvider)();
+    await Future.wait([writePending(), ref.read(savePlaybackNowProvider)()]);
     // A cast controller nobody built has no session: never build one here.
     if (!ref.mounted || !ref.exists(castControllerProvider)) return;
     try {
@@ -2728,12 +2753,17 @@ class PlaybackVolumeController extends Notifier<double> {
   bool _hydrated = false;
   Timer? _persistenceTimer;
   Future<void>? _persistenceInFlight;
+  late Map<Object, Future<void> Function()> _pendingSaves;
 
   @override
   double build() {
     _settingsRepository = ref.read(settingsRepositoryProvider);
     _persistenceEnabled = ref.read(desktopVolumePersistenceEnabledProvider);
-    ref.onDispose(() => _persistenceTimer?.cancel());
+    _pendingSaves = ref.read(pendingSavesProvider);
+    ref.onDispose(() {
+      _persistenceTimer?.cancel();
+      _pendingSaves.remove(this);
+    });
     return AppSettingsDao.defaultDesktopPlaybackVolume;
   }
 
@@ -2761,6 +2791,8 @@ class PlaybackVolumeController extends Notifier<double> {
     if (rememberAsAudible && state > 0.001) {
       _lastAudibleVolume = state;
     }
+    // Before the player takes it, so an exit in between saves it too.
+    if (persistenceEnabled) _pendingSaves[this] = _persistCurrentVolume;
     final handler = ref.read(audioHandlerProvider);
     await handler?.setVolume(state);
     if (persistImmediately) {
@@ -2780,6 +2812,8 @@ class PlaybackVolumeController extends Notifier<double> {
       resolved = 0;
     }
     state = resolved;
+    // Before the player takes it, so an exit in between saves it too.
+    if (persistenceEnabled) _pendingSaves[this] = _persistCurrentVolume;
     final handler = ref.read(audioHandlerProvider);
     await handler?.setVolume(state);
     await _persistCurrentVolume(throwOnFailure: throwOnPersistenceFailure);
@@ -2794,6 +2828,7 @@ class PlaybackVolumeController extends Notifier<double> {
     _persistenceTimer = Timer(_persistenceDebounce, () {
       unawaited(_persistCurrentVolume());
     });
+    _pendingSaves[this] = _persistCurrentVolume;
   }
 
   Future<void> _persistCurrentVolume({bool throwOnFailure = false}) async {
@@ -2802,6 +2837,7 @@ class PlaybackVolumeController extends Notifier<double> {
     if (!persistenceEnabled) {
       return;
     }
+    _pendingSaves[this] = _persistCurrentVolume;
     final volume = state;
     final lastAudibleVolume = _lastAudibleVolume;
     final previous = _persistenceInFlight;
@@ -2832,6 +2868,10 @@ class PlaybackVolumeController extends Notifier<double> {
     } finally {
       if (identical(_persistenceInFlight, operation)) {
         _persistenceInFlight = null;
+        // Another value by now: the player is still taking it (setVolume).
+        if (_persistenceTimer == null && (!ref.mounted || volume == state)) {
+          _pendingSaves.remove(this);
+        }
       }
     }
   }

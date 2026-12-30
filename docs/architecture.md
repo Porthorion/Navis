@@ -9778,6 +9778,12 @@ the window, a desktop update that quits, and
 `AppLifecycleListener.onExitRequested` (Cmd+Q, Dock > Quit); hiding the window
 on macOS starts it without waiting. A Windows sign-out or a kill gets no such
 save and keeps the last one.
+The exit step (`beforeExitProvider`) runs, beside that save and under the same
+two-second limit, the setting writes still waiting on a debounce
+(`pendingSavesProvider`: Playback settings, desktop volume, speed and pitch).
+An owner adds its write when it starts its timer and removes it when the write
+has ended. The Playback settings exit write stores the row only and does not
+reconfigure the player.
 The accepted logical queue is saved after the selected source loads, before
 background playlist fill completes. On cold start, the retained server session
 and the first connectivity event (bounded by `audioBootstrapConnectivityWait`)

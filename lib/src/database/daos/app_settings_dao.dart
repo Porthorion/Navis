@@ -178,8 +178,8 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     bool homeRecommendationsAutoAdvance = false,
     int homeRecommendationsIntervalSeconds = 8,
     bool desktopFocusPlayerModeEnabled = false,
-    double desktopPlaybackVolume = defaultDesktopPlaybackVolume,
-    double desktopLastAudibleVolume = defaultDesktopPlaybackVolume,
+    double? desktopPlaybackVolume,
+    double? desktopLastAudibleVolume,
     String? libraryPageOrder,
     String desktopNavbarStyle = 'compact',
     bool desktopNavbarAutohide = false,
@@ -247,8 +247,12 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
           homeRecommendationsIntervalSeconds,
         ),
         desktopFocusPlayerModeEnabled: Value(desktopFocusPlayerModeEnabled),
-        desktopPlaybackVolume: Value(desktopPlaybackVolume),
-        desktopLastAudibleVolume: Value(desktopLastAudibleVolume),
+        desktopPlaybackVolume: desktopPlaybackVolume == null
+            ? const Value.absent()
+            : Value(desktopPlaybackVolume),
+        desktopLastAudibleVolume: desktopLastAudibleVolume == null
+            ? const Value.absent()
+            : Value(desktopLastAudibleVolume),
         libraryPageOrder: Value(libraryPageOrder),
         desktopNavbarStyle: Value(desktopNavbarStyle),
         desktopNavbarAutohide: Value(desktopNavbarAutohide),

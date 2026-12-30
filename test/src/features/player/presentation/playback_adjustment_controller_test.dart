@@ -67,6 +67,44 @@ void main() {
   });
   tearDown(() => container.dispose());
 
+  test('a speed changed right before the exit is saved', () async {
+    final exiting = ProviderContainer(
+      overrides: [
+        appSettingsProvider.overrideWithValue(
+          const AsyncData(AppSettingsModel.defaults()),
+        ),
+        settingsRepositoryProvider.overrideWithValue(repository),
+        audioHandlerProvider.overrideWithValue(handler),
+        savePlaybackNowProvider.overrideWithValue(() async {}),
+      ],
+    );
+    addTearDown(exiting.dispose);
+    final adjustments = exiting.read(playbackAdjustmentsProvider.notifier);
+    await exiting.read(playbackAdjustmentsProvider.future);
+    final exit = exiting.read(beforeExitProvider);
+
+    await adjustments.setValues(const PlaybackAdjustments(speed: 1.5));
+    expect(saved, isEmpty, reason: 'still waiting on the debounce');
+    await exit();
+    expect(saved.map((values) => values.speed), [1.5]);
+
+    await exit();
+    expect(saved, hasLength(1), reason: 'nothing left to save');
+
+    final held = Completer<void>();
+    when(() => handler.setPlaybackAdjustments(any()))
+        .thenAnswer((_) => held.future);
+    final applying = adjustments.setValues(
+      const PlaybackAdjustments(speed: 1.75),
+    );
+    await pumpEventQueue();
+    final leaving = exit();
+    held.complete();
+    await leaving;
+    expect(saved.last.speed, 1.75, reason: 'the player still applied it');
+    await applying;
+  });
+
   test('a failed apply re-reads the handler capabilities (pitch downgrade)', () async {
     expect(
       container.read(playbackAdjustmentCapabilitiesProvider).pitchSupported,
