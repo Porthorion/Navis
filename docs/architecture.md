@@ -11160,7 +11160,10 @@ contract.
   absence evidence (the new id needs two absences of its own before a like
   clears) and transfers local mutation journals. If the canonical song already has a
   download-queue entry, remapping discards the old identity’s queue entries and
-  keeps the canonical entry intact; otherwise it moves the old entries. The
+  keeps the canonical entry intact; otherwise it moves the old entries. A failed
+  canonical entry is the exception: a queued or paused old entry
+  replaces it. When both ids have unsent ListenBrainz feedback, the later one
+  (`queuedAt`, then row id) is kept. The
   cache rows are read and the winner chosen inside the remap transaction: a
   complete permanent download always beats a rolling copy, whether or not its
   file is readable right now (an unmounted volume must not cost the download;
