@@ -8,13 +8,16 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/library/presentation/detail_load_states.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_detail_screen.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/providers/provider_retry.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
@@ -46,6 +49,10 @@ Future<_MockPlaylistActions> _pump(
   PlaylistsTableData playlist, {
   Future<void> Function()? onDelete,
   bool missing = false,
+  Stream<PlaylistsTableData?>? rows,
+  Future<void> Function()? sync,
+  Stream<List<SongsTableData>>? songs,
+  Duration? Function(int, Object)? retry,
   Size size = const Size(390, 844),
   bool desktop = false,
 }) async {
@@ -87,19 +94,24 @@ Future<_MockPlaylistActions> _pump(
   addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
+      retry: retry,
       overrides: withTestDatabase(
         database,
         overrides: [
           playlistViewerProvider.overrideWithValue('Navis'),
           playlistActionsProvider.overrideWithValue(actions),
           playlistByIdProvider(playlist.id).overrideWith(
-            (ref) => missing
-                ? Stream<PlaylistsTableData?>.fromIterable([playlist, null])
-                : Stream<PlaylistsTableData?>.value(playlist),
+            (ref) =>
+                rows ??
+                (missing
+                    ? Stream<PlaylistsTableData?>.fromIterable([playlist, null])
+                    : Stream<PlaylistsTableData?>.value(playlist)),
           ),
-          playlistSongsProvider(playlist.id)
-              .overrideWith((ref) => Stream.value(const <SongsTableData>[])),
-          playlistDetailSyncProvider(playlist.id).overrideWith((ref) async {}),
+          playlistSongsProvider(playlist.id).overrideWith(
+            (ref) => songs ?? Stream.value(const <SongsTableData>[]),
+          ),
+          playlistDetailSyncProvider(playlist.id)
+              .overrideWith((ref) => sync?.call() ?? Future<void>.value()),
           appSettingsProvider.overrideWithValue(
             const AsyncData(AppSettingsModel.defaults()),
           ),
@@ -184,6 +196,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('Other page'), findsOneWidget);
+  });
+
+  // The stored row goes before the delete returns, while the page is still up.
+  testWidgets('the closing page keeps showing the deleted playlist', (
+    tester,
+  ) async {
+    final rows = StreamController<PlaylistsTableData?>();
+    final songs = StreamController<List<SongsTableData>>();
+    addTearDown(rows.close);
+    addTearDown(songs.close);
+    rows.add(_mine);
+    songs.add(const [
+      SongsTableData(
+        id: 's1',
+        title: 'Song',
+        isProvisional: false,
+        isExternal: false,
+      ),
+    ]);
+    var deleted = false;
+    var askedAfterDelete = 0;
+    await _pump(
+      tester,
+      _mine,
+      rows: rows.stream,
+      songs: songs.stream,
+      retry: navisProviderRetry,
+      sync: () async {
+        if (!deleted) return;
+        askedAfterDelete++;
+        throw const PlaylistGoneException();
+      },
+      onDelete: () async {
+        deleted = true;
+      },
+    );
+    await confirmDelete(tester);
+    // The database re-query arrives after the pop began.
+    rows.add(null);
+    songs.add(const []);
+    var frames = 0;
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (find.byType(PlaylistDetailScreen).evaluate().isEmpty) continue;
+      frames++;
+      expect(find.text('My mix'), findsWidgets);
+      expect(find.text('Song'), findsOneWidget);
+      expect(find.byType(ShimmerListPage), findsNothing);
+      expect(find.byType(DetailLoadFailedView), findsNothing);
+      expect(find.text('Playlist Not Found'), findsNothing);
+    }
+    // The page was looked at while it closed.
+    expect(frames, greaterThan(1));
+    expect(askedAfterDelete, 0);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Library page'), findsOneWidget);
+    expect(find.byType(PlaylistDetailScreen), findsNothing);
   });
 
   testWidgets('a failed delete shows the error and stays on the page', (

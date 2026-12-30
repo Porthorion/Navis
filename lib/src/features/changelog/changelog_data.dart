@@ -234,6 +234,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'A playlist you delete now leaves the list even when the connection drops right after.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The Playlists page now has a Refresh button, so you can fetch your playlists from the server with a mouse or keyboard.',
         type: ChangelogEntryType.improvement,
         platforms: ChangelogPlatform.desktop,

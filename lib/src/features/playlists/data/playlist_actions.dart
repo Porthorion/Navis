@@ -556,6 +556,27 @@ class PlaylistActions {
       return;
     }
     await _client(playlist.id).deletePlaylist(playlist.id);
+    if (!_ref.mounted) return;
+    // The list request below may fail, so the stored row goes now, with the
+    // hydration work that request would no longer find to remove.
+    try {
+      final db = _ref.read(navisDatabaseProvider);
+      await db.transaction(() async {
+        if (playlist.serverId case final serverId?) {
+          await db.librarySyncDao.deleteEntityWork(
+            serverId: serverId,
+            kind: LibrarySyncPlanKind.targetedHydration.name,
+            entityIds: {
+              playlist.id,
+              librarySyncTargetWorkKey(LibrarySyncTarget.playlist(playlist.id)),
+            },
+          );
+        }
+        await db.playlistDao.deletePlaylist(playlist.id);
+      });
+    } on Object {
+      // The server delete succeeded; the refresh below repairs the list.
+    }
     _refreshServerList();
   }
 
