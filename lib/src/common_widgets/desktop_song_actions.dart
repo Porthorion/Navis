@@ -182,8 +182,11 @@ class DesktopSongActions extends ConsumerWidget {
     );
   }
 
-  Future<void> _download(BuildContext context, WidgetRef ref) =>
-      downloadSongWithQualityPrompt(context, ref, songId, confirm: false);
+  Future<void> _download(BuildContext context, WidgetRef ref) {
+    // The quality sheet can outlive this row.
+    final (host, hostRef) = songActionHost(context, ref);
+    return downloadSongWithQualityPrompt(host, hostRef, songId, confirm: false);
+  }
 }
 
 /// Tracks keyboard focus inside the actions so a focused control is never

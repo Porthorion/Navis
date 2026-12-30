@@ -24,6 +24,30 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 
+/// The context and ref to act with after a song menu's selection. A list row
+/// can move or leave while its menu is open, so a row below a screen's
+/// [ConsumerState] acts through the screen (#1821). A [ConsumerWidget] has a
+/// [ConsumerState] too, which dies with the row, so it does not count. Nor
+/// does a screen above another navigator: navigation would move that one.
+(BuildContext, WidgetRef) songActionHost(BuildContext context, WidgetRef ref) {
+  bool isScreen(Element element) =>
+      element is StatefulElement &&
+      element.state is ConsumerState &&
+      element.widget is! ConsumerWidget;
+  if (context is Element && isScreen(context)) return (context, ref);
+  ConsumerState? screen;
+  context.visitAncestorElements((element) {
+    if (!isScreen(element)) return true;
+    screen = (element as StatefulElement).state as ConsumerState;
+    return false;
+  });
+  if (screen case final host?
+      when Navigator.maybeOf(host.context) == Navigator.maybeOf(context)) {
+    return (host.context, host.ref);
+  }
+  return (context, ref);
+}
+
 /// Shows a generic bottom sheet context menu for a [SongsTableData] song.
 ///
 /// Includes: Play Now, Add to Queue, Play Next, Open Artist, Open Album,
@@ -39,10 +63,21 @@ Future<void> showSongContextMenu(
   Offset? anchor,
   BuildContext? anchorContext,
 }) async {
+  // [context] is the row's: it places and styles the menu. The host acts.
+  final (host, hostRef) = songActionHost(context, ref);
   if (anchor != null && secondaryClickMenusEnabled(context)) {
-    await _showDesktopSongContextMenu(context, ref, song, anchor: anchor);
+    await _showDesktopSongContextMenu(
+      context,
+      host,
+      hostRef,
+      song,
+      anchor: anchor,
+    );
     return;
   }
+  // Read now: the sheet rebuilds after the row may be gone.
+  final l10n = AppLocalizations.of(context)!;
+  final theme = Theme.of(context);
 
   await showNavisModalSheet<void>(
     context: context,
@@ -51,7 +86,6 @@ Future<void> showSongContextMenu(
     builder: (sheetContext) {
       return Consumer(
         builder: (ctx, menuRef, _) {
-          final l10n = AppLocalizations.of(context)!;
           final downloadState = menuRef.watch(
             songDownloadStateProvider(song.id),
           );
@@ -70,8 +104,9 @@ Future<void> showSongContextMenu(
           final isServerActionUnavailable =
               isRemoteSong(id: song.id, isExternal: song.isExternal) ||
               song.serverDeletedAt != null;
-          final disabledColor = Theme.of(context).colorScheme.onSurface
-              .withValues(alpha: 0.38);
+          final disabledColor = theme.colorScheme.onSurface.withValues(
+            alpha: 0.38,
+          );
 
           final maxHeight = MediaQuery.of(sheetContext).size.height * 0.85;
           return SafeArea(
@@ -110,9 +145,9 @@ Future<void> showSongContextMenu(
                       onTap: () {
                         Navigator.of(sheetContext).pop();
                         unawaited(
-                          ref.read(queueProvider.notifier).replaceWithTableData(
-                            <SongsTableData>[song],
-                          ),
+                          hostRef
+                              .read(queueProvider.notifier)
+                              .replaceWithTableData(<SongsTableData>[song]),
                         );
                       },
                     ),
@@ -123,18 +158,20 @@ Future<void> showSongContextMenu(
                         Navigator.of(sheetContext).pop();
                         unawaited(() async {
                           try {
-                            await ref.read(queueProvider.notifier).add(song.id);
+                            await hostRef
+                                .read(queueProvider.notifier)
+                                .add(song.id);
                           } on Object {
-                            if (!context.mounted) return;
+                            if (!host.mounted) return;
                             _showQueueActionToast(
-                              context,
+                              host,
                               l10n.playbackActionFailed,
                             );
                             return;
                           }
-                          if (!context.mounted) return;
+                          if (!host.mounted) return;
                           _showQueueActionToast(
-                            context,
+                            host,
                             l10n.librarySongAddedToQueue(song.title),
                           );
                         }());
@@ -147,20 +184,20 @@ Future<void> showSongContextMenu(
                         Navigator.of(sheetContext).pop();
                         unawaited(() async {
                           try {
-                            await ref
+                            await hostRef
                                 .read(queueProvider.notifier)
                                 .playNext(song.id);
                           } on Object {
-                            if (!context.mounted) return;
+                            if (!host.mounted) return;
                             _showQueueActionToast(
-                              context,
+                              host,
                               l10n.playbackActionFailed,
                             );
                             return;
                           }
-                          if (!context.mounted) return;
+                          if (!host.mounted) return;
                           _showQueueActionToast(
-                            context,
+                            host,
                             l10n.librarySongPlayNextQueued(song.title),
                           );
                         }());
@@ -180,14 +217,14 @@ Future<void> showSongContextMenu(
                       title: Text(isLiked ? l10n.actionLiked : l10n.actionLike),
                       onTap: () {
                         if (isServerActionUnavailable) {
-                          showRemoteSourceActionUnavailable(context);
+                          showRemoteSourceActionUnavailable(host);
                           return;
                         }
                         unawaited(
-                          toggleSongStar(song.id, ref).catchError((_) {
-                            if (context.mounted) {
+                          toggleSongStar(song.id, hostRef).catchError((_) {
+                            if (host.mounted) {
                               showAppNotice(
-                                context,
+                                host,
                                 message: l10n.albumDetailStarFailure,
                                 level: AppNoticeLevel.error,
                               );
@@ -223,12 +260,14 @@ Future<void> showSongContextMenu(
                               compact: true,
                               onChanged: (next) {
                                 unawaited(
-                                  setSongRating(song.id, next, ref).catchError((
-                                    _,
-                                  ) {
-                                    if (context.mounted) {
+                                  setSongRating(
+                                    song.id,
+                                    next,
+                                    hostRef,
+                                  ).catchError((_) {
+                                    if (host.mounted) {
                                       showAppNotice(
-                                        context,
+                                        host,
                                         message: l10n.ratingUpdateFailed,
                                         level: AppNoticeLevel.error,
                                       );
@@ -238,7 +277,7 @@ Future<void> showSongContextMenu(
                               },
                             ),
                       onTap: isServerActionUnavailable
-                          ? () => showRemoteSourceActionUnavailable(context)
+                          ? () => showRemoteSourceActionUnavailable(host)
                           : null,
                     ),
                     if (song.artistId != null && song.artistId!.isNotEmpty)
@@ -248,8 +287,8 @@ Future<void> showSongContextMenu(
                         onTap: () {
                           Navigator.of(sheetContext).pop();
                           NavService.openArtistDetail(
-                            context,
-                            ref,
+                            host,
+                            hostRef,
                             song.artistId!,
                             name: song.artistName,
                           );
@@ -262,8 +301,8 @@ Future<void> showSongContextMenu(
                         onTap: () {
                           Navigator.of(sheetContext).pop();
                           NavService.openAlbumDetail(
-                            context,
-                            ref,
+                            host,
+                            hostRef,
                             song.albumId!,
                             name: song.albumName,
                             artistName: song.artistName,
@@ -276,7 +315,7 @@ Future<void> showSongContextMenu(
                       onTap: () {
                         Navigator.of(sheetContext).pop();
                         unawaited(
-                          showAddToPlaylistSheet(context, ref, <String>[
+                          showAddToPlaylistSheet(host, hostRef, <String>[
                             song.id,
                           ]),
                         );
@@ -287,18 +326,16 @@ Future<void> showSongContextMenu(
                       ListTile(
                         leading: Icon(
                           Icons.delete_outline,
-                          color: Theme.of(context).colorScheme.error,
+                          color: theme.colorScheme.error,
                         ),
                         title: Text(
                           l10n.deleteDownloadAction,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
+                          style: TextStyle(color: theme.colorScheme.error),
                         ),
                         onTap: () {
                           Navigator.of(sheetContext).pop();
                           unawaited(
-                            confirmAndDeleteDownload(context, ref, song.id),
+                            confirmAndDeleteDownload(host, hostRef, song.id),
                           );
                         },
                       ),
@@ -314,14 +351,14 @@ Future<void> showSongContextMenu(
                         title: Text(l10n.downloadAction),
                         onTap: () {
                           if (isServerActionUnavailable) {
-                            showRemoteSourceActionUnavailable(context);
+                            showRemoteSourceActionUnavailable(host);
                             return;
                           }
                           Navigator.of(sheetContext).pop();
                           unawaited(
                             downloadSongWithQualityPrompt(
-                              context,
-                              ref,
+                              host,
+                              hostRef,
                               song.id,
                             ),
                           );
@@ -382,6 +419,7 @@ class _GenreChipsEntryState extends State<_GenreChipsEntry> {
 
 Future<void> _showDesktopSongContextMenu(
   BuildContext context,
+  BuildContext host,
   WidgetRef ref,
   SongsTableData song, {
   required Offset anchor,
@@ -462,7 +500,7 @@ Future<void> _showDesktopSongContextMenu(
     ],
   );
 
-  if (!context.mounted || action == null) {
+  if (!host.mounted || action == null) {
     return;
   }
 
@@ -479,11 +517,8 @@ Future<void> _showDesktopSongContextMenu(
         // A queue replacement arrived first and discarded the edit.
         return;
       }
-      if (context.mounted) {
-        _showQueueActionToast(
-          context,
-          l10n.librarySongAddedToQueue(song.title),
-        );
+      if (host.mounted) {
+        _showQueueActionToast(host, l10n.librarySongAddedToQueue(song.title));
       }
       return;
     case _SongContextAction.playNext:
@@ -493,24 +528,21 @@ Future<void> _showDesktopSongContextMenu(
         // A queue replacement arrived first and discarded the edit.
         return;
       }
-      if (context.mounted) {
-        _showQueueActionToast(
-          context,
-          l10n.librarySongPlayNextQueued(song.title),
-        );
+      if (host.mounted) {
+        _showQueueActionToast(host, l10n.librarySongPlayNextQueued(song.title));
       }
       return;
     case _SongContextAction.toggleLike:
       if (isServerActionUnavailable) {
-        showRemoteSourceActionUnavailable(context);
+        showRemoteSourceActionUnavailable(host);
         return;
       }
       try {
         await toggleSongStar(song.id, ref);
       } on Object {
-        if (context.mounted) {
+        if (host.mounted) {
           showAppNotice(
-            context,
+            host,
             message: l10n.albumDetailStarFailure,
             level: AppNoticeLevel.error,
           );
@@ -519,7 +551,7 @@ Future<void> _showDesktopSongContextMenu(
       return;
     case _SongContextAction.openArtist:
       NavService.openArtistDetail(
-        context,
+        host,
         ref,
         song.artistId!,
         name: song.artistName,
@@ -527,7 +559,7 @@ Future<void> _showDesktopSongContextMenu(
       return;
     case _SongContextAction.openAlbum:
       NavService.openAlbumDetail(
-        context,
+        host,
         ref,
         song.albumId!,
         name: song.albumName,
@@ -535,13 +567,13 @@ Future<void> _showDesktopSongContextMenu(
       );
       return;
     case _SongContextAction.addPlaylist:
-      await showAddToPlaylistSheet(context, ref, <String>[song.id]);
+      await showAddToPlaylistSheet(host, ref, <String>[song.id]);
       return;
     case _SongContextAction.download:
-      await downloadSongWithQualityPrompt(context, ref, song.id);
+      await downloadSongWithQualityPrompt(host, ref, song.id);
       return;
     case _SongContextAction.deleteDownload:
-      await confirmAndDeleteDownload(context, ref, song.id);
+      await confirmAndDeleteDownload(host, ref, song.id);
       return;
   }
 }
