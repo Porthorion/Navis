@@ -206,6 +206,18 @@ void main() {
       });
     }
 
+    test('a flush asked for during a run is not lost', () async {
+      await backlog(['a', 'b']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        unawaited(service.flush());
+        throw _dioError(DioExceptionType.connectionError);
+      };
+      await service.flush();
+      expect(sent(), ['b:1']);
+      expect((await waiting()).map((row) => row.songId), ['a']);
+    });
+
     test('nothing more is sent after dispose', () async {
       await backlog(['a', 'b']);
       final (entered, gate) = holdFirst();
