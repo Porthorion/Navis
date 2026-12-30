@@ -89,16 +89,12 @@ class _BackfillGate {
   Future<void>? inFlight;
 }
 
-/// Queue priority of a quality change: the song's download stays until the new
-/// file is registered, and only then is the old file deleted.
-const int _replacesDownload = 1;
-
 /// Priority of a quality change whose old file the person agreed to replace. It
 /// names that file, so a record that points elsewhere by the time the change
 /// finishes (merged song, import, moved file) is not covered. Always above
-/// [_replacesDownload].
+/// [replacesDownloadPriority].
 int _confirmedPriority(String path) =>
-    _replacesDownload +
+    replacesDownloadPriority +
     1 +
     int.parse(
       sha1.convert(utf8.encode(path)).toString().substring(0, 12),
@@ -993,14 +989,30 @@ class DownloadService {
   /// deletes them once it has left.
   void retainForPlayback(List<String> queueSongIds) {
     _playerQueue = queueSongIds;
-    if (_replacedInQueue.isEmpty) return;
-    final queued = queueSongIds.toSet();
-    for (final MapEntry(key: path, value: old)
-        in _replacedInQueue.entries.toList()) {
-      if (queued.contains(old.songId)) continue;
+    for (final path in _replacedInQueue.keys.toList()) {
+      _trackBackgroundTask(_releaseReplaced(path));
+    }
+  }
+
+  /// Deletes a replaced file once the player's queue has neither the id its
+  /// song had nor the one it has now: a join can come before or after this.
+  Future<void> _releaseReplaced(String path) async {
+    try {
+      final old = _replacedInQueue[path];
+      if (old == null || _playerQueue.contains(old.songId)) return;
+      final id = await _cacheDao.attachedDatabase.songIdentityDao
+          .resolveCanonicalId(old.songId);
+      // Read again: the queue, the entry or another call may have moved on.
+      if (_replacedInQueue[path] != old ||
+          _playerQueue.contains(old.songId) ||
+          _playerQueue.contains(id)) {
+        return;
+      }
       _replacedInQueue.remove(path);
-      _trackBackgroundTask(
-        _deleteReplaced(old.songId, path, confirmed: old.confirmed),
+      await _deleteReplaced(id, path, confirmed: old.confirmed);
+    } on Object catch (error) {
+      AppLogger.warning(
+        'DownloadService: Replaced download kept: ${error.runtimeType}',
       );
     }
   }
@@ -1457,7 +1469,7 @@ class DownloadService {
   /// was when asked.
   Future<void> _revokeReplaceConfirmations() async {
     _replacedInQueue.removeWhere((_, old) => old.confirmed);
-    await _downloadQueueDao.capPriority(_replacesDownload);
+    await _downloadQueueDao.capPriority(replacesDownloadPriority);
   }
 
   /// Removes the downloads of [songIds]. A download in the active folder while
@@ -2333,7 +2345,7 @@ class DownloadService {
             !forceRedownload
                 ? 0
                 : confirmedPath == null
-                ? _replacesDownload
+                ? replacesDownloadPriority
                 : _confirmedPriority(confirmedPath),
           ),
         ),
@@ -2584,7 +2596,11 @@ class DownloadService {
   Future<bool> promoteToPermanent(String songId) =>
       _serializedFinalize(() => _promoteToPermanent(songId));
 
-  Future<bool> _promoteToPermanent(String songId) async {
+  /// [job] is the queue row the copy is for.
+  Future<bool> _promoteToPermanent(
+    String songId, {
+    DownloadQueueTableData? job,
+  }) async {
     final track = await _cacheDao.getCachedTrack(songId);
     if (track == null) return false;
     if (track.cacheType == CacheType.permanent) return true;
@@ -2621,25 +2637,47 @@ class DownloadService {
     } finally {
       _reservedDownloadPaths.removeAll(reserved);
     }
-    // Clean up rolling cache files.
-    await deleteFileWithSuffixes(track.filePath);
-
-    await _cacheDao.upsertCachedTrack(
-      CachedTracksTableCompanion.insert(
+    String? covered;
+    final ({String? id, bool filed}) result;
+    try {
+      result = await _fileUnderCurrentId(
         songId: songId,
-        filePath: newPath,
-        fileSize: track.fileSize,
-        format: track.format,
-        bitRate: track.bitRate == null
-            ? const Value.absent()
-            : Value(track.bitRate),
-        cacheType: CacheType.permanent,
-        downloadStatus: DownloadStatus.complete,
-        lastAccessedAt: DateTime.now(),
-      ),
-    );
-    await _recordFinishedSidecar(songId, newPath, track.fileSize, track.format);
-    if (song != null) _keepExtras(songId, song);
+        job: job,
+        locator: newPath,
+        write: (id, old) async {
+          if (old?.cacheType == CacheType.rolling) covered = old!.filePath;
+          await _cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: id,
+              filePath: newPath,
+              fileSize: track.fileSize,
+              format: track.format,
+              bitRate: track.bitRate == null
+                  ? const Value.absent()
+                  : Value(track.bitRate),
+              cacheType: CacheType.permanent,
+              downloadStatus: DownloadStatus.complete,
+              lastAccessedAt: DateTime.now(),
+            ),
+          );
+        },
+      );
+    } on Object {
+      await _discard(newPath);
+      rethrow;
+    }
+    final id = result.id;
+    if (id == null || !result.filed) {
+      await _discard(newPath);
+      return true;
+    }
+    // Only now that the record is written. A file a record names stays.
+    await _libraryDao.cleanupRemovedCacheFiles([track.filePath, ?covered]);
+    await _recordFinishedSidecar(id, newPath, track.fileSize, track.format);
+    final filedSong = id == songId
+        ? song
+        : (await _libraryDao.getSongsByIds([id])).firstOrNull ?? song;
+    if (filedSong != null) _keepExtras(id, filedSong);
     return true;
   }
 
@@ -2850,6 +2888,8 @@ class DownloadService {
     String? reservedPath;
 
     try {
+      // A download the song gets after this one came from elsewhere: it stays.
+      final heldBefore = await _permanentPath(songId);
       if (await _completeFromCompatibleCache(item) || _folderProblem != null) {
         return;
       }
@@ -2874,12 +2914,11 @@ class DownloadService {
       // Resolve destination file.
       final songs = await _libraryDao.getSongsByIds(<String>[songId]);
       if (songs.isEmpty || songs.first.serverDeletedAt != null) {
-        // Joined since the pick: the row stays, to be picked under its new id.
-        if (await _songIdNow(item) != songId) return;
         AppLogger.warning(
           'DownloadService: Removing stale queue item for unavailable song $songId',
         );
-        await _downloadQueueDao.remove(item.id);
+        // Joined since the pick: the row stays, to be picked under its new id.
+        await _downloadQueueDao.removeForSong(item.id, songId);
         return;
       }
       final song = songs.first;
@@ -2888,7 +2927,7 @@ class DownloadService {
       // Cancelled (removed, paused, stopped) before the transfer started.
       if (_stopped || _cancelReasons.containsKey(item.id)) {
         if (_cancelReasons[item.id] == _CancelReason.remove) {
-          await _downloadQueueDao.remove(item.id);
+          await _downloadQueueDao.removeForSong(item.id, songId);
         }
         return;
       }
@@ -3049,7 +3088,7 @@ class DownloadService {
                 written != contentLength) ||
             // A server's error text or a cut transcode must not replace a good
             // file. Quiet music can take far less than its bitrate.
-            (item.priority >= _replacesDownload &&
+            (item.priority >= replacesDownloadPriority &&
                 item.quality != null &&
                 written * 10 < math.min(expected, song.size ?? expected))) {
           await tryDeleteFile(part);
@@ -3148,7 +3187,9 @@ class DownloadService {
             // recorded, so the new one takes a further name.
             for (
               var copy = 2;
-              taken != null && item.priority >= _replacesDownload && copy < 5;
+              taken != null &&
+                  item.priority >= replacesDownloadPriority &&
+                  copy < 5;
               copy++
             ) {
               name = _safRelativePathFor(song, format, copy: copy);
@@ -3202,6 +3243,7 @@ class DownloadService {
             format,
             bitRate,
             isSaf: treeUri != null,
+            heldBefore: heldBefore,
           );
           registered = true;
           if (finishedId == null) {
@@ -3441,6 +3483,90 @@ class DownloadService {
   Future<String?> _songIdNow(DownloadQueueTableData item) async =>
       (await _downloadQueueDao.findById(item.id))?.songId;
 
+  Future<String?> _permanentPath(String songId) async {
+    final track = await _cacheDao.getCachedTrack(songId);
+    return track?.cacheType == CacheType.permanent ? track!.filePath : null;
+  }
+
+  /// Removes a finished file that no record will name.
+  Future<void> _discard(String locator) async {
+    try {
+      // A SAF document is always one this worker created. A path may be a
+      // file that came back and that a record still names.
+      if (_isSafRoot(locator)) {
+        await _safStorage.delete(locator);
+      } else {
+        await _libraryDao.cleanupRemovedCacheFiles([locator]);
+      }
+    } on Object catch (error) {
+      AppLogger.warning(
+        'DownloadService: Spare download not removed: ${error.runtimeType}',
+      );
+    }
+  }
+
+  /// Files [locator] as the download of the song [job] names now (without a
+  /// job: the one [songId] was joined to), in one transaction, so that a join
+  /// cannot slip between that read and [write]. [job]'s row goes with it.
+  ///
+  /// A download that song has elsewhere stays, when its file is there, unless
+  /// the job started with it ([heldBefore]) or [replaces] it: then nothing is
+  /// written and `filed` is false. Files are looked at outside the transaction,
+  /// and again when the song or its record changed meanwhile. A null `id`
+  /// means the job is gone.
+  Future<({String? id, bool filed})> _fileUnderCurrentId({
+    required String songId,
+    required String locator,
+    required Future<void> Function(String id, CachedTracksTableData? old) write,
+    DownloadQueueTableData? job,
+    String? heldBefore,
+    bool replaces = false,
+    int? recoveryGeneration,
+  }) async {
+    Future<String?> idNow() async => job != null
+        ? await _songIdNow(job)
+        : await _cacheDao.attachedDatabase.songIdentityDao.resolveCanonicalId(
+            songId,
+          );
+    for (var attempt = 0; attempt < 5; attempt++) {
+      final id = await idNow();
+      final other = id == null || replaces ? null : await _permanentPath(id);
+      var spare = id == null;
+      if (other != null && other != heldBefore && other != locator) {
+        try {
+          spare =
+              !await _isSameFile(other, locator) &&
+              await _downloadExists(other);
+        } on Object catch (error) {
+          // Recovery keeps its journal and the file for the next start.
+          if (recoveryGeneration != null) rethrow;
+          // The other record stays and the job is tried again. A document left
+          // behind would refuse that try as "already exists".
+          if (_isSafRoot(locator)) await _discard(locator);
+          throw StateError(
+            'The other download could not be checked: ${error.runtimeType}',
+          );
+        }
+      }
+      final settled = await _downloadQueueDao.transaction(() async {
+        _checkRecovery(recoveryGeneration);
+        if (await idNow() != id) return false;
+        if (id == null) return true;
+        if (!replaces && await _permanentPath(id) != other) return false;
+        if (!spare) await write(id, await _cacheDao.getCachedTrack(id));
+        _checkRecovery(recoveryGeneration);
+        if (job != null) await _downloadQueueDao.remove(job.id);
+        _checkRecovery(recoveryGeneration);
+        return true;
+      });
+      if (settled) return (id: id, filed: !spare);
+    }
+    const changing = 'The song changed too often while it was filed.';
+    if (recoveryGeneration != null) throw const FileSystemException(changing);
+    if (_isSafRoot(locator)) await _discard(locator);
+    throw StateError(changing);
+  }
+
   /// Records the finished file under the song its queue row names now, and
   /// returns that id. Returns null, with the file deleted, when the row is
   /// gone or the song it moved to has a download already.
@@ -3451,78 +3577,54 @@ class DownloadService {
     String format,
     int? bitRate, {
     bool isSaf = false,
+    String? heldBefore,
     int? recoveryGeneration,
   }) async {
     _endReturnCheck();
     String? replaced;
     var confirmed = false;
-    String? songId;
-    var spare = true;
-    await _downloadQueueDao.transaction(() async {
-      _checkRecovery(recoveryGeneration);
-      // Read in here, so that a join cannot slip between read and write.
-      final row = await _downloadQueueDao.findById(item.id);
-      final id = songId = row?.songId;
-      if (id == null) return;
-      if (item.priority >= _replacesDownload) {
-        final old = await _cacheDao.getCachedTrack(id);
-        if (old?.cacheType == CacheType.permanent) replaced = old!.filePath;
-        // Read here: a folder change may have taken the agreement back.
-        confirmed =
-            replaced != null && row!.priority == _confirmedPriority(replaced!);
-      } else if (id != item.songId || recoveryGeneration != null) {
-        // A join or a restart: the song may have a download by now.
-        final old = await _cacheDao.getCachedTrack(id);
-        if (old?.cacheType == CacheType.permanent &&
-            old!.filePath != locator &&
-            !await _isSameFile(old.filePath, locator) &&
-            await _downloadExists(old.filePath)) {
-          await _downloadQueueDao.remove(item.id);
-          return;
+    final replaces = item.priority >= replacesDownloadPriority;
+    final result = await _fileUnderCurrentId(
+      songId: item.songId!,
+      job: item,
+      locator: locator,
+      heldBefore: heldBefore,
+      replaces: replaces,
+      recoveryGeneration: recoveryGeneration,
+      write: (id, old) async {
+        if (replaces) {
+          if (old?.cacheType == CacheType.permanent) replaced = old!.filePath;
+          // Read here: a folder change may have taken the agreement back.
+          final row = await _downloadQueueDao.findById(item.id);
+          confirmed =
+              replaced != null &&
+              row!.priority == _confirmedPriority(replaced!);
         }
-      }
-      spare = false;
-      await _cacheDao.upsertCachedTrack(
-        CachedTracksTableCompanion.insert(
-          songId: id,
-          filePath: locator,
-          storageKind: Value(isSaf ? 'androidSaf' : 'filesystem'),
-          fileSize: size,
-          format: format,
-          bitRate: Value(bitRate),
-          cacheType: CacheType.permanent,
-          downloadStatus: DownloadStatus.complete,
-          lastAccessedAt: DateTime.now(),
-        ),
-      );
-      _checkRecovery(recoveryGeneration);
-      await _downloadQueueDao.remove(item.id);
-      _checkRecovery(recoveryGeneration);
-    });
-    if (spare) {
-      try {
-        // A SAF document is always one this worker created. A path may be a
-        // file that came back and that a record still names.
-        if (_isSafRoot(locator)) {
-          await _safStorage.delete(locator);
-        } else {
-          await _libraryDao.cleanupRemovedCacheFiles([locator]);
-        }
-      } on Object catch (error) {
-        AppLogger.warning(
-          'DownloadService: Spare download not removed: ${error.runtimeType}',
+        await _cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: id,
+            filePath: locator,
+            storageKind: Value(isSaf ? 'androidSaf' : 'filesystem'),
+            fileSize: size,
+            format: format,
+            bitRate: Value(bitRate),
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime.now(),
+          ),
         );
-      }
+      },
+    );
+    final songId = result.id;
+    if (songId == null || !result.filed) {
+      await _discard(locator);
       return null;
     }
     final old = replaced;
     if (old == null || (!confirmed && await _mayBeOwn(old))) return songId;
-    // The player may still name the song by the id from before a join.
-    if (_playerQueue.contains(songId) || _playerQueue.contains(item.songId)) {
-      _replacedInQueue[old] = (songId: songId!, confirmed: confirmed);
-    } else {
-      await _deleteReplaced(songId!, old, confirmed: confirmed);
-    }
+    // Under the id the job started with, which the player may still name.
+    _replacedInQueue[old] = (songId: item.songId!, confirmed: confirmed);
+    await _releaseReplaced(old);
     return songId;
   }
 
@@ -3971,7 +4073,8 @@ class DownloadService {
   Future<bool> _completeFromCompatibleCache(DownloadQueueTableData item) async {
     final songId = item.songId;
     // A quality change wants a new file, however good the stored one is.
-    if (songId == null || item.priority >= _replacesDownload) return false;
+    if (songId == null || item.priority >= replacesDownloadPriority)
+      return false;
 
     final cached = await _cacheDao.getCachedTrack(songId);
     if (cached == null) {
@@ -4026,7 +4129,9 @@ class DownloadService {
     }
 
     if (cached.cacheType == CacheType.rolling) {
-      final promoted = await promoteToPermanent(songId);
+      final promoted = await _serializedFinalize(
+        () => _promoteToPermanent(songId, job: item),
+      );
       if (promoted) {
         await _downloadQueueDao.remove(item.id);
         AppLogger.info(

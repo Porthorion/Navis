@@ -11162,11 +11162,14 @@ contract.
   download-queue entry, remapping discards the old identity’s queue entries and
   keeps the canonical entry intact; otherwise it moves the old entries. A failed
   canonical entry is the exception: a queued, paused or running old entry
-  replaces it. A download worker reads its queue row again before it acts on
-  it, so it files the finished download under the id the row names then,
-  asks a "not found" answer again under the new id, and discards its file when
-  the row is gone or the canonical song has a permanent download already. When both ids have unsent ListenBrainz feedback, the later one
-  (`queuedAt`, then row id) is kept. The
+  replaces it, unless it is a failed quality change, which stays. A download
+  worker reads its queue row again before it acts on it, so it files the
+  finished download, or a rolling copy it promotes, under the id the row names
+  then (a promotion without a row follows the alias) and asks a "not found"
+  answer again under the new id. It discards its file when the row is gone, or
+  when the song has a permanent download the job did not start with (a quality
+  change replaces it instead). When both ids have unsent ListenBrainz
+  feedback, the later one (`queuedAt`, then row id) is kept. The
   cache rows are read and the winner chosen inside the remap transaction: a
   complete permanent download always beats a rolling copy, whether or not its
   file is readable right now (an unmounted volume must not cost the download;
@@ -11941,7 +11944,7 @@ track always opens the picker; the stored quality queues nothing, and any
 other keeps the old file until the new one is registered
 (`changeDownloadQuality`, a queue row with priority 1), so offline, a failure
 or a cancel loses nothing. The old file of a song in the player's queue stays
-until the song leaves it (`retainForPlayback`). In an Android folder a
+until the song, under its old or joined id, leaves it (`retainForPlayback`). In an Android folder a
 same-format replacement takes the `[hash-2]` name. Auto-downloads of liked items use the saved
 quality on Wi-Fi (original when the mode is `ask`) and the cellular streaming
 profile on mobile data, and only for songs that are not downloaded yet: they

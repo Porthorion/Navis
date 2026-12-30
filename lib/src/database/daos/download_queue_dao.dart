@@ -6,6 +6,10 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 
 part 'download_queue_dao.g.dart';
 
+/// Queue priority of a quality change: the song's download stays until the new
+/// file is registered, and only then is the old file deleted.
+const int replacesDownloadPriority = 1;
+
 @DriftAccessor(tables: [DownloadQueueTable])
 class DownloadQueueDao extends DatabaseAccessor<NavisDatabase>
     with NavisDaoTransactions, _$DownloadQueueDaoMixin {
@@ -62,6 +66,11 @@ class DownloadQueueDao extends DatabaseAccessor<NavisDatabase>
   Future<void> clearQueue() {
     return delete(downloadQueueTable).go();
   }
+
+  /// Removes the row only while it is still [songId]'s: a join may move it.
+  Future<void> removeForSong(int id, String songId) => (delete(
+    downloadQueueTable,
+  )..where((t) => t.id.equals(id) & t.songId.equals(songId))).go();
 
   /// The row as it is now: a join moves it to another song under a worker.
   Future<DownloadQueueTableData?> findById(int id) => (select(

@@ -280,6 +280,32 @@ class _SlowSettingsDao extends AppSettingsDao {
   }
 }
 
+/// Joins before the first removal of a stale row, after the song was looked up.
+class _StaleRemovalDao extends DownloadQueueDao {
+  new(super.attachedDatabase, this.join);
+  final Future<void> Function() join;
+  var _joined = false;
+
+  @override
+  Future<void> removeForSong(int id, String songId) async {
+    await _joinOnce();
+    await super.removeForSong(id, songId);
+  }
+
+  @override
+  Future<DownloadQueueTableData?> findById(int id) async {
+    final row = await super.findById(id);
+    await _joinOnce();
+    return row;
+  }
+
+  Future<void> _joinOnce() async {
+    if (_joined) return;
+    _joined = true;
+    await join();
+  }
+}
+
 /// Runs [afterFinishIntent] once the bytes of a finished part are recorded.
 class _HookedQueueDao extends DownloadQueueDao {
   new(super.attachedDatabase, this.afterFinishIntent);
@@ -9164,6 +9190,201 @@ void main() {
     }
 
     setUp(() => addSongs(2));
+
+    test('a song with a download joins the running one: one file', () async {
+      final service = await running();
+      final kept = await putDownload('song-1');
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'song-1',
+        canonicalSongId: 'song-0',
+        matchReason: 'recordingMbid',
+      );
+      server.releaseAll();
+      await finished(service);
+      final rows = await database.select(database.cachedTracksTable).get();
+      expect(rows.single.filePath, kept);
+      expect(audioFiles(), [kept]);
+    }, skip: !sqliteAvailable);
+
+    // The player's queue names the old id before a join and the new one after,
+    // in either order with the end of a quality change.
+    for (final joinFirst in [true, false]) {
+      test('a replaced file stays while the player has the song, joined '
+          '${joinFirst ? 'before' : 'after'} the change finished', () async {
+        final old = await putDownload('song-0');
+        final service = await running(priority: 1);
+        service.retainForPlayback(['song-0']);
+        if (joinFirst) await join();
+        server.releaseAll();
+        await eventually(() async => (await queue()).isEmpty);
+        if (!joinFirst) await join();
+        final inQueue = joinFirst ? 'song-0' : 'song-1';
+        service.retainForPlayback([inQueue]);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(File(old).existsSync(), isTrue);
+        service
+          ..retainForPlayback([])
+          ..retainForPlayback([]);
+        await eventually(() async => !File(old).existsSync());
+        await service.dispose();
+        expect(audioFiles(), hasLength(1));
+      }, skip: !sqliteAvailable);
+    }
+
+    test('joined while its stale job is removed: it downloads', () async {
+      server.releaseAll();
+      await (database.delete(
+        database.songsTable,
+      )..where((song) => song.id.equals('song-0'))).go();
+      await enqueue('song-0');
+      final service = buildService(queueDao: _StaleRemovalDao(database, join));
+      await service.processQueuedDownloads();
+      await finished(service);
+      await expectOnlyDownload();
+    }, skip: !sqliteAvailable);
+
+    for (final downloaded in [false, true]) {
+      test('joined while a rolling copy is promoted, new song '
+          '${downloaded ? 'already downloaded' : 'not downloaded'}', () async {
+        server.releaseAll();
+        final rolling = File(p.join(supportDir.path, 'rolling', 'r.mp3'))
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([9, 9, 9]);
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-0',
+            filePath: rolling.path,
+            fileSize: 3,
+            format: 'mp3',
+            lastAccessedAt: DateTime.now(),
+            cacheType: CacheType.rolling,
+            downloadStatus: DownloadStatus.complete,
+          ),
+        );
+        await enqueue('song-0');
+        String? kept;
+        var joined = false;
+        // The free space is asked for between the song's lookup and the copy.
+        final service = buildService(
+          readFreeBytes: (_) async {
+            if (!joined) {
+              joined = true;
+              if (downloaded) kept = await putDownload('song-1');
+              await database.songIdentityDao.remapSongIdentity(
+                oldSongId: 'song-0',
+                canonicalSongId: 'song-1',
+                matchReason: 'recordingMbid',
+                retainOldCacheFile: true,
+              );
+            }
+            return null;
+          },
+        );
+        await service.processQueuedDownloads();
+        await finished(service);
+        await expectOnlyDownload();
+        if (kept != null) expect(audioFiles(), [kept]);
+        expect(rolling.existsSync(), downloaded);
+        expect(server.requests, isEmpty);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a failed quality change of the new song stays', () async {
+      await enqueue('song-0');
+      await enqueue('song-1', status: DownloadStatus.failed, priority: 1);
+      await join();
+      final row = (await queue()).single;
+      expect(
+        (row.songId, row.status, row.priority),
+        ('song-1', DownloadStatus.failed, 1),
+      );
+    }, skip: !sqliteAvailable);
+
+    for (final unreadable in [false, true]) {
+      test('the new song has a SAF download'
+          '${unreadable ? ' that cannot be checked: kept, tried again' : ''}'
+          ': the spare document goes', () async {
+        const tree = 'content://fixture/tree/card';
+        const kept = '$tree/document/kept';
+        const spare = '$tree/document/new';
+        final documents = {kept};
+        Future<Object?> native(MethodCall call) async {
+          final arguments = call.arguments as Map?;
+          switch (call.method) {
+            case 'validateWritableTree':
+              return {
+                'uri': tree,
+                'canRead': true,
+                'canWrite': true,
+                'canReplace': true,
+              };
+            case 'exists':
+              if (unreadable && arguments!['uri'] == kept) {
+                throw PlatformException(code: 'SAF_PERMISSION_DENIED');
+              }
+              return documents.contains(arguments!['uri']);
+            case 'delete':
+              return documents.remove(arguments!['uri']);
+            case 'findDocument':
+              return null;
+            case 'isDescendant':
+              return false;
+            case 'writeFromFile':
+              if (!(arguments!['relativePath'] as String).endsWith('.mp3')) {
+                return '$tree/document/index';
+              }
+              documents.add(spare);
+              return spare;
+            default:
+              return null;
+          }
+        }
+
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        for (final name in ['storage', 'playback']) {
+          final channel = MethodChannel(
+            'com.navis.app/permanent_download_$name',
+          );
+          messenger.setMockMethodCallHandler(channel, native);
+          addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        }
+        await enqueue('song-0');
+        final service = buildService(
+          isAndroid: true,
+          customEnabled: () => true,
+          customPath: () => tree,
+        );
+        unawaited(service.processQueuedDownloads());
+        await waitUntil(() => server.requests.length == 1);
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-1',
+            filePath: kept,
+            storageKind: const Value('androidSaf'),
+            fileSize: 3,
+            format: 'mp3',
+            lastAccessedAt: DateTime.now(),
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+          ),
+        );
+        await join();
+        server.releaseAll();
+        if (unreadable) {
+          await eventually(
+            () async => (await queue()).single.failureReason != null,
+          );
+          expect(documents, {kept});
+        } else {
+          await eventually(() async => (await queue()).isEmpty);
+          expect(documents, {kept});
+        }
+        await service.dispose();
+        final row = await database.cacheDao.getCachedTrack('song-1');
+        expect(row!.filePath, kept);
+      }, skip: !sqliteAvailable);
+    }
 
     test('during the transfer: the new song has the download', () async {
       final service = await running();

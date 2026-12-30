@@ -24,6 +24,7 @@ import 'package:navis/src/database/tables/scrobble_queue_table.dart';
 import 'package:navis/src/database/tables/songs_table.dart';
 import 'package:navis/src/database/tables/star_sync_queue_table.dart';
 import 'package:navis/src/utils/metadata_normalization.dart';
+import 'package:navis/src/database/daos/download_queue_dao.dart';
 
 part 'song_identity_dao.g.dart';
 
@@ -539,12 +540,17 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         );
         // A canonical download job keeps its progress intact, except a failed
         // one while the old id's job still waits or runs: its worker follows
-        // the row to the new id.
+        // the row to the new id. A failed quality change stays.
         await customUpdate(
           "DELETE FROM download_queue WHERE song_id = ? AND status = 'failed' "
+          'AND priority < ? '
           'AND EXISTS (SELECT 1 FROM download_queue WHERE song_id = ? '
           "AND status IN ('queued', 'paused', 'downloading'))",
-          variables: [Variable<String>(canonicalId), Variable<String>(oldId)],
+          variables: [
+            Variable<String>(canonicalId),
+            const Variable<int>(replacesDownloadPriority),
+            Variable<String>(oldId),
+          ],
           updates: {downloadQueueTable},
         );
         await customUpdate(
