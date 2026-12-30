@@ -224,6 +224,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A song you relink in Unavailable Items now stays in your queue.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Removing and dragging songs now hit the right song after a restart.',
         type: ChangelogEntryType.fix,
       ),
