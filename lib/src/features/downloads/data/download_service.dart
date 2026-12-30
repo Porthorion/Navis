@@ -2874,6 +2874,8 @@ class DownloadService {
       // Resolve destination file.
       final songs = await _libraryDao.getSongsByIds(<String>[songId]);
       if (songs.isEmpty || songs.first.serverDeletedAt != null) {
+        // Joined since the pick: the row stays, to be picked under its new id.
+        if (await _songIdNow(item) != songId) return;
         AppLogger.warning(
           'DownloadService: Removing stale queue item for unavailable song $songId',
         );
@@ -3062,7 +3064,11 @@ class DownloadService {
         }
         var target = resolvedDest;
         await _serializedFinalize(() async {
-          if (_stopped || _cancelReasons[item.id] == _CancelReason.remove) {
+          // No row: cancelled, or joined to a song that has its own job.
+          final idNow = await _songIdNow(item);
+          if (_stopped ||
+              idNow == null ||
+              _cancelReasons[item.id] == _CancelReason.remove) {
             await tryDeleteFile(part);
             if (!_stopped) await _downloadQueueDao.remove(item.id);
             return;
@@ -3103,11 +3109,11 @@ class DownloadService {
           try {
             await _permanentDownloadImportService.writeIdentityTags(
               target,
-              songId,
+              idNow,
             );
           } on Object catch (error) {
             AppLogger.warning(
-              'DownloadService: Identity tags not written for $songId: $error',
+              'DownloadService: Identity tags not written for $idNow: $error',
             );
           }
           // Register in cached_tracks as permanent.
@@ -3189,7 +3195,7 @@ class DownloadService {
               publicationLocator: locator,
             );
           }
-          await _registerFinished(
+          final finishedId = await _registerFinished(
             item,
             locator,
             stat.size,
@@ -3198,12 +3204,20 @@ class DownloadService {
             isSaf: treeUri != null,
           );
           registered = true;
+          if (finishedId == null) {
+            if (treeUri != null) await tryDeleteFile(target);
+            return;
+          }
+          final finished = finishedId == songId
+              ? song
+              : (await _libraryDao.getSongsByIds([finishedId])).firstOrNull ??
+                    song;
           // One that ends during the hold leaves the next return one request.
           if (_folderProblem != DownloadFolderProblem.serverRefused) {
             _endRefusals();
           }
           await _recordFinishedSidecar(
-            songId,
+            finishedId,
             locator,
             stat.size,
             format,
@@ -3222,10 +3236,10 @@ class DownloadService {
           );
 
           // Cover art and lyrics, from the client there is now.
-          _keepExtras(songId, song);
+          _keepExtras(finishedId, finished);
 
           AppLogger.info(
-            'DownloadService: Completed download for $songId '
+            'DownloadService: Completed download for $finishedId '
             '(${stat.size} bytes, $format)',
           );
         });
@@ -3424,7 +3438,13 @@ class DownloadService {
     );
   }
 
-  Future<void> _registerFinished(
+  Future<String?> _songIdNow(DownloadQueueTableData item) async =>
+      (await _downloadQueueDao.findById(item.id))?.songId;
+
+  /// Records the finished file under the song its queue row names now, and
+  /// returns that id. Returns null, with the file deleted, when the row is
+  /// gone or the song it moved to has a download already.
+  Future<String?> _registerFinished(
     DownloadQueueTableData item,
     String locator,
     int size,
@@ -3436,21 +3456,35 @@ class DownloadService {
     _endReturnCheck();
     String? replaced;
     var confirmed = false;
+    String? songId;
+    var spare = true;
     await _downloadQueueDao.transaction(() async {
       _checkRecovery(recoveryGeneration);
+      // Read in here, so that a join cannot slip between read and write.
+      final row = await _downloadQueueDao.findById(item.id);
+      final id = songId = row?.songId;
+      if (id == null) return;
       if (item.priority >= _replacesDownload) {
-        final old = await _cacheDao.getCachedTrack(item.songId!);
+        final old = await _cacheDao.getCachedTrack(id);
         if (old?.cacheType == CacheType.permanent) replaced = old!.filePath;
-        // Read again: a folder change may have taken the agreement back.
-        final row = await _downloadQueueDao.findBySongId(item.songId!);
+        // Read here: a folder change may have taken the agreement back.
         confirmed =
-            replaced != null &&
-            row?.id == item.id &&
-            row?.priority == _confirmedPriority(replaced!);
+            replaced != null && row!.priority == _confirmedPriority(replaced!);
+      } else if (id != item.songId || recoveryGeneration != null) {
+        // A join or a restart: the song may have a download by now.
+        final old = await _cacheDao.getCachedTrack(id);
+        if (old?.cacheType == CacheType.permanent &&
+            old!.filePath != locator &&
+            !await _isSameFile(old.filePath, locator) &&
+            await _downloadExists(old.filePath)) {
+          await _downloadQueueDao.remove(item.id);
+          return;
+        }
       }
+      spare = false;
       await _cacheDao.upsertCachedTrack(
         CachedTracksTableCompanion.insert(
-          songId: item.songId!,
+          songId: id,
           filePath: locator,
           storageKind: Value(isSaf ? 'androidSaf' : 'filesystem'),
           fileSize: size,
@@ -3465,13 +3499,31 @@ class DownloadService {
       await _downloadQueueDao.remove(item.id);
       _checkRecovery(recoveryGeneration);
     });
-    final old = replaced;
-    if (old == null || (!confirmed && await _mayBeOwn(old))) return;
-    if (_playerQueue.contains(item.songId)) {
-      _replacedInQueue[old] = (songId: item.songId!, confirmed: confirmed);
-    } else {
-      await _deleteReplaced(item.songId!, old, confirmed: confirmed);
+    if (spare) {
+      try {
+        // A SAF document is always one this worker created. A path may be a
+        // file that came back and that a record still names.
+        if (_isSafRoot(locator)) {
+          await _safStorage.delete(locator);
+        } else {
+          await _libraryDao.cleanupRemovedCacheFiles([locator]);
+        }
+      } on Object catch (error) {
+        AppLogger.warning(
+          'DownloadService: Spare download not removed: ${error.runtimeType}',
+        );
+      }
+      return null;
     }
+    final old = replaced;
+    if (old == null || (!confirmed && await _mayBeOwn(old))) return songId;
+    // The player may still name the song by the id from before a join.
+    if (_playerQueue.contains(songId) || _playerQueue.contains(item.songId)) {
+      _replacedInQueue[old] = (songId: songId!, confirmed: confirmed);
+    } else {
+      await _deleteReplaced(songId!, old, confirmed: confirmed);
+    }
+    return songId;
   }
 
   /// Deletes the file a quality change replaced, once the new one is recorded.
@@ -3616,7 +3668,7 @@ class DownloadService {
             );
           }
           final finishedSize = await file.length();
-          await _registerFinished(
+          final finishedId = await _registerFinished(
             item,
             locator,
             finishedSize,
@@ -3626,14 +3678,16 @@ class DownloadService {
             recoveryGeneration: generation,
           );
           _checkRecovery(generation);
-          await _recordFinishedSidecar(
-            item.songId!,
-            locator,
-            finishedSize,
-            format,
-            treeUri: treeUri,
-            relativePath: relativePath,
-          );
+          if (finishedId != null) {
+            await _recordFinishedSidecar(
+              finishedId,
+              locator,
+              finishedSize,
+              format,
+              treeUri: treeUri,
+              relativePath: relativePath,
+            );
+          }
           _checkRecovery(generation);
           if (treeUri != null) await tryDeleteFile(File(path));
         } else {
@@ -4115,6 +4169,18 @@ class DownloadService {
       '${reason.name}${detail == null ? '' : ': $detail'}',
     );
     await _downloadQueueDao.writeFinishJournal(item.id, null);
+    // A server says "not found" also with a 200 error document. For an id
+    // that was joined away meanwhile it says nothing about the song.
+    if (!refused) {
+      final idNow = await _songIdNow(item);
+      if (idNow == null) return;
+      if (idNow != item.songId &&
+          (reason == DownloadFailureReason.notFound ||
+              reason == DownloadFailureReason.notAudio)) {
+        await _downloadQueueDao.updateStatus(item.id, DownloadStatus.queued);
+        return;
+      }
+    }
     // A refusal is not retried: a proxy may block an address that keeps asking.
     final retryable =
         !refused &&

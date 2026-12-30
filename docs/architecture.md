@@ -11161,8 +11161,11 @@ contract.
   clears) and transfers local mutation journals. If the canonical song already has a
   download-queue entry, remapping discards the old identity’s queue entries and
   keeps the canonical entry intact; otherwise it moves the old entries. A failed
-  canonical entry is the exception: a queued or paused old entry
-  replaces it. When both ids have unsent ListenBrainz feedback, the later one
+  canonical entry is the exception: a queued, paused or running old entry
+  replaces it. A download worker reads its queue row again before it acts on
+  it, so it files the finished download under the id the row names then,
+  asks a "not found" answer again under the new id, and discards its file when
+  the row is gone or the canonical song has a permanent download already. When both ids have unsent ListenBrainz feedback, the later one
   (`queuedAt`, then row id) is kept. The
   cache rows are read and the winner chosen inside the remap transaction: a
   complete permanent download always beats a rolling copy, whether or not its

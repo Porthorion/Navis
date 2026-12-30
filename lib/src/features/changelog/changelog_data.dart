@@ -1119,6 +1119,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A song joined to another one while it downloads keeps its download.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A Match Flow keeps its songs when the library is reset after the server gave them new ids.',
         type: ChangelogEntryType.fix,
       ),

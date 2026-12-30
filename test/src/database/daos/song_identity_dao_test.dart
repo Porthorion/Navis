@@ -321,7 +321,7 @@ void main() {
   const failed = DownloadStatus.failed;
   for (final (oldStatus, newStatus, oldWins) in [
     (queued, failed, true),
-    (running, failed, false),
+    (running, failed, true),
     (paused, failed, true),
     (failed, queued, false),
     (queued, queued, false),

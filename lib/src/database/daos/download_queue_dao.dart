@@ -63,6 +63,11 @@ class DownloadQueueDao extends DatabaseAccessor<NavisDatabase>
     return delete(downloadQueueTable).go();
   }
 
+  /// The row as it is now: a join moves it to another song under a worker.
+  Future<DownloadQueueTableData?> findById(int id) => (select(
+    downloadQueueTable,
+  )..where((t) => t.id.equals(id))).getSingleOrNull();
+
   /// Look up a queue item by [songId]. Returns `null` if not found.
   Future<DownloadQueueTableData?> findBySongId(String songId) {
     final query = select(downloadQueueTable)

@@ -538,12 +538,12 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
           winner: cacheChoice.winner,
         );
         // A canonical download job keeps its progress intact, except a failed
-        // one while the old id's job still waits. A running job finishes under
-        // the old id, so there the failed row must stay (#1842).
+        // one while the old id's job still waits or runs: its worker follows
+        // the row to the new id.
         await customUpdate(
           "DELETE FROM download_queue WHERE song_id = ? AND status = 'failed' "
           'AND EXISTS (SELECT 1 FROM download_queue WHERE song_id = ? '
-          "AND status IN ('queued', 'paused'))",
+          "AND status IN ('queued', 'paused', 'downloading'))",
           variables: [Variable<String>(canonicalId), Variable<String>(oldId)],
           updates: {downloadQueueTable},
         );
