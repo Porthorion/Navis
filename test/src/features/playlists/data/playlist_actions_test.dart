@@ -310,6 +310,45 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  test("a server delete drops only that playlist's queued work", () async {
+    await storeServerPlaylist();
+    await db.serverDao.saveServer(
+      ServerConfigTableCompanion.insert(
+        url: 'https://example.com',
+        username: 'alice',
+        apiVersion: '1.16.1',
+      ),
+    );
+    final serverId = (await db.serverDao.getActiveServer())!.id;
+    final kind = LibrarySyncPlanKind.targetedHydration.name;
+    String workKey(String id) =>
+        librarySyncTargetWorkKey(LibrarySyncTarget.playlist(id));
+    for (final id in ['p', 'other']) {
+      await db.librarySyncDao.enqueueWork(
+        serverId: serverId,
+        kind: kind,
+        entityId: workKey(id),
+        priority: 30,
+      );
+    }
+    when(() => api.deletePlaylist('p')).thenAnswer((_) async {});
+    await actions.delete(
+      PlaylistsTableData(
+        isLocal: false,
+        id: 'p',
+        name: 'Mix',
+        serverId: serverId,
+      ),
+    );
+    Future<Object?> queued(String id) => db.librarySyncDao.getWork(
+      serverId: serverId,
+      kind: kind,
+      entityId: workKey(id),
+    );
+    expect(await queued('p'), isNull);
+    expect(await queued('other'), isNotNull);
+  }, skip: !sqliteAvailable);
+
   test('a failed server delete keeps the stored playlist', () async {
     await storeServerPlaylist();
     final error = StateError('server failed');

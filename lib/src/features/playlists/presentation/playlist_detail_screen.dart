@@ -122,6 +122,12 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
   bool get _canEdit => _editable != null;
 
+  /// The last page built, shown again while the popped route animates out: a
+  /// row that vanishes then (this page's own delete) must not change it.
+  Widget? _page;
+
+  bool get _closing => ModalRoute.of(context)?.isActive == false;
+
   /// The first hydration has not answered within [kDetailHydrationTimeout]
   /// (a late answer still fills the page, as on the album page).
   bool _hydrationTimedOut = false;
@@ -161,6 +167,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (_closing) {
+      if (_page case final page?) return page;
+    }
     final l10n = AppLocalizations.of(context)!;
     final playlistAsync = ref.watch(playlistByIdProvider(widget.playlistId));
     final songsAsync = ref.watch(playlistSongsProvider(widget.playlistId));
@@ -186,7 +195,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
       playlistByIdProvider(widget.playlistId)
           .select((row) => row.asData?.value != null),
       (had, has) {
-        if ((had ?? false) && !has) _retryHydration();
+        if ((had ?? false) && !has && !_closing) _retryHydration();
       },
     );
 
@@ -281,7 +290,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             ref.invalidate(playlistDetailSyncProvider(widget.playlistId)),
       ),
     );
-    return Scaffold(
+    return _page = Scaffold(
       appBar: AppBar(
         title: Text(l10n.playlistDetailTitle),
         // Hidden once the playlist is known to be missing or failed to load.
