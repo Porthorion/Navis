@@ -391,6 +391,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
         status: ServerReachabilityStatus.offline,
         lastCheckedAt: now,
         lastErrorMessage: _toUserSafeError(error),
+        passwordRefused: error is SubsonicAuthException,
         consecutiveFailureCount: state.consecutiveFailureCount + 1,
       );
       _scheduleRetryTimer();

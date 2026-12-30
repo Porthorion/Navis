@@ -7,6 +7,7 @@ class ServerReachabilityState {
     this.lastOnlineAt,
     this.lastErrorMessage,
     this.consecutiveFailureCount = 0,
+    this.passwordRefused = false,
   });
 
   final ServerReachabilityStatus status;
@@ -15,12 +16,17 @@ class ServerReachabilityState {
   final String? lastErrorMessage;
   final int consecutiveFailureCount;
 
+  /// The last failed check was the server refusing the password (error 40).
+  /// Cleared with the error message.
+  final bool passwordRefused;
+
   ServerReachabilityState copyWith({
     ServerReachabilityStatus? status,
     DateTime? lastCheckedAt,
     DateTime? lastOnlineAt,
     String? lastErrorMessage,
     int? consecutiveFailureCount,
+    bool? passwordRefused,
     bool clearErrorMessage = false,
   }) {
     return ServerReachabilityState(
@@ -32,6 +38,8 @@ class ServerReachabilityState {
           : lastErrorMessage ?? this.lastErrorMessage,
       consecutiveFailureCount:
           consecutiveFailureCount ?? this.consecutiveFailureCount,
+      passwordRefused:
+          !clearErrorMessage && (passwordRefused ?? this.passwordRefused),
     );
   }
 }

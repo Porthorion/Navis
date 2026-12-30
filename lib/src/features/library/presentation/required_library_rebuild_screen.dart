@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/navis_icon.dart';
 import 'package:navis/src/common_widgets/onboarding_backdrop.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/sign_out_phase_text.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
@@ -116,7 +117,17 @@ class _RequiredLibraryRebuildScreenState
     final progress = running && total != null && total > 0 && processed != null
         ? (processed / total).clamp(0.0, 1.0)
         : null;
-    final status = _statusText(l10n, rebuild, sync, transition);
+    // Watched only during the wait, the one state it rewords.
+    final passwordRefused =
+        rebuild.status == RequiredLibraryRebuildStatus.waitingForNetwork &&
+        ref.watch(
+          serverReachabilityControllerProvider.select(
+            (server) => server.passwordRefused,
+          ),
+        );
+    final status = passwordRefused
+        ? l10n.requiredSyncPasswordRefused
+        : _statusText(l10n, rebuild, sync, transition);
     final isInitial =
         widget.reason == RequiredLibraryRebuildReason.initialLogin;
 

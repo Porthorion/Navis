@@ -274,6 +274,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Waiting to try again. Your library will finish loading by itself.';
 
   @override
+  String get requiredSyncPasswordRefused =>
+      'Your server did not accept your password. If you changed it, sign out below and sign in again.';
+
+  @override
   String get requiredSyncSignOut => 'Sign Out';
 
   @override

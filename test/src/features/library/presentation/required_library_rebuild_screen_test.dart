@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -22,6 +23,8 @@ import 'package:navis/src/features/onboarding/presentation/onboarding_provider.d
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+
+import '../../../../helpers/test_database.dart';
 
 class _StaticRequiredRebuildController
     extends RequiredLibraryRebuildController {
@@ -95,10 +98,17 @@ class _PhasedSignOut implements SignOutService {
   }
 }
 
+/// A static wait still asks the server check why: signed out, it stays idle.
+final _signedOut = serverConfigStateProvider.overrideWithValue(
+  const AsyncData(null),
+);
+
 Widget _testApp({
   _StaticRequiredRebuildController? setup,
   LibrarySyncState sync = const LibrarySyncState.idle(),
   List<Override> overrides = const [],
+  RequiredLibraryRebuildReason reason =
+      RequiredLibraryRebuildReason.initialLogin,
 }) {
   return ProviderScope(
     overrides: <Override>[
@@ -121,9 +131,7 @@ Widget _testApp({
       localizationsDelegates: navisLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       theme: ThemeData(colorSchemeSeed: Colors.indigo),
-      home: const RequiredLibraryRebuildScreen(
-        reason: RequiredLibraryRebuildReason.initialLogin,
-      ),
+      home: RequiredLibraryRebuildScreen(reason: reason),
     ),
   );
 }
@@ -144,7 +152,9 @@ void main() {
         status: RequiredLibraryRebuildStatus.waitingForNetwork,
       ),
     );
-    await tester.pumpWidget(_testApp(setup: setup, sync: endedRun));
+    await tester.pumpWidget(
+      _testApp(setup: setup, sync: endedRun, overrides: [_signedOut]),
+    );
     await tester.pump();
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -415,6 +425,91 @@ void main() {
     );
   }
 
+  for (final reason in [
+    RequiredLibraryRebuildReason.initialLogin,
+    RequiredLibraryRebuildReason.cacheUpgrade,
+  ]) {
+    testWidgets('${reason.name} says when the server refuses the password', (
+      tester,
+    ) async {
+      // A narrow phone with large text: the longer message must still fit.
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      var refused = true;
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await tester.pumpWidget(
+        _testApp(
+          reason: reason,
+          overrides: [
+            navisDatabaseProvider.overrideWithValue(database),
+            serverConfigStateProvider.overrideWithValue(
+              const AsyncData(
+                ServerConfigModel(
+                  id: 1,
+                  url: 'https://example.test',
+                  username: 'fixture',
+                  password: 'fixture',
+                  apiVersion: '1.16.1',
+                ),
+              ),
+            ),
+            pingServerProvider.overrideWithValue(() async {
+              if (refused) {
+                throw const SubsonicAuthException(message: 'Wrong password');
+              }
+              return '1.16.1';
+            }),
+            connectivityProvider.overrideWith((_) => const Stream.empty()),
+            reachabilityQuickRetryIntervalProvider.overrideWithValue(
+              const Duration(milliseconds: 1),
+            ),
+            reachabilityRetryIntervalProvider.overrideWithValue(
+              const Duration(seconds: 1),
+            ),
+            // Metered, so a resumed setup stops at the consent question
+            // instead of starting a real sync.
+            syncNetworkPolicyProvider.overrideWithValue(
+              resolveSyncNetworkPolicy(
+                networkType: NetworkType.cellular,
+                nativeMetered: true,
+                backgroundSyncUnmeteredOnly: true,
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      const refusedText =
+          'Your server did not accept your password. If you changed it, '
+          'sign out below and sign in again.';
+      const waitingText =
+          'Waiting for your server. This will continue by itself.';
+      expect(find.text(refusedText), findsOneWidget);
+      expect(find.text(waitingText), findsNothing);
+      expect(find.byKey(const ValueKey('requiredSyncRetry')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // The server accepts again: the next automatic check carries on.
+      refused = false;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(refusedText), findsNothing);
+      expect(find.text(waitingText), findsNothing);
+      expect(
+        find.byKey(const ValueKey('requiredSyncUseMobileData')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('offline required setup offers retry and cancel-and-sign-out', (
     tester,
   ) async {
@@ -423,7 +518,7 @@ void main() {
         status: RequiredLibraryRebuildStatus.waitingForNetwork,
       ),
     );
-    await tester.pumpWidget(_testApp(setup: setup));
+    await tester.pumpWidget(_testApp(setup: setup, overrides: [_signedOut]));
     await tester.pump();
 
     expect(find.text('Building Your Library'), findsOneWidget);

@@ -562,6 +562,12 @@ abstract class AppLocalizations {
   /// **'Waiting to try again. Your library will finish loading by itself.'**
   String get requiredSyncWaitingToRetry;
 
+  /// Status on the library setup screen, instead of the waiting message, while the server refuses the saved password. Setup continues by itself if the server accepts it again. The sign-out button below has two different labels, so do not name it.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server did not accept your password. If you changed it, sign out below and sign in again.'**
+  String get requiredSyncPasswordRefused;
+
   /// No description provided for @requiredSyncSignOut.
   ///
   /// In en, this message translates to:
