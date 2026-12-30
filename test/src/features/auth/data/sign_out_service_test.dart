@@ -15,6 +15,9 @@ import 'package:navis/src/features/library/presentation/library_sync_provider.da
 import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
+import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:logger/logger.dart';
 import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -706,6 +709,201 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    group('the list of downloaded files', () {
+      late Directory root;
+      late File index;
+
+      setUp(() {
+        root = Directory('${tmpDir.path}/audio/permanent')
+          ..createSync(recursive: true);
+        index = File('${root.path}/$permanentDownloadManifestFileName');
+      });
+
+      Future<File> download(
+        String relativePath, {
+        Directory? folder,
+        bool cached = false,
+      }) async {
+        final target = folder ?? root;
+        final file = File('${target.path}/$relativePath')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('audio');
+        await PermanentDownloadImportService(
+          cacheDao: database.cacheDao,
+          libraryDao: database.libraryDao,
+          readProfileIdentity: () => 'profile',
+        ).recordDownloaded(
+          root: target,
+          file: file,
+          songId: relativePath,
+          format: 'flac',
+        );
+        if (cached) {
+          await database.cacheDao.upsertCachedTrack(
+            _cachedTrack(relativePath, file.path),
+          );
+        }
+        return file;
+      }
+
+      Set<String> rows() {
+        final db = sqlite3.open(index.path);
+        try {
+          return {
+            for (final row in db.select(
+              'SELECT relative_path FROM download_records',
+            ))
+              row['relative_path'] as String,
+          };
+        } finally {
+          db.close();
+        }
+      }
+
+      Future<void> reset([Future<Directory> Function()? readRoot]) =>
+          ServerDataResetService(
+            database: database,
+            cacheManager: RollingCacheManager(
+              cacheDao: database.cacheDao,
+              readSupportDirectory: () async => tmpDir,
+            ),
+            readDefaultDownloadRoot: readRoot ?? () async => root,
+          ).reset();
+
+      test('goes with the files a wipe deletes', () async {
+        final file = await download('Artist/Song.flac', cached: true);
+
+        await reset();
+
+        expect(file.existsSync(), isFalse);
+        expect(index.existsSync(), isFalse);
+        // The folder is named after the artist.
+        expect(root.listSync(), isEmpty);
+      }, skip: !sqliteAvailable);
+
+      test('takes the empty folders along, and only those', () async {
+        Directory('${root.path}/Artist/Album').createSync(recursive: true);
+        File('${root.path}/Other/Stays.flac')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('audio');
+        final mine = Directory('${tmpDir.path}/mine/Album')
+          ..createSync(recursive: true);
+        if (!Platform.isWindows) {
+          Link('${root.path}/Linked').createSync(mine.parent.path);
+        }
+
+        await reset();
+
+        expect(Directory('${root.path}/Artist').existsSync(), isFalse);
+        expect(File('${root.path}/Other/Stays.flac').existsSync(), isTrue);
+        expect(mine.existsSync(), isTrue);
+      }, skip: !sqliteAvailable);
+
+      test('keeps the row of a file it may not look at', () async {
+        final file = await download('Artist/Song.flac');
+        Process.runSync('chmod', ['000', file.parent.path]);
+        addTearDown(() => Process.runSync('chmod', ['755', file.parent.path]));
+
+        await reset();
+
+        expect(rows(), {'Artist/Song.flac'});
+      }, skip: !sqliteAvailable || Platform.isWindows);
+
+      test('of an earlier sign-out goes without any cached track', () async {
+        (await download('Artist/Song.flac')).deleteSync();
+
+        await reset();
+
+        expect(index.existsSync(), isFalse);
+      }, skip: !sqliteAvailable);
+
+      test('keeps only the rows of files that stay', () async {
+        const gone = 'Zanzibar Artist/Quixotic Nightfall Serenade.flac';
+        final removed = await download(gone, cached: true);
+        // Written again, as a repeat download is: no old copy may stay.
+        await download(gone);
+        await download('Other/Stays.flac');
+        // An older build's key on Windows, with its separator.
+        await download('Old/Kept.flac');
+        final db = sqlite3.open(index.path);
+        db.execute(
+          r"UPDATE download_records SET relative_path = 'Old\Kept.flac' "
+          "WHERE relative_path = 'Old/Kept.flac'",
+        );
+        // A library's worth of rows: pages split, and a split leaves copies
+        // that deleting the row does not reach.
+        db.execute('BEGIN');
+        for (var i = 0; i < 400; i++) {
+          db.execute(
+            "INSERT INTO download_records VALUES (?, 'id', 'p', 1, 'flac', 1)",
+            ['Zanzibar Artist/Quixotic ${i * 151 % 400} of a long title.flac'],
+          );
+        }
+        db
+          ..execute('COMMIT')
+          ..close();
+
+        await reset();
+
+        expect(removed.existsSync(), isFalse);
+        expect(rows(), {'Other/Stays.flac', r'Old\Kept.flac'});
+        final bytes = String.fromCharCodes(index.readAsBytesSync());
+        expect(bytes, isNot(contains('Quixotic')));
+        expect(bytes, isNot(contains('Zanzibar')));
+      }, skip: !sqliteAvailable);
+
+      test('in a folder of the user is left as it is', () async {
+        final folder = Directory('${tmpDir.path}/My Music')..createSync();
+        final file = await download('Artist/Song.flac', folder: folder);
+        final own = File('${folder.path}/$permanentDownloadManifestFileName');
+        final before = own.readAsBytesSync();
+
+        await reset();
+
+        expect(file.existsSync(), isTrue);
+        expect(own.readAsBytesSync(), before);
+      }, skip: !sqliteAvailable);
+
+      test('is not created where there is none', () async {
+        root.deleteSync();
+
+        await reset(
+          PermanentDownloadPathResolver(
+            readCustomDownloadFolderEnabled: () => false,
+            readCustomDownloadFolderPath: () => null,
+            readApplicationSupportDirectory: () async => tmpDir,
+            isIOS: false,
+          ).defaultRoot,
+        );
+
+        expect(root.existsSync(), isFalse);
+      }, skip: !sqliteAvailable);
+
+      test('that is damaged does not stop the wipe', () async {
+        index.writeAsStringSync(
+          'not a database, long enough to be read as one',
+        );
+        var covers = 0;
+
+        await ServerDataResetService(
+          database: database,
+          readDefaultDownloadRoot: () async => root,
+          clearCoverArt: () async => covers++,
+        ).reset();
+
+        expect(covers, 1);
+        expect(index.existsSync(), isTrue);
+      }, skip: !sqliteAvailable);
+
+      test('stays for a step that ran out of time', () async {
+        (await download('Artist/Song.flac')).deleteSync();
+
+        await forgetMissingIndexedDownloads(root, abandoned: () => true);
+
+        expect(rows(), isEmpty);
+      }, skip: !sqliteAvailable);
+    });
 
     test('a wipe whose server delete fails still signs out', () async {
       await _seedAuthenticatedData(

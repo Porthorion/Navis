@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
@@ -10,6 +11,7 @@ import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
+import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
 import 'package:navis/src/features/downloads/presentation/auto_download_starred_dispatch_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
@@ -78,6 +80,7 @@ final serverDataResetServiceProvider = Provider<ServerDataResetService>((ref) {
   return ServerDataResetService(
     database: ref.watch(navisDatabaseProvider),
     cacheManager: ref.watch(rollingCacheManagerProvider),
+    readDefaultDownloadRoot: ref.watch(defaultDownloadRootProvider),
     // Download artwork is Navis-owned and belongs to the server's downloads.
     clearCoverArt: () async {
       await ref.read(clearCoverArtCachesProvider)();
@@ -578,6 +581,7 @@ class ServerDataResetService {
   new({
     required this._database,
     this._clearCoverArt,
+    this._readDefaultDownloadRoot,
     RollingCacheManager? cacheManager,
   }) : _cacheManager =
            cacheManager ?? RollingCacheManager(cacheDao: _database.cacheDao);
@@ -585,6 +589,7 @@ class ServerDataResetService {
   final NavisDatabase _database;
   final RollingCacheManager _cacheManager;
   final Future<void> Function()? _clearCoverArt;
+  final Future<Directory> Function()? _readDefaultDownloadRoot;
 
   /// [fenceSync] also fences every sync run as the first statement of the
   /// wipe transaction, so a run that outlived the sign-out fence cannot write
@@ -642,6 +647,16 @@ class ServerDataResetService {
       await _database.serverDao.clearSyncTimestamps();
       return tracks;
     });
+    // App storage only: a folder of the user's keeps its files, folders and
+    // index.
+    Directory? root;
+    try {
+      root = await _readDefaultDownloadRoot?.call();
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Default download folder is unknown: ${error.runtimeType}.',
+      );
+    }
     var kept = 0;
     for (final track in cachedTracks) {
       // A download outside app storage is in a folder of the user's, the
@@ -669,10 +684,42 @@ class ServerDataResetService {
     if (kept > 0) {
       AppLogger.info('Server reset kept $kept file(s) in the user folder.');
     }
+    if (root != null) {
+      await forgetMissingIndexedDownloads(root, abandoned: abandoned);
+      await _removeEmptyFolders(root, abandoned: abandoned);
+    }
     try {
       await _clearCoverArt?.call();
     } on Object catch (error) {
       AppLogger.warning('Server cover-art reset failed: ${error.runtimeType}.');
+    }
+  }
+
+  /// The folders below [root] are named after artists and albums. Links are
+  /// not followed; a folder that holds anything stays.
+  Future<void> _removeEmptyFolders(
+    Directory root, {
+    bool Function()? abandoned,
+  }) async {
+    try {
+      final folders = <Directory>[
+        await for (final entry in root.list(
+          recursive: true,
+          followLinks: false,
+        ))
+          if (entry is Directory) entry,
+      ]..sort((a, b) => b.path.length.compareTo(a.path.length));
+      for (final folder in folders) {
+        // A session that signed in meanwhile may just have made it.
+        if (abandoned?.call() ?? false) return;
+        try {
+          await folder.delete();
+        } on FileSystemException {
+          // Not empty, or locked (Windows).
+        }
+      }
+    } on FileSystemException catch (error) {
+      AppLogger.warning('Empty folder cleanup failed: ${error.runtimeType}.');
     }
   }
 }

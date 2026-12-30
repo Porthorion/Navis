@@ -66,23 +66,26 @@ class PermanentDownloadPathResolver {
     }
   }
 
+  /// Where [resolveDefaultRoot] is, without creating it.
+  Future<Directory> defaultRoot() async => _isIOS
+      ? Directory(
+          p.join(
+            (await _readApplicationDocumentsDirectory()).path,
+            'Downloads',
+          ),
+        )
+      : Directory(
+          p.join(
+            (await _readApplicationSupportDirectory()).path,
+            'audio',
+            'permanent',
+          ),
+        );
+
   /// `<support>/audio/permanent`; on iOS `<Documents>/Downloads`, which the
   /// Files app shows (On My iPhone > Navis) and which stays out of backups.
   Future<Directory> resolveDefaultRoot() async {
-    final directory = _isIOS
-        ? Directory(
-            p.join(
-              (await _readApplicationDocumentsDirectory()).path,
-              'Downloads',
-            ),
-          )
-        : Directory(
-            p.join(
-              (await _readApplicationSupportDirectory()).path,
-              'audio',
-              'permanent',
-            ),
-          );
+    final directory = await defaultRoot();
     // Keep metadata access asynchronous so storage latency cannot stall UI.
     // ignore: avoid_slow_async_io
     final created = !await directory.exists();

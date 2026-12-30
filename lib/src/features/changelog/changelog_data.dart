@@ -270,6 +270,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Sign Out and Clear Local Data now also clears the list Navis keeps of the downloaded files it removes, which names their artists, albums and songs.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'If Android refuses the playback notification when music starts from a headset or car, Navis now tries again while it plays, so the notification comes back once Android allows it, for example after you open the app.',
         type: ChangelogEntryType.fix,
         platforms: <ChangelogPlatform>{ChangelogPlatform.android},

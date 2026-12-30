@@ -11620,7 +11620,11 @@ download naming throws when all 100 collision candidates are occupied.
 6. A custom permanent-download root is user-owned: Navis records known files
    in its root `.navis-downloads.sqlite` sidecar and can adopt existing files
    only after an explicit preview/confirmation. The sidecar maps relative file
-   paths to a profile fingerprint and song ID. Paths inside a download folder
+   paths to a profile fingerprint and song ID. The default download folder has
+   the same sidecar: Sign Out and Clear Local Data drops its rows for files
+   that are gone and deletes it with the last row
+   (`forgetMissingIndexedDownloads`); a custom folder's sidecar is left alone.
+   Paths inside a download folder
    are compared by key (`DownloadRootIdentity`): the path relative to the
    folder with `/` separators, reached through either the configured or the
    link-resolved spelling of the folder, and case-insensitive on Windows only.
