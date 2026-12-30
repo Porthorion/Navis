@@ -15,6 +15,7 @@ import 'package:navis/src/features/auth/presentation/server_reachability_provide
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/damaged_database_fakes.dart';
@@ -201,6 +202,9 @@ ProviderContainer _containerFor(
     overrides: [
       navisDatabaseProvider.overrideWithValue(database),
       syncIntervalMinutesProvider.overrideWithValue(60),
+      appSettingsProvider.overrideWith(
+        (_) => Stream.value(const AppSettingsModel.defaults()),
+      ),
       syncIntervalDurationProvider.overrideWithValue(const Duration(hours: 1)),
       serverConfigStateProvider.overrideWithValue(
         AsyncData<ServerConfigModel?>(_server),

@@ -453,6 +453,9 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   /// The retry of a stale run when automatic sync is off.
   Timer? _staleRetryTimer;
   int _automaticScheduleEpoch = 0;
+
+  /// A stored check time was read before the settings that limit it loaded.
+  bool _checkTimeUnlimited = false;
   final Set<Future<void>> _syncStateTasks = {};
   StreamSubscription<int>? _pendingWorkCountSub;
   StreamSubscription<int>? _pendingHydrationCountSub;
@@ -557,8 +560,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       if (!previous.loaded && next.loaded) {
         // App settings hydrate asynchronously. That first value is not a user
         // changing their preference and must not erase a server's persisted
-        // deadline. One read before it was not limited: read it again.
-        _schedulePeriodicSync(next.minutes);
+        // deadline. The timer needs it only if it was armed for another
+        // interval, or for a time that could not be limited yet.
+        if (_checkTimeUnlimited || previous.minutes != next.minutes) {
+          _schedulePeriodicSync(next.minutes);
+        }
       } else if (previous.minutes != next.minutes) {
         _onSyncIntervalChanged(next.minutes);
       }
@@ -1869,8 +1875,9 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // before the settings load: until then [interval] is only the default.
     // Read here: [interval] may be the default from before the settings loaded.
     final latest = now.add(ref.read(syncIntervalDurationProvider) ?? interval);
-    if (next.isAfter(latest) && ref.read(appSettingsProvider).hasValue) {
-      next = latest;
+    if (next.isAfter(latest)) {
+      _checkTimeUnlimited = !ref.read(appSettingsProvider).hasValue;
+      if (!_checkTimeUnlimited) next = latest;
     }
     if (next == existing) return next;
     await _writeNextAutomaticCheck(serverId, config!, next);

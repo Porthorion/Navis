@@ -9,6 +9,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/run_outside_widget_build.dart';
 
@@ -60,6 +61,9 @@ void main() {
       container = ProviderContainer(
         overrides: [
           syncIntervalMinutesProvider.overrideWithValue(0),
+          appSettingsProvider.overrideWith(
+            (_) => Stream.value(const AppSettingsModel.defaults()),
+          ),
           navisDatabaseProvider.overrideWithValue(database),
           requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
           serverConfigStateProvider.overrideWith(
