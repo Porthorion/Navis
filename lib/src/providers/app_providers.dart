@@ -1434,6 +1434,17 @@ final annotationSyncDispatcherProvider = Provider<AnnotationSyncDispatcher>((
       return '${config.id}|${config.url}|${config.username}';
     },
     canConnect: () => ref.read(networkTypeProvider) != NetworkType.offline,
+    // Nothing pings while online, so ask: a server that really is away goes
+    // offline, and coming back releases what waits. Neither waits on the other.
+    onUnreachable: () {
+      if (ref.mounted &&
+          ref.read(serverReachabilityControllerProvider).status ==
+              ServerReachabilityStatus.online) {
+        unawaited(
+          ref.read(serverReachabilityControllerProvider.notifier).retryNow(),
+        );
+      }
+    },
   );
   // Isolated diagnostics never transmit copied user annotations to a server.
   if (!const bool.fromEnvironment('NAVIS_SYNC_DIAGNOSTICS') ||

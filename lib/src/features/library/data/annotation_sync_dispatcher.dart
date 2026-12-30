@@ -20,6 +20,7 @@ class AnnotationSyncDispatcher {
     required this._sourceFor,
     required this._readAccountIdentity,
     required this._canConnect,
+    this._onUnreachable,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -27,6 +28,8 @@ class AnnotationSyncDispatcher {
   final SourceFor _sourceFor;
   final Future<String?> Function() _readAccountIdentity;
   final bool Function() _canConnect;
+  // Once per pass, after a row could not reach its server. Must not block.
+  final void Function()? _onUnreachable;
   final DateTime Function() _now;
   StreamSubscription<List<StarSyncQueueTableData>>? _subscription;
   Timer? _timer;
@@ -151,6 +154,9 @@ class AnnotationSyncDispatcher {
   Future<void> _drainOwned(String owner, bool Function() stillOwned) async {
     // Servers that cannot take another row in this pass.
     final stopped = <SubsonicApiClient>{};
+    // Gateway errors in a row per server.
+    final gatewayErrors = <SubsonicApiClient, int>{};
+    var reported = false;
     // Bound one wake-up; a persisted remainder is picked up by the timer.
     for (
       var count = 0;
@@ -198,6 +204,7 @@ class AnnotationSyncDispatcher {
             cancelToken: token,
           );
         }
+        gatewayErrors.remove(client);
         if (_disposed ||
             !identical(client, _sourceFor(entry.itemId)) ||
             account != await _readAccountIdentity()) {
@@ -215,13 +222,23 @@ class AnnotationSyncDispatcher {
           return;
         }
         final authentication = error is SubsonicAuthException;
-        // A 502-504 without a Subsonic answer is a proxy whose server is away.
-        // A Retry-After is the server's own wait and is kept.
-        final unreachable =
-            error is SubsonicConnectionException ||
-            (error is SubsonicGenericException &&
-                const {502, 503, 504}.contains(error.code) &&
-                error.retryAt == null);
+        // These without a Subsonic answer are a proxy (520-530: Cloudflare)
+        // whose server is away. A Retry-After is the server's own wait.
+        final gateway =
+            error is SubsonicGenericException &&
+            const {
+              502,
+              503,
+              504,
+              520,
+              521,
+              522,
+              523,
+              524,
+              530,
+            }.contains(error.code) &&
+            error.retryAt == null;
+        final unreachable = error is SubsonicConnectionException || gateway;
         final delay = authentication
             ? const Duration(days: 1)
             : Duration(
@@ -250,7 +267,16 @@ class AnnotationSyncDispatcher {
         )) {
           return;
         }
-        if (authentication || unreachable) {
+        if (unreachable && !reported) {
+          reported = true;
+          _onUnreachable?.call();
+        }
+        // One gateway error may be that row's own; three in a row are not.
+        if (authentication ||
+            error is SubsonicConnectionException ||
+            (gateway &&
+                (gatewayErrors[client] = (gatewayErrors[client] ?? 0) + 1) >=
+                    3)) {
           stopped.add(client);
         }
       } finally {
