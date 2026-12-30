@@ -52,6 +52,10 @@ bool isTransientProviderError(Object error) => switch (error) {
 /// A failure while the status still says online asks for one check: with a
 /// single address nothing else pings then, so an outage only this list noticed
 /// would never end in a change to online.
+///
+/// Accepted limits: there is one reload per change to online (so a server whose
+/// ping answers before its lists do keeps the error), and a failure that joins
+/// a ping started before the outage gets no check of its own.
 Future<T> reloadWhenServerReturns<T>(Ref ref, Future<T> Function() load) async {
   var failed = false;
   var returned = false;
@@ -68,7 +72,7 @@ Future<T> reloadWhenServerReturns<T>(Ref ref, Future<T> Function() load) async {
       final status = ref.read(serverReachabilityControllerProvider).status;
       if (status != ServerReachabilityStatus.online) return;
       unawaited(
-        ref.read(serverReachabilityControllerProvider.notifier).retryNow(),
+        ref.read(serverReachabilityControllerProvider.notifier).joinCheck(),
       );
     }),
   );

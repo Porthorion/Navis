@@ -941,7 +941,7 @@ file): a load that failed transiently runs again once on each change of
 `serverReachabilityControllerProvider` to online, also when it only fails
 after that change. Loaded lists and errors the server returned stay. A
 transient failure while the status is still online asks the controller for one
-check (`retryNow`, which joins a running one), because with a single address
+check (`joinCheck`, which joins a running one), because with a single address
 nothing else pings then.
 
 ### Authentication, initial catalog, and teardown

@@ -15,6 +15,7 @@ import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
@@ -24,6 +25,7 @@ import 'package:navis/src/features/library/presentation/library_sync_provider.da
 import 'package:navis/src/features/library/presentation/radio_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/providers/provider_retry.dart';
+import 'package:navis/src/utils/connectivity.dart';
 
 import '../../../../helpers/test_theme.dart';
 
@@ -44,9 +46,6 @@ class _Reachability extends ServerReachabilityController {
 
   void set(ServerReachabilityStatus status) =>
       state = state.copyWith(status: status);
-
-  @override
-  Future<void> retryNow() async {}
 
   /// Another good ping: a new state with the same status.
   void ping() => state = state.copyWith(lastOnlineAt: DateTime.now());
@@ -113,11 +112,19 @@ final _serverLists = <FutureProvider<List<Object>>>[
   radioStationsProvider,
 ];
 
-/// The real reachability controller for a server with one address. [down] is
-/// what the ping and every list request fail with; [listError] fails only the
-/// lists.
-class _OneAddress {
-  new() {
+const ServerFingerprint _fingerprint = (
+  type: 'navidrome',
+  serverVersion: '0.53.3',
+  openSubsonic: true,
+  version: null,
+  error: null,
+);
+
+/// The real reachability controller for a server with one address, or with a
+/// home address too. [down] is what the ping and every list request fail with,
+/// and no address answers then; [listError] fails only the lists.
+class _RealServer {
+  new({bool twoAddresses = false}) {
     Future<T> answer<T>(T value) async {
       requests++;
       await hold?.future;
@@ -140,16 +147,30 @@ class _OneAddress {
         subsonicApiProvider.overrideWithValue(api),
         librarySyncControllerProvider.overrideWith(_SyncController.new),
         serverConfigStateProvider.overrideWithValue(
-          const AsyncData(
+          AsyncData(
             ServerConfigModel(
               url: 'https://music.example',
+              alternateUrl: twoAddresses ? 'http://192.168.1.2:4533' : null,
+              alternateIsInternal: twoAddresses,
               username: 'u',
               password: 'p',
               apiVersion: '1.16.1',
               useLegacyAuth: false,
+              capabilitiesJson: withStoredServerFingerprint(null, _fingerprint),
             ),
           ),
         ),
+        networkTypeProvider.overrideWithValue(NetworkType.wifi),
+        serverAddressProbeProvider.overrideWithValue((
+          url,
+          auth, {
+          required connect,
+          required receive,
+          expected,
+        }) async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          return down == null ? _fingerprint : null;
+        }),
         connectivityProvider.overrideWith(
           (_) => const Stream<List<ConnectivityResult>>.empty(),
         ),
@@ -236,7 +257,7 @@ void main() {
       testWidgets('an outage only a list noticed ends in a reload: $name', (
         tester,
       ) async {
-        final server = _OneAddress();
+        final server = _RealServer();
         await _settle(tester);
         expect(server.status, ServerReachabilityStatus.online);
         server.down = error;
@@ -266,7 +287,7 @@ void main() {
     testWidgets('a list the server keeps failing gives no loop', (
       tester,
     ) async {
-      final server = _OneAddress();
+      final server = _RealServer();
       await _settle(tester);
       server
         ..pings = 0
@@ -287,7 +308,7 @@ void main() {
     testWidgets('lists failing together share one running check', (
       tester,
     ) async {
-      final server = _OneAddress();
+      final server = _RealServer();
       await _settle(tester);
       server
         ..pings = 0
@@ -307,7 +328,7 @@ void main() {
     testWidgets('a list disposed before it fails asks for no check', (
       tester,
     ) async {
-      final server = _OneAddress();
+      final server = _RealServer();
       await _settle(tester);
       server
         ..pings = 0
@@ -323,6 +344,50 @@ void main() {
 
       expect(server.pings, 0);
     });
+  });
+
+  group('with two addresses', () {
+    for (final (name, outage, goesOffline) in <(String, Duration, bool)>[
+      ('a two second blip never shows as offline', Duration(seconds: 2), false),
+      (
+        'an outage goes offline and ends in a reload',
+        Duration(minutes: 1),
+        true,
+      ),
+    ]) {
+      testWidgets(name, (tester) async {
+        final server = _RealServer(twoAddresses: true);
+        await _settle(tester);
+        expect(server.status, ServerReachabilityStatus.online);
+        final statuses = <ServerReachabilityStatus>[];
+        server.container.listen(
+          serverReachabilityControllerProvider.select((state) => state.status),
+          (_, status) => statuses.add(status),
+        );
+        server.down = const SubsonicConnectionException('away');
+        for (final list in _serverLists) {
+          server.container.listen(list, (_, _) {});
+        }
+        await tester.pump();
+        await tester.pump(outage);
+        server.down = null;
+        await tester.pump(const Duration(seconds: 31));
+        await _settle(tester);
+
+        expect(
+          statuses.contains(ServerReachabilityStatus.offline),
+          goesOffline,
+          reason: '$statuses',
+        );
+        expect(server.status, ServerReachabilityStatus.online);
+        for (final list in _serverLists) {
+          final value = server.container.read(list);
+          expect(value.hasError, isFalse);
+          expect(value.hasValue, isTrue);
+        }
+        server.container.dispose();
+      });
+    }
   });
 
   group('a list that failed while the server was away', () {
