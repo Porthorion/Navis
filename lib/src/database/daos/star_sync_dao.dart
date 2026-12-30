@@ -14,6 +14,12 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
 
   static const dispatchLeaseTtl = Duration(minutes: 1);
 
+  /// The longest waits stored after a failed send. Only a server's own
+  /// Retry-After may be longer, stored as [retryAfterFailure].
+  static const maxRetryWait = Duration(hours: 1);
+  static const authenticationRetryWait = Duration(days: 1);
+  static const retryAfterFailure = 'retryAfter';
+
   Future<bool> acquireDispatchLease(String owner, DateTime now) =>
       transaction(() async {
         await customStatement(
@@ -307,6 +313,22 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
   /// The second name is what earlier builds stored.
   Future<void> releaseConnectionFailures() =>
       _releaseFailures(const ['connection', 'SubsonicConnectionException']);
+
+  /// A clock set back stretches a stored wait: one further ahead than its
+  /// maximum is due again. The error type stays.
+  Future<void> releaseStretchedWaits(DateTime now) async {
+    await (update(starSyncQueueTable)..where(
+          (t) =>
+              (t.lastErrorType.equals('authentication') &
+                  t.notBefore.isBiggerThanValue(
+                    now.add(authenticationRetryWait),
+                  )) |
+              (t.lastErrorType.isNotValue('authentication') &
+                  t.lastErrorType.isNotValue(retryAfterFailure) &
+                  t.notBefore.isBiggerThanValue(now.add(maxRetryWait))),
+        ))
+        .write(const StarSyncQueueTableCompanion(notBefore: Value(null)));
+  }
 
   Future<void> _releaseFailures(List<String> errorTypes) async {
     await (update(

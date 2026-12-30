@@ -84,6 +84,9 @@ class AnnotationSyncDispatcher {
   }
 
   Future<void> _drain() async {
+    if (_disposed) return;
+    // Before anything that returns early: a stretched row is never due.
+    await _dao.releaseStretchedWaits(_now());
     if (_disposed || !_canConnect()) return;
     if (await _next(const {}) == null || _disposed) return;
     if (await _readAccountIdentity() == null || _disposed) return;
@@ -240,13 +243,17 @@ class AnnotationSyncDispatcher {
             error.retryAt == null;
         final unreachable = error is SubsonicConnectionException || gateway;
         final delay = authentication
-            ? const Duration(days: 1)
+            ? StarSyncDao.authenticationRetryWait
             : Duration(
                 seconds: math.min(
-                  3600,
+                  StarSyncDao.maxRetryWait.inSeconds,
                   15 * (1 << math.min(entry.attemptCount, 8)),
                 ),
               );
+        final now = _now();
+        final asked = error is SubsonicApiException ? error.retryAt : null;
+        final longRetryAfter =
+            asked != null && asked.isAfter(now.add(StarSyncDao.maxRetryWait));
         if (!await _dao.withDispatchLease(
           owner,
           _now(),
@@ -256,13 +263,12 @@ class AnnotationSyncDispatcher {
                 ? 'authentication'
                 : unreachable
                 ? 'connection'
+                : longRetryAfter
+                ? StarSyncDao.retryAfterFailure
                 : error.runtimeType.toString(),
-            retryAt:
-                error is SubsonicApiException &&
-                    error.retryAt != null &&
-                    error.retryAt!.isAfter(_now().add(delay))
-                ? error.retryAt!
-                : _now().add(delay),
+            retryAt: asked != null && asked.isAfter(now.add(delay))
+                ? asked
+                : now.add(delay),
           ),
         )) {
           return;

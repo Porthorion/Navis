@@ -389,7 +389,9 @@ is reported as for any song.
   one foreground one-shot timer that re-arms from that value; startup,
   reconnect, resume, and UI reconstruction only ask whether the deadline is
   due. They do not create independent periodic schedules. Manual checks and
-  repairs bypass this automatic deadline. Engine progress and results never
+  repairs bypass this automatic deadline. A stored deadline further ahead than
+  the chosen interval (a clock set back) is shortened to one interval from now,
+  once the settings have loaded. Engine progress and results never
   carry it: one controller helper persists schedule changes and updates
   session-matching status; the controller keeps it on progress frames and,
   after every catalog run, reloads both `next_automatic_check_at` and the failure
@@ -12522,7 +12524,10 @@ queued and are released on session change. Rows that could not reach their
 server (a connection failure, or a 502/503/504/520-524/530 without Retry-After)
 are released when it comes online again or the active address changes, so a like
 does not sit out its backoff; other errors remain retryable rather than silently
-dropping intent. Because nothing pings while online, such a failure asks the
+dropping intent. No stored wait outlasts its normal maximum, so a clock set back cannot
+stretch it: each pass makes a row due when it waits more than an hour, or a day
+after an authentication failure. A server's `Retry-After` beyond an hour is kept
+as sent. Because nothing pings while online, such a failure asks the
 reachability controller for one check per pass. A connection failure ends that
 server's pass; gateway errors end it only after three in a row. Each acknowledgement checks client/account
 identity. A like, rating or server play goes only to the server that owns its

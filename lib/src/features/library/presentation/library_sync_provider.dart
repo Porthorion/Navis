@@ -544,6 +544,15 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         }
       }),
     );
+    // A deadline read before the settings loaded was not limited.
+    ref.listen<bool>(appSettingsProvider.select((s) => s.hasValue), (
+      previous,
+      loaded,
+    ) {
+      if (previous == false && loaded) {
+        _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
+      }
+    });
     ref.listen<int>(syncIntervalMinutesProvider, (previous, next) {
       // App settings hydrate asynchronously. That first value is not a user
       // changing their preference and must not erase a server's persisted
@@ -1850,12 +1859,18 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     final dao = ref.read(navisDatabaseProvider).librarySyncDao;
     final persisted = await dao.getOrCreateState(serverId);
     final existing = persisted.nextAutomaticCheckAt;
-    if (existing != null) {
-      return existing;
-    }
+    if (!ref.mounted) return existing;
     final now = DateTime.now().toUtc();
     final anchor = persisted.lastCheckedAt ?? config?.lastSynced;
-    final next = anchor == null ? now : anchor.add(interval);
+    var next = existing ?? (anchor == null ? now : anchor.add(interval));
+    // A clock set back leaves a time further ahead than the interval. Not
+    // before the settings load: until then [interval] is only the default.
+    // Read here: [interval] may be the default from before the settings loaded.
+    final latest = now.add(ref.read(syncIntervalDurationProvider) ?? interval);
+    if (next.isAfter(latest) && ref.read(appSettingsProvider).hasValue) {
+      next = latest;
+    }
+    if (next == existing) return next;
     await _writeNextAutomaticCheck(serverId, config!, next);
     return next;
   }

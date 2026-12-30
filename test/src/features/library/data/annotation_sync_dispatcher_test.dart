@@ -733,6 +733,85 @@ void main() {
     });
   });
 
+  group('a clock set back', () {
+    Future<StarSyncQueueTableData> queued() async =>
+        (await db.starSyncDao.getPendingActions()).single;
+
+    // Fails a like [times] in a row, each try when its wait ends.
+    Future<void> failLike({int times = 1, int code = 0}) async {
+      await db.starSyncDao.setStarred(
+        itemId: 's',
+        itemType: 'song',
+        liked: true,
+      );
+      errorCode = code;
+      for (var i = 0; i < times; i++) {
+        if (i > 0) now = (await queued()).notBefore!;
+        await dispatcher.flush();
+      }
+      errorCode = null;
+      requests.clear();
+    }
+
+    for (final (name, times, code, back) in [
+      ('an hour-long wait, an hour', 10, 0, const Duration(hours: 1)),
+      ('an hour-long wait, a day', 10, 0, const Duration(days: 1)),
+      ('a refused password, a day', 1, 40, const Duration(days: 1)),
+    ]) {
+      test('$name back: the like is not held longer', () async {
+        await failLike(times: times, code: code);
+        now = now.subtract(back);
+
+        await dispatcher.flush();
+
+        expect(requests, hasLength(1));
+        expect(await db.starSyncDao.getPendingActions(), isEmpty);
+      });
+    }
+
+    test('a restart also sends a stretched like', () async {
+      await failLike();
+      dispatcher.dispose();
+      now = now.subtract(const Duration(days: 1));
+
+      dispatcher = AnnotationSyncDispatcher(
+        dao: db.starSyncDao,
+        sourceFor: onlySource(() => client),
+        readAccountIdentity: () async => account,
+        canConnect: () => true,
+        now: () => now,
+      )..start();
+      await _until(() => requests.isNotEmpty);
+      await dispatcher.flush();
+
+      expect(requests, hasLength(1));
+    });
+
+    test('a refused password keeps its day', () async {
+      await failLike(code: 40);
+      now = now.add(const Duration(hours: 1));
+
+      await dispatcher.flush();
+
+      expect(requests, isEmpty);
+      expect((await queued()).notBefore!.difference(now).inHours, 23);
+    });
+
+    test('a long Retry-After is still respected', () async {
+      httpStatus = 503;
+      retryAfter = HttpDate.format(now.add(const Duration(hours: 2)));
+      await failLike();
+      httpStatus = null;
+      final waiting = (await queued()).notBefore;
+      now = now.subtract(const Duration(days: 1));
+
+      await dispatcher.flush();
+
+      expect(requests, isEmpty);
+      expect((await queued()).notBefore, waiting);
+    });
+  });
+
   group('with the app wiring', () {
     var down = false;
     late ProviderContainer app;
