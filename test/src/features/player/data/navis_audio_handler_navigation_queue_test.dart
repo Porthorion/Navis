@@ -6832,6 +6832,128 @@ void main() {
       }
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
+
+  group('a manual relink of a queued song (#1837)', () {
+    Future<List<String>> saved(NavisDatabase database) async => [
+      for (final row
+          in await database
+              .customSelect(
+                'SELECT song_id FROM play_queue_items ORDER BY sort_order',
+              )
+              .get())
+        row.read<String>('song_id'),
+    ];
+
+    for (final edited in [false, true]) {
+      test(
+        'the queue is saved with the new id'
+        '${edited ? ' after a save that failed on the old one' : ''}',
+        () async {
+          final directory = await Directory.systemTemp.createTemp('relink-');
+          final (handler, _, database) = await createHandler(directory, 4);
+          addTearDown(() async {
+            await handler.disposeHandler();
+            await database.close();
+            await directory.delete(recursive: true);
+          });
+          // song-1 is queued twice.
+          final rows = await database.libraryDao.getSongsByIds([
+            'song-0',
+            'song-1',
+            'song-2',
+          ]);
+          await handler.replaceQueueWithData(
+            [...rows, rows[1]],
+            startIndex: 0,
+            expandMatchFlows: false,
+            autoPlay: false,
+          );
+          await Future<void>.delayed(const Duration(seconds: 1));
+          await database.songIdentityDao.remapSongIdentity(
+            oldSongId: 'song-1',
+            canonicalSongId: 'song-3',
+            matchReason: 'manualReview',
+          );
+          if (edited) {
+            await handler.addQueueItem(
+              const MediaItem(id: 'song-0', title: 'again'),
+            );
+            await Future<void>.delayed(const Duration(seconds: 3));
+            // 1.5 refuses a whole save that holds a removed song id, so the
+            // stored rows stay as the relink rewrote them.
+            expect(await saved(database), [
+              'song-0',
+              'song-3',
+              'song-2',
+              'song-3',
+            ]);
+          }
+          await handler.applySongIdentityAliases({'song-1': 'song-3'});
+          await Future<void>.delayed(const Duration(seconds: 3));
+          expect(await saved(database), [
+            'song-0',
+            'song-3',
+            'song-2',
+            'song-3',
+            if (edited) 'song-0',
+          ]);
+        },
+      );
+    }
+
+    for (final scrobbled in [false, true]) {
+      test('the playing song is ${scrobbled ? 'not sent twice' : 'finished'} '
+          'under the new id', () async {
+        final directory = await Directory.systemTemp.createTemp('relink-');
+        final scrobbles = NoopScrobbleService();
+        final (handler, player, database) = await createHandler(
+          directory,
+          4,
+          scrobbleService: scrobbles,
+          positionStreams: true,
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        player.simulateProgress = true;
+        await database.customStatement('UPDATE songs SET duration = 200');
+        final rows = await database.libraryDao.getSongsByIds([
+          'song-0',
+          'song-1',
+          'song-2',
+        ]);
+        await handler.replaceQueueWithData(
+          rows,
+          startIndex: 1,
+          expandMatchFlows: false,
+        );
+        await Future<void>.delayed(const Duration(seconds: 1));
+        Future<void> playTo(int seconds) async {
+          player.simulatedPosition = Duration(seconds: seconds);
+          player.emitPlayerEvent();
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+
+        if (scrobbled) {
+          await playTo(170);
+          expect(scrobbles.submissions, ['song-1']);
+        }
+        await database.songIdentityDao.remapSongIdentity(
+          oldSongId: 'song-1',
+          canonicalSongId: 'song-3',
+          matchReason: 'manualReview',
+        );
+        await handler.applySongIdentityAliases({'song-1': 'song-3'});
+        await Future<void>.delayed(const Duration(seconds: 1));
+        // A like is made on this id.
+        expect(handler.snapshot.currentSongId, 'song-3');
+        await playTo(175);
+        expect(scrobbles.submissions, [if (scrobbled) 'song-1' else 'song-3']);
+      });
+    }
+  });
 }
 
 /// Like the native player: a move returns before the index event that follows

@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,11 +9,16 @@ import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/features/library/data/song_identity_cache_epoch.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
+import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../../../helpers/fake_playback_handler.dart';
 import '../../../../helpers/test_theme.dart';
 
 import '../../../../helpers/test_database.dart';
@@ -1160,6 +1168,247 @@ void main() {
     );
     await _tearDown(tester);
   }, skip: !sqliteAvailable);
+
+  group('relink answers (#1837)', () {
+    Future<List<String>> relinked(NavisDatabase database) async => [
+      for (final alias in await database.songIdentityDao.getAliases())
+        alias.canonicalSongId,
+    ];
+
+    Future<void> press(WidgetTester tester, String button) async {
+      await tester.tap(find.text(button).last);
+      await tester.pumpAndSettle();
+    }
+
+    // Two rows; the lower one is answered, up to the confirm dialog.
+    Future<(NavisDatabase, int)> openDialog(
+      WidgetTester tester, {
+      _Handler? handler,
+      AppNoticeController? notices,
+    }) async {
+      final (database, serverId) = await _seedServer();
+      for (final (id, title) in [('a', 'Alpha'), ('b', 'Beta')]) {
+        await _song(database, id, title, tombstoned: true, liked: true);
+        await _review(database, serverId, id, title);
+      }
+      await _song(database, 'b-new', 'Beta');
+      await _pumpScreen(
+        tester,
+        database,
+        serverId,
+        handler: handler,
+        notices: notices,
+      );
+      await press(tester, 'Find Match');
+      await press(tester, 'Beta');
+      return (database, serverId);
+    }
+
+    // A sync closes the upper row, which rebuilds the answered one away.
+    Future<void> dropUpperRow(
+      WidgetTester tester,
+      NavisDatabase database,
+    ) async {
+      await database.customStatement(
+        "DELETE FROM library_recovery_review WHERE old_id = 'a'",
+      );
+      database.markTablesUpdated([database.libraryRecoveryReviewTable]);
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsNothing);
+    }
+
+    testWidgets('the running player is told the new id', (tester) async {
+      final handler = _Handler();
+      final (database, _) = await openDialog(tester, handler: handler);
+      final epoch = SongIdentityCacheEpoch.value;
+      await press(tester, 'Relink');
+      expect(await relinked(database), ['b-new']);
+      expect(handler.told, [
+        {'b': 'b-new'},
+      ]);
+      expect(SongIdentityCacheEpoch.value, greaterThan(epoch));
+      await _tearDown(tester);
+    });
+
+    testWidgets('a player that started under the dialog is told', (
+      tester,
+    ) async {
+      final (database, serverId) = await openDialog(tester);
+      final handler = _Handler();
+      await _pumpScreen(tester, database, serverId, handler: handler);
+      await press(tester, 'Relink');
+      expect(await relinked(database), ['b-new']);
+      expect(handler.told, hasLength(1));
+      await _tearDown(tester);
+    });
+
+    testWidgets('a refusal is shown although the row was rebuilt', (
+      tester,
+    ) async {
+      final notices = AppNoticeController();
+      final (database, _) = await openDialog(tester, notices: notices);
+      await dropUpperRow(tester, database);
+      await database.customStatement(
+        "UPDATE songs SET server_deleted_at = NULL WHERE id = 'b'",
+      );
+      await press(tester, 'Relink');
+      expect(await relinked(database), isEmpty);
+      expect(notices.notice, isNotNull);
+      await _tearDown(tester);
+    });
+
+    testWidgets('a player error is not a failed relink', (tester) async {
+      final notices = AppNoticeController();
+      final (database, _) = await openDialog(
+        tester,
+        handler: _Handler(fails: true),
+        notices: notices,
+      );
+      await press(tester, 'Relink');
+      expect(await relinked(database), ['b-new']);
+      expect(notices.notice, isNull);
+      await _tearDown(tester);
+    });
+
+    testWidgets('a refused answer tells the player nothing', (tester) async {
+      final handler = _Handler();
+      final (database, _) = await openDialog(tester, handler: handler);
+      await database.customStatement(
+        "UPDATE songs SET server_deleted_at = NULL WHERE id = 'b'",
+      );
+      await press(tester, 'Relink');
+      expect(await relinked(database), isEmpty);
+      expect(handler.told, isEmpty);
+      await _tearDown(tester);
+    });
+
+    testWidgets('an answer survives another row leaving under the dialog', (
+      tester,
+    ) async {
+      final handler = _Handler();
+      final (database, _) = await openDialog(tester, handler: handler);
+      await dropUpperRow(tester, database);
+      await press(tester, 'Relink');
+      expect(await relinked(database), ['b-new']);
+      expect(handler.told, hasLength(1));
+      await _tearDown(tester);
+    });
+
+    testWidgets('Cancel after the row was rebuilt applies nothing', (
+      tester,
+    ) async {
+      final (database, _) = await openDialog(tester);
+      await dropUpperRow(tester, database);
+      await press(tester, 'Cancel');
+      expect(await relinked(database), isEmpty);
+      await _tearDown(tester);
+    });
+
+    for (final signedOut in [false, true]) {
+      testWidgets(
+        'no answer after ${signedOut ? 'sign-out' : 'a server change'}',
+        (tester) async {
+          final (database, serverId) = await openDialog(tester);
+          await _pumpScreen(
+            tester,
+            database,
+            serverId + 1,
+            signedOut: signedOut,
+          );
+          await press(tester, 'Relink');
+          expect(await relinked(database), isEmpty);
+          await _tearDown(tester);
+        },
+      );
+    }
+
+    testWidgets('the playing song keeps its cache file', (tester) async {
+      final directory = Directory.systemTemp.createTempSync('relink-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        paths,
+        (_) async => directory.path,
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          paths,
+          null,
+        ),
+      );
+      final handler = _Handler(playing: 'b');
+      final (database, _) = await openDialog(tester, handler: handler);
+      final rolling = Directory('${directory.path}/audio/rolling')
+        ..createSync(recursive: true);
+      final old = File('${rolling.path}/old.audio')..writeAsBytesSync([1]);
+      final replacement = File('${rolling.path}/new.audio')
+        ..writeAsBytesSync([1, 2]);
+      for (final (id, file, type) in [
+        ('b', old, CacheType.rolling),
+        ('b-new', replacement, CacheType.permanent),
+      ]) {
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: id,
+            filePath: file.path,
+            fileSize: file.lengthSync(),
+            format: 'mp3',
+            lastAccessedAt: DateTime(2026),
+            cacheType: type,
+            downloadStatus: DownloadStatus.complete,
+          ),
+        );
+      }
+      await tester.tap(find.text('Relink'));
+      // The cleanup looks at real files: let each step finish.
+      for (var step = 0; step < 40; step++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(await relinked(database), ['b-new']);
+      expect(old.existsSync(), isTrue);
+      await _tearDown(tester);
+    });
+
+    for (final type in ['album', 'artist']) {
+      testWidgets('an $type answer tells the player nothing', (tester) async {
+        final (database, serverId) = await _seedServer();
+        await _parent(database, type, 'next');
+        await _named(database, serverId, type, ['next']);
+        final handler = _Handler();
+        await _pumpScreen(tester, database, serverId, handler: handler);
+        await press(tester, 'Possible Replacements');
+        await press(tester, 'Next');
+        await press(tester, 'Relink');
+        final row = await database
+            .select(database.libraryRecoveryReviewTable)
+            .getSingle();
+        expect(row.disposition, 'relinked');
+        expect(handler.told, isEmpty);
+        await _tearDown(tester);
+      });
+    }
+  });
+}
+
+class _Handler extends InertPlaybackHandler {
+  new({this.fails = false, this.playing});
+
+  final bool fails;
+  final String? playing;
+  final told = <Map<String, String>>[];
+
+  @override
+  PlaybackSnapshot get snapshot =>
+      const PlaybackSnapshot.idle().copyWith(currentSongId: playing);
+
+  @override
+  Future<void> applySongIdentityAliases(Map<String, String> aliases) async {
+    if (fails) throw StateError('player');
+    told.add(aliases);
+  }
 }
 
 Future<(NavisDatabase, int)> _seedServer() async {
@@ -1267,6 +1516,8 @@ Future<void> _pumpScreen(
   NavisDatabase database,
   int serverId, {
   AppNoticeController? notices,
+  NavisPlaybackHandler? handler,
+  bool signedOut = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(800, 2400);
@@ -1278,15 +1529,18 @@ Future<void> _pumpScreen(
     ProviderScope(
       overrides: [
         navisDatabaseProvider.overrideWithValue(database),
+        audioHandlerProvider.overrideWithValue(handler),
         serverConfigStateProvider.overrideWithValue(
           AsyncData(
-            ServerConfigModel(
-              id: serverId,
-              url: 'https://example.com',
-              username: 'alice',
-              password: 'secret',
-              apiVersion: '1.16.1',
-            ),
+            signedOut
+                ? null
+                : ServerConfigModel(
+                    id: serverId,
+                    url: 'https://example.com',
+                    username: 'alice',
+                    password: 'secret',
+                    apiVersion: '1.16.1',
+                  ),
           ),
         ),
       ],
