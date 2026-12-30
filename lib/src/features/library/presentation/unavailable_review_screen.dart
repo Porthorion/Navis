@@ -14,6 +14,7 @@ import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/library/data/song_identity_cache_epoch.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -995,7 +996,13 @@ class _ReviewCard extends ConsumerWidget {
       return;
     }
     final l10n = AppLocalizations.of(context)!;
+    // Read before the first wait: a sync can rebuild this row away (it also
+    // leaves the list once relinked), and then `ref` and `context` are gone.
     final database = ref.read(navisDatabaseProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final page = context
+        .findAncestorStateOfType<_UnavailableReviewScreenState>()!
+        .context;
     final references = await _collectReferences(database, entry);
     if (!context.mounted) {
       return;
@@ -1010,7 +1017,10 @@ class _ReviewCard extends ConsumerWidget {
         references: references,
       ),
     );
-    if (confirmed != true || !context.mounted) {
+    // The page may belong to another server (or to none) by now.
+    if (confirmed != true ||
+        container.read(serverConfigStateProvider).asData?.value?.id !=
+            entry.serverId) {
       return;
     }
 
@@ -1069,6 +1079,13 @@ class _ReviewCard extends ConsumerWidget {
               oldSongId: entry.oldId,
               canonicalSongId: newId,
               matchReason: 'manualReview',
+              // The player may be reading the old song's cache file.
+              retainOldCacheFile:
+                  container
+                      .read(audioHandlerProvider)
+                      ?.snapshot
+                      .currentSongId ==
+                  entry.oldId,
               deferredFileDeletions: deferredFiles,
             );
         }
@@ -1078,15 +1095,26 @@ class _ReviewCard extends ConsumerWidget {
         );
         return null;
       });
+      // Only now: a refused answer must tell the player nothing.
+      if (problem == null && entry.entityType == 'song') {
+        try {
+          SongIdentityCacheEpoch.invalidate();
+          await container.read(audioHandlerProvider)?.applySongIdentityAliases({
+            entry.oldId: newId,
+          });
+        } on Object catch (error) {
+          AppLogger.warning('Player missed relink of ${entry.oldId}: $error');
+        }
+      }
       await database.libraryDao.cleanupRemovedCacheFiles(deferredFiles);
-      if (problem case (final message, final level) when context.mounted) {
-        showAppNotice(context, message: message, level: level);
+      if (problem case (final message, final level) when page.mounted) {
+        showAppNotice(page, message: message, level: level);
       }
     } on Object catch (error) {
       AppLogger.warning('Manual relink failed for ${entry.oldId}: $error');
-      if (context.mounted) {
+      if (page.mounted) {
         showAppNotice(
-          context,
+          page,
           message: l10n.unavailableReviewRelinkFailed,
           level: AppNoticeLevel.error,
         );

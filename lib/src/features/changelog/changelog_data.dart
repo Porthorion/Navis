@@ -1119,6 +1119,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A song you relink in Unavailable Items now stays in your queue.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Likes and ratings made while the server could not be reached are now sent as soon as it is back, not up to an hour later.',
         type: ChangelogEntryType.fix,
       ),
