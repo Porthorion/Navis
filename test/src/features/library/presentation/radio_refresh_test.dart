@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +14,9 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
@@ -41,6 +44,9 @@ class _Reachability extends ServerReachabilityController {
 
   void set(ServerReachabilityStatus status) =>
       state = state.copyWith(status: status);
+
+  @override
+  Future<void> retryNow() async {}
 
   /// Another good ping: a new state with the same status.
   void ping() => state = state.copyWith(lastOnlineAt: DateTime.now());
@@ -107,6 +113,73 @@ final _serverLists = <FutureProvider<List<Object>>>[
   radioStationsProvider,
 ];
 
+/// The real reachability controller for a server with one address. [down] is
+/// what the ping and every list request fail with; [listError] fails only the
+/// lists.
+class _OneAddress {
+  new() {
+    Future<T> answer<T>(T value) async {
+      requests++;
+      await hold?.future;
+      if ((down ?? listError) case final error?) throw error;
+      return value;
+    }
+
+    when(
+      () => api.getAlbumList2(
+        type: any(named: 'type'),
+        size: any(named: 'size'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).thenAnswer((_) => answer(const <Album>[]));
+    when(() => api.getInternetRadioStations())
+        .thenAnswer((_) => answer(const [_old]));
+    container = ProviderContainer(
+      retry: navisProviderRetry,
+      overrides: [
+        subsonicApiProvider.overrideWithValue(api),
+        librarySyncControllerProvider.overrideWith(_SyncController.new),
+        serverConfigStateProvider.overrideWithValue(
+          const AsyncData(
+            ServerConfigModel(
+              url: 'https://music.example',
+              username: 'u',
+              password: 'p',
+              apiVersion: '1.16.1',
+              useLegacyAuth: false,
+            ),
+          ),
+        ),
+        connectivityProvider.overrideWith(
+          (_) => const Stream<List<ConnectivityResult>>.empty(),
+        ),
+        pingServerProvider.overrideWithValue(() async {
+          pings++;
+          // A real ping takes longer than the gap between two lists failing.
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await holdPing?.future;
+          if (down case final error?) throw error;
+          return 'ok';
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(serverReachabilityControllerProvider, (_, _) {});
+  }
+
+  final api = _MockApi();
+  Object? down;
+  Object? listError;
+  Completer<void>? hold;
+  Completer<void>? holdPing;
+  var requests = 0;
+  var pings = 0;
+  late final ProviderContainer container;
+
+  ServerReachabilityStatus get status =>
+      container.read(serverReachabilityControllerProvider).status;
+}
+
 /// Past every retry of [navisProviderRetry].
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 4; i++) {
@@ -155,6 +228,103 @@ Future<void> _pump(WidgetTester tester, ProviderContainer container) {
 }
 
 void main() {
+  group('with one address', () {
+    for (final (name, error) in <(String, Object)>[
+      ('a connection error', const SubsonicConnectionException('away')),
+      ('a 502', const SubsonicGenericException(message: 'bad', code: 502)),
+    ]) {
+      testWidgets('an outage only a list noticed ends in a reload: $name', (
+        tester,
+      ) async {
+        final server = _OneAddress();
+        await _settle(tester);
+        expect(server.status, ServerReachabilityStatus.online);
+        server.down = error;
+        for (final list in _serverLists) {
+          server.container.listen(list, (_, _) {});
+        }
+        await _settle(tester);
+        expect(server.status, ServerReachabilityStatus.offline);
+
+        server
+          ..down = null
+          ..requests = 0;
+        await tester.pump(const Duration(seconds: 31));
+        await _settle(tester);
+
+        expect(server.status, ServerReachabilityStatus.online);
+        for (final list in _serverLists) {
+          final value = server.container.read(list);
+          expect(value.hasError, isFalse);
+          expect(value.hasValue, isTrue);
+        }
+        expect(server.requests, _serverLists.length);
+        server.container.dispose();
+      });
+    }
+
+    testWidgets('a list the server keeps failing gives no loop', (
+      tester,
+    ) async {
+      final server = _OneAddress();
+      await _settle(tester);
+      server
+        ..pings = 0
+        ..listError = const SubsonicGenericException(message: 'bad', code: 502);
+      for (final list in _serverLists) {
+        server.container.listen(list, (_, _) {});
+      }
+      await tester.pump(const Duration(minutes: 5));
+      await tester.pump(const Duration(minutes: 5));
+
+      // The first try and three retries; one shared check for each round.
+      expect(server.requests, _serverLists.length * 4);
+      expect(server.pings, 4);
+      expect(server.status, ServerReachabilityStatus.online);
+      server.container.dispose();
+    });
+
+    testWidgets('lists failing together share one running check', (
+      tester,
+    ) async {
+      final server = _OneAddress();
+      await _settle(tester);
+      server
+        ..pings = 0
+        ..holdPing = Completer<void>()
+        ..listError = const SubsonicConnectionException('away');
+      for (final list in _serverLists) {
+        server.container.listen(list, (_, _) {});
+      }
+      await _settle(tester);
+
+      expect(server.pings, 1);
+      server.holdPing!.complete();
+      await _settle(tester);
+      server.container.dispose();
+    });
+
+    testWidgets('a list disposed before it fails asks for no check', (
+      tester,
+    ) async {
+      final server = _OneAddress();
+      await _settle(tester);
+      server
+        ..pings = 0
+        ..hold = Completer<void>()
+        ..listError = const SubsonicConnectionException('away');
+      for (final list in _serverLists) {
+        server.container.listen(list, (_, _) {});
+      }
+      await tester.pump();
+      server.container.dispose();
+      server.hold!.complete();
+      await _settle(tester);
+
+      expect(server.pings, 0);
+    });
+  });
+
   group('a list that failed while the server was away', () {
     List<ProviderSubscription<Object?>> listen(_Server server) => [
       for (final list in _serverLists) server.container.listen(list, (_, _) {}),

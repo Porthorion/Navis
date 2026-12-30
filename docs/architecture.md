@@ -939,8 +939,10 @@ build their own containers keep Riverpod's default unless they pass it.
 load once per API client, so they run through `reloadWhenServerReturns` (same
 file): a load that failed transiently runs again once on each change of
 `serverReachabilityControllerProvider` to online, also when it only fails
-after that change. Loaded lists and errors the server returned stay.
-
+after that change. Loaded lists and errors the server returned stay. A
+transient failure while the status is still online asks the controller for one
+check (`retryNow`, which joins a running one), because with a single address
+nothing else pings then.
 
 ### Authentication, initial catalog, and teardown
 
