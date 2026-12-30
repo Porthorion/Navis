@@ -9,6 +9,7 @@ import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/features/library/data/song_identity_cache_epoch.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
@@ -1417,11 +1418,40 @@ void main() {
     testWidgets('the running player is told the new id', (tester) async {
       final handler = _Handler();
       final (database, _) = await openDialog(tester, handler: handler);
+      final epoch = SongIdentityCacheEpoch.value;
       await press(tester, 'Relink');
       expect(await relinked(database), ['b-new']);
       expect(handler.told, [
         {'b': 'b-new'},
       ]);
+      expect(SongIdentityCacheEpoch.value, greaterThan(epoch));
+      await _tearDown(tester);
+    });
+
+    testWidgets('a player that started under the dialog is told', (
+      tester,
+    ) async {
+      final (database, serverId) = await openDialog(tester);
+      final handler = _Handler();
+      await _pumpScreen(tester, database, serverId, handler: handler);
+      await press(tester, 'Relink');
+      expect(await relinked(database), ['b-new']);
+      expect(handler.told, hasLength(1));
+      await _tearDown(tester);
+    });
+
+    testWidgets('a refusal is shown although the row was rebuilt', (
+      tester,
+    ) async {
+      final notices = AppNoticeController();
+      final (database, _) = await openDialog(tester, notices: notices);
+      await dropUpperRow(tester, database);
+      await database.customStatement(
+        "UPDATE songs SET server_deleted_at = NULL WHERE id = 'b'",
+      );
+      await press(tester, 'Relink');
+      expect(await relinked(database), isEmpty);
+      expect(notices.notice, isNotNull);
       await _tearDown(tester);
     });
 

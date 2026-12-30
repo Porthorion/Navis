@@ -999,7 +999,6 @@ class _ReviewCard extends ConsumerWidget {
     // Read before the first wait: a sync can rebuild this row away (it also
     // leaves the list once relinked), and then `ref` and `context` are gone.
     final database = ref.read(navisDatabaseProvider);
-    final handler = ref.read(audioHandlerProvider);
     final container = ProviderScope.containerOf(context, listen: false);
     final page = context
         .findAncestorStateOfType<_UnavailableReviewScreenState>()!
@@ -1082,7 +1081,11 @@ class _ReviewCard extends ConsumerWidget {
               matchReason: 'manualReview',
               // The player may be reading the old song's cache file.
               retainOldCacheFile:
-                  handler?.snapshot.currentSongId == entry.oldId,
+                  container
+                      .read(audioHandlerProvider)
+                      ?.snapshot
+                      .currentSongId ==
+                  entry.oldId,
               deferredFileDeletions: deferredFiles,
             );
         }
@@ -1096,7 +1099,9 @@ class _ReviewCard extends ConsumerWidget {
       if (problem == null && entry.entityType == 'song') {
         try {
           SongIdentityCacheEpoch.invalidate();
-          await handler?.applySongIdentityAliases({entry.oldId: newId});
+          await container.read(audioHandlerProvider)?.applySongIdentityAliases({
+            entry.oldId: newId,
+          });
         } on Object catch (error) {
           AppLogger.warning('Player missed relink of ${entry.oldId}: $error');
         }
