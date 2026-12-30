@@ -12584,7 +12584,8 @@ Schema v76 keys playlist membership by `(playlist_id, sort_order)`, preserving
 repeated tracks and ordered occurrences. Migration retains all legacy membership
 rows in a deterministic order; song identity remapping updates every occurrence
 in place. A separate singleton annotation-dispatch lease serializes outbound
-writers across app processes. The one-minute lease renews every ten seconds;
+writers across app processes. A lease
+further ahead than twice its lifetime (a clock set back) can be taken over. The one-minute lease renews every ten seconds;
 acknowledgement and failure bookkeeping recheck ownership under SQLite's writer
 transaction. Process death leaves persisted intent for a later owner. This lease
 is independent of catalog sync so local annotations remain responsive during it.

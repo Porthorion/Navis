@@ -59,6 +59,14 @@ final syncIntervalDurationProvider = Provider<Duration?>((ref) {
   return Duration(minutes: minutes);
 });
 
+/// One value, so that the first load is told apart from a change by the user.
+final _loadedSyncIntervalProvider = Provider<({bool loaded, int minutes})>(
+  (ref) => (
+    loaded: ref.watch(appSettingsProvider.select((s) => s.hasValue)),
+    minutes: ref.watch(syncIntervalMinutesProvider),
+  ),
+);
+
 /// Durable, server-scoped mutation evidence for Sync Settings.
 ///
 /// This deliberately reads the operation ledger directly instead of keeping a
@@ -544,21 +552,15 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         }
       }),
     );
-    // A deadline read before the settings loaded was not limited.
-    ref.listen<bool>(appSettingsProvider.select((s) => s.hasValue), (
-      previous,
-      loaded,
-    ) {
-      if (previous == false && loaded) {
-        _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
-      }
-    });
-    ref.listen<int>(syncIntervalMinutesProvider, (previous, next) {
-      // App settings hydrate asynchronously. That first value is not a user
-      // changing their preference and must not erase a server's persisted
-      // deadline simply because the controller was rebuilt.
-      if (previous != null && previous != next) {
-        _onSyncIntervalChanged(next);
+    ref.listen(_loadedSyncIntervalProvider, (previous, next) {
+      if (previous == null) return;
+      if (!previous.loaded && next.loaded) {
+        // App settings hydrate asynchronously. That first value is not a user
+        // changing their preference and must not erase a server's persisted
+        // deadline. One read before it was not limited: read it again.
+        _schedulePeriodicSync(next.minutes);
+      } else if (previous.minutes != next.minutes) {
+        _onSyncIntervalChanged(next.minutes);
       }
     });
     // Do not create the app-settings-backed network-policy provider on other
@@ -2878,7 +2880,6 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     _cancelPeriodicSync();
     final config = ref.read(serverConfigStateProvider).asData?.value;
     final serverId = config?.id;
-    final interval = ref.read(syncIntervalDurationProvider);
     if (serverId == null) {
       _schedulePeriodicSync(minutes);
       return;
@@ -2887,7 +2888,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     if (!ref.mounted || _startupSyncSuppressed || await _setupPending()) {
       return;
     }
-    final next = interval == null ? null : DateTime.now().toUtc().add(interval);
+    // Not syncIntervalDurationProvider: it can still hold the old interval here.
+    final next = minutes <= 0
+        ? null
+        : DateTime.now().toUtc().add(Duration(minutes: minutes));
     await _writeNextAutomaticCheck(serverId, config!, next);
     if (ref.mounted) {
       _schedulePeriodicSync(minutes);

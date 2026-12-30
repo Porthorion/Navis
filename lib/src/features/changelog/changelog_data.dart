@@ -1122,6 +1122,18 @@ const List<ChangelogVersion> changelogs = [
         'Data usage counts from the right day each time you open the page, even if Navis has been running for days.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Play in a playlist\'s song menu now starts the song you picked, even if the playlist changed while the menu was open.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Likes, ratings and automatic sync no longer stall after the device clock was set back.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A new interval for the automatic library check counts at once, not only after the next check.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(

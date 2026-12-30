@@ -25,11 +25,15 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
         await customStatement(
           'INSERT INTO annotation_dispatch_lease (id, owner_token, expires_at) '
           'VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET owner_token = excluded.owner_token, '
-          'expires_at = excluded.expires_at WHERE annotation_dispatch_lease.expires_at <= ?',
+          'expires_at = excluded.expires_at WHERE annotation_dispatch_lease.expires_at <= ? '
+          // Further ahead than any lease lasts: the clock was set back. Twice
+          // the TTL, so that a corrected second does not take a live one.
+          'OR annotation_dispatch_lease.expires_at > ?',
           [
             owner,
             now.add(dispatchLeaseTtl).millisecondsSinceEpoch ~/ 1000,
             now.millisecondsSinceEpoch ~/ 1000,
+            now.add(dispatchLeaseTtl * 2).millisecondsSinceEpoch ~/ 1000,
           ],
         );
         final row = await customSelect(

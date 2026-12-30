@@ -787,6 +787,17 @@ void main() {
       expect(requests, hasLength(1));
     });
 
+    test('the lock of a killed Navis does not hold a like for a day', () async {
+      expect(await db.starSyncDao.acquireDispatchLease('killed', now), isTrue);
+      now = now.subtract(const Duration(days: 1));
+      await failLike();
+
+      now = now.add(const Duration(minutes: 1));
+      await dispatcher.flush();
+
+      expect(await db.starSyncDao.getPendingActions(), isEmpty);
+    });
+
     test('a refused password keeps its day', () async {
       await failLike(code: 40);
       now = now.add(const Duration(hours: 1));

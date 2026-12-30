@@ -1580,6 +1580,8 @@ void main() {
         );
         addTearDown(container.dispose);
         container.listen(appSettingsProvider, (_, _) {});
+        // As the app shell does: an unlistened controller is paused.
+        container.listen(librarySyncControllerProvider, (_, _) {});
         if (loaded) await container.read(appSettingsProvider.future);
 
         await container
@@ -1611,6 +1613,47 @@ void main() {
         expect(ahead, lessThanOrEqualTo(hour));
       });
     }
+
+    test('only a change by the user moves the stored check time', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await _saveAuthenticatedServer(database);
+      final stored = DateTime.now().toUtc().add(const Duration(hours: 2));
+      await database.librarySyncDao.setNextAutomaticCheckAt(
+        serverId: config.id!,
+        nextAutomaticCheckAt: stored,
+      );
+      Future<Duration> ahead() async =>
+          (await database.librarySyncDao.getOrCreateState(config.id!))
+              .nextAutomaticCheckAt!
+              .difference(stored);
+      final settings = StreamController<AppSettingsModel>();
+      addTearDown(settings.close);
+      final container = _container(
+        StubLibrarySyncEngine((request, {onProgress}) async => _succeeded),
+        database: database,
+        server: config,
+        interval: [appSettingsProvider.overrideWith((_) => settings.stream)],
+        extra: [
+          requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(librarySyncControllerProvider, (_, _) {});
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      const defaults = AppSettingsModel.defaults();
+      settings.add(defaults.copyWith(syncIntervalMinutes: 360));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect((await ahead()).abs(), lessThan(const Duration(seconds: 2)));
+
+      settings.add(defaults.copyWith(syncIntervalMinutes: 1440));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(
+        (await ahead() - const Duration(hours: 22)).abs(),
+        lessThan(const Duration(seconds: 5)),
+      );
+    });
 
     test('automatic checks honor a persisted deadline and manual checks leave it unchanged', () async {
       final database = createTestDatabase();
