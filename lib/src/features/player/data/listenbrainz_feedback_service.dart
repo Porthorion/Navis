@@ -44,22 +44,18 @@ class ListenBrainzFeedbackService {
     _retryTimer?.cancel();
   }
 
-  /// Credential storage may be briefly unavailable; queued feedback stays
-  /// queued and is retried on the next flush instead of failing dispatch.
-  Future<ListenBrainzFeedbackCredentials?>
-  _readCredentialsWhenAvailable() async {
-    try {
-      return await _readCredentials();
-    } on CredentialReadException {
-      return null;
-    }
-  }
-
   Future<void> enqueueSongFeedback(String songId, {required bool liked}) async {
-    final credentials = await _readCredentialsWhenAvailable();
+    bool hasToken;
+    try {
+      hasToken = await _readCredentials() != null;
+    } on CredentialReadException {
+      // The policy is asked before the store, so feedback is on. The like
+      // waits until the token can be read.
+      hasToken = true;
+    }
     // Without a token nothing new is queued, but a waiting like must follow
     // later changes, or a rejected token would send the old state.
-    if (credentials == null && !await _dao.hasFeedback(songId)) {
+    if (!hasToken && !await _dao.hasFeedback(songId)) {
       return;
     }
     final song = await _libraryDao.getSongById(songId);
@@ -214,8 +210,12 @@ class ListenBrainzFeedbackService {
     if (_disposed) {
       return false;
     }
-    final stored = await _readCredentialsWhenAvailable();
-    return !_disposed && stored?.userToken == token;
+    try {
+      final stored = await _readCredentials();
+      return !_disposed && stored?.userToken == token;
+    } on CredentialReadException {
+      return false;
+    }
   }
 
   bool _isConnectivityError(DioException error) {

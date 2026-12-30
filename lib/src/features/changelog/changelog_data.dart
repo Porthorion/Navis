@@ -1166,6 +1166,10 @@ const List<ChangelogVersion> changelogs = [
         'ListenBrainz stays connected when a network filter or block page answers in its place, and the like or listen is kept.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'ListenBrainz no longer loses a like after a bad answer or while the saved token cannot be read, and an old token cannot switch off your new one.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(

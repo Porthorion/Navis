@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -48,6 +49,28 @@ class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
     if (failure != null) throw failure!;
     submitted.add((recordingMbid: recordingMbid!, score: score));
   }
+}
+
+/// Answers every request with the JSON [body] returns for it.
+class _Adapter implements HttpClientAdapter {
+  new(this.body);
+  final String Function(RequestOptions) body;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    body(options),
+    200,
+    headers: {
+      Headers.contentTypeHeader: ['application/json'],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
 }
 
 Future<void> _insertSong(
@@ -336,6 +359,29 @@ void main() {
       expect(await retryTimers(service.flush), isEmpty);
     });
 
+    test('a like made while the token store is unreadable is kept', () async {
+      await _insertSong(database, id: 'a', recordingMbid: 'a');
+      reachable = true;
+      unreadable = true;
+      final timers = await retryTimers(() async {
+        await like('a');
+        await _settle();
+      });
+      expect(await waiting(), hasLength(1));
+      expect(sent(), isEmpty);
+      unreadable = false;
+      timers.single.fire();
+      await _settle();
+      expect(sent(), ['a:1']);
+    });
+
+    test('nothing is queued without a token', () async {
+      await _insertSong(database, id: 'a', recordingMbid: 'a');
+      token = null;
+      await like('a');
+      expect(await waiting(), isEmpty);
+    });
+
     for (final (name, change, lookupResult)
         in <(String, void Function(), String?)>[
           ('a sign-out', () => token = null, 'mbid'),
@@ -532,6 +578,68 @@ void main() {
     );
   });
 
+  group('a lookup through the real client', () {
+    /// Likes a song without an MBID, then flushes once for each of [lookups].
+    Future<(List<String>, int)> run(List<String> lookups) async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _insertSong(database, id: 'a');
+      final submitted = <String>[];
+      var next = 0;
+      final dio = Dio(ListenBrainzApiClient.baseOptions)
+        ..httpClientAdapter = _Adapter((options) {
+          if (options.path != '/metadata/lookup') {
+            submitted.add(options.path);
+            return '{"status":"ok"}';
+          }
+          return lookups[next++];
+        });
+      addTearDown(dio.close);
+      var reachable = false;
+      final service = ListenBrainzFeedbackService(
+        dao: database.listenBrainzFeedbackDao,
+        libraryDao: database.libraryDao,
+        readCredentials: () async =>
+            const ListenBrainzFeedbackCredentials(userToken: 'token'),
+        createClient: () => ListenBrainzApiClient(dio: dio),
+        readReachable: () => reachable,
+      );
+      addTearDown(service.dispose);
+      await service.enqueueSongFeedback('a', liked: true);
+      reachable = true;
+      for (var i = 0; i < lookups.length; i++) {
+        await database
+            .update(database.listenBrainzFeedbackQueueTable)
+            .write(
+              ListenBrainzFeedbackQueueTableCompanion(
+                nextAttemptAt: Value(DateTime.now()),
+              ),
+            );
+        await service.flush();
+      }
+      final waiting = await database
+          .select(database.listenBrainzFeedbackQueueTable)
+          .get();
+      return (submitted, waiting.length);
+    }
+
+    test('a broken answer keeps the like for a later good one', () async {
+      final (submitted, waiting) = await run([
+        'null',
+        '{"error":"Try later"}',
+        '{"recording_mbid":"mbid"}',
+      ]);
+      expect(submitted, ['/feedback/recording-feedback']);
+      expect(waiting, 0);
+    });
+
+    test('no match removes the like', () async {
+      final (submitted, waiting) = await run(['{}']);
+      expect(submitted, isEmpty);
+      expect(waiting, 0);
+    });
+  });
+
   group('readListenBrainzFeedbackCredentials policy gate', () {
     const verified = IntegrationPolicy(listenBrainzVerified: true);
 
@@ -571,6 +679,31 @@ void main() {
         expect(tokenReads, 0);
       });
     }
+
+    test('queues nothing while off with an unreadable store', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _insertSong(database, id: 'a');
+      final service = ListenBrainzFeedbackService(
+        dao: database.listenBrainzFeedbackDao,
+        libraryDao: database.libraryDao,
+        readCredentials: () => readListenBrainzFeedbackCredentials(
+          policy: const IntegrationPolicy(
+            listenBrainzVerified: true,
+            disabledKeys: {'listenbrainz.feedback'},
+          ),
+          readToken: () async => throw const CredentialReadException(),
+        ),
+        createClient: _FakeListenBrainzFeedbackApiClient.new,
+        readReachable: () => false,
+      );
+      addTearDown(service.dispose);
+      await service.enqueueSongFeedback('a', liked: true);
+      expect(
+        await database.select(database.listenBrainzFeedbackQueueTable).get(),
+        isEmpty,
+      );
+    });
 
     test('returns null without a stored token', () async {
       expect(

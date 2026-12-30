@@ -479,6 +479,18 @@ class DriftScrobbleService implements ScrobbleService {
               duration: event.durationSeconds,
             );
           }
+        } on ListenBrainzInvalidTokenException {
+          // A late refusal of a replaced token must not switch off the new one.
+          String? stored;
+          try {
+            stored = (await _readListenBrainzCredentials())?.userToken;
+          } on Object {
+            // Unreadable, or the provider is disposed: the row just waits.
+          }
+          if (stored == credentials.userToken) {
+            rethrow;
+          }
+          return false;
         } finally {
           final deadline = client.rateLimitedUntil;
           if (deadline != null &&
