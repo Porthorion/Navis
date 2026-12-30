@@ -218,10 +218,6 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
-        'A playlist you delete now leaves the list even when the connection drops right after.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'A setting you change right before closing Navis, such as volume, speed or a playback option, is now saved.',
         type: ChangelogEntryType.fix,
       ),
@@ -232,6 +228,10 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Songs with several artists now name all of them, in song lists, on album pages and in the player. On Now Playing, the desktop player bar and Track Info, tap a name to open that artist, whose page now also lists, under Featured In, the releases they only feature on.',
         type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'A playlist you delete now leaves the list even when the connection drops right after.',
+        type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
         'The Playlists page now has a Refresh button, so you can fetch your playlists from the server with a mouse or keyboard.',
