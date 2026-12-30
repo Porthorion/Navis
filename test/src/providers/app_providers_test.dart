@@ -1518,6 +1518,11 @@ void main() {
 
       await exit();
       expect(saved, [0.6, 0.3], reason: 'nothing left to save');
+
+      final applying = controller.setVolume(0.2);
+      await exit();
+      expect(saved.last, 0.2, reason: 'the player still applied it');
+      await applying;
     });
 
     test('mobile volume remains session-only', () async {

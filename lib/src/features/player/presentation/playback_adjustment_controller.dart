@@ -264,6 +264,8 @@ class PlaybackAdjustmentController
     state = AsyncData(
       previous.copyWith(values: values, originPresetId: origin, pending: true),
     );
+    // From here on, so an exit while the player still applies it waits too.
+    _pendingSaves[this] = flush;
     var applied = false;
     final operation = _applyLane.then((_) async {
       if (!ref.mounted || generation != _generation) return;
@@ -547,7 +549,9 @@ class PlaybackAdjustmentController
     });
     _saveLane = operation;
     await operation;
-    if (identical(_saveLane, operation) && _saveTimer == null) {
+    if (identical(_saveLane, operation) &&
+        _saveTimer == null &&
+        !(ref.mounted && (state.value?.pending ?? false))) {
       _pendingSaves.remove(this);
     }
     return saved;

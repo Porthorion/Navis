@@ -2791,6 +2791,8 @@ class PlaybackVolumeController extends Notifier<double> {
     if (rememberAsAudible && state > 0.001) {
       _lastAudibleVolume = state;
     }
+    // Before the player takes it, so an exit in between saves it too.
+    if (persistenceEnabled) _pendingSaves[this] = _persistCurrentVolume;
     final handler = ref.read(audioHandlerProvider);
     await handler?.setVolume(state);
     if (persistImmediately) {
@@ -2810,6 +2812,8 @@ class PlaybackVolumeController extends Notifier<double> {
       resolved = 0;
     }
     state = resolved;
+    // Before the player takes it, so an exit in between saves it too.
+    if (persistenceEnabled) _pendingSaves[this] = _persistCurrentVolume;
     final handler = ref.read(audioHandlerProvider);
     await handler?.setVolume(state);
     await _persistCurrentVolume(throwOnFailure: throwOnPersistenceFailure);

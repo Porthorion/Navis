@@ -90,6 +90,19 @@ void main() {
 
     await exit();
     expect(saved, hasLength(1), reason: 'nothing left to save');
+
+    final held = Completer<void>();
+    when(() => handler.setPlaybackAdjustments(any()))
+        .thenAnswer((_) => held.future);
+    final applying = adjustments.setValues(
+      const PlaybackAdjustments(speed: 1.75),
+    );
+    await pumpEventQueue();
+    final leaving = exit();
+    held.complete();
+    await leaving;
+    expect(saved.last.speed, 1.75, reason: 'the player still applied it');
+    await applying;
   });
 
   test('a failed apply re-reads the handler capabilities (pitch downgrade)', () async {
