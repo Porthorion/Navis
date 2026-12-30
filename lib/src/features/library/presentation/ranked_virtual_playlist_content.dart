@@ -553,16 +553,19 @@ class _RankedTopTrackRow extends ConsumerWidget {
     Offset? anchor,
     BuildContext? anchorContext,
   }) async {
+    // Before the await: the row may be gone when the song is stored.
+    final (host, hostRef) = songActionHost(context, ref);
     final dao = ref.read(navisDatabaseProvider).libraryDao;
     var row = await dao.getSongById(song.id);
     if (row == null) {
       await persistProvisionalSearchSongs(dao, <Song>[song]);
       row = await dao.getSongById(song.id) ?? provisionalSongTableData(song);
     }
-    if (!context.mounted) return;
+    final rowAlive = context.mounted;
+    if (!rowAlive && !host.mounted) return;
     await showSongContextMenu(
-      context,
-      ref,
+      rowAlive ? context : host,
+      rowAlive ? ref : hostRef,
       row,
       anchor: anchor,
       // The anchor row may have scrolled away while the song was stored.
@@ -576,5 +579,8 @@ class _RankedTopTrackRow extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     String songId,
-  ) => downloadSongWithQualityPrompt(context, ref, songId, confirm: false);
+  ) {
+    final (host, hostRef) = songActionHost(context, ref);
+    return downloadSongWithQualityPrompt(host, hostRef, songId, confirm: false);
+  }
 }

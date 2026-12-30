@@ -944,6 +944,67 @@ void main() {
       await _disposeApp(tester);
     });
 
+    testWidgets('a top tracks menu still acts after its row left', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var tracks = <ResolvedArtistTopTrack>[
+        ResolvedArtistTopTrack(
+          rank: 1,
+          title: 'Zed',
+          artist: 'Test Artist',
+          resolvedSong: Song(id: 'z', title: 'Zed', artist: 'Test Artist'),
+        ),
+      ];
+      const key = (artistId: 'a', name: 'Test Artist');
+      await tester.pumpWidget(
+        _buildApp(
+          child: const ArtistTopTracksPlaylistDetailScreen(artistId: 'a'),
+          database: database,
+          overrides: [
+            artistByIdProvider('a').overrideWithValue(
+              const AsyncData(
+                ArtistsTableData(
+                  isProvisional: false,
+                  isExternal: false,
+                  id: 'a',
+                  name: 'Test Artist',
+                ),
+              ),
+            ),
+            artistInfoProvider('a').overrideWithValue(const AsyncData(null)),
+            artistTopTracksPlaylistProvider(key)
+                .overrideWith((ref) async => tracks),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> settle() async {
+        for (var i = 0; i < 20; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await tester.longPress(find.text('Zed'));
+      await settle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ArtistTopTracksPlaylistDetailScreen)),
+      );
+      tracks = <ResolvedArtistTopTrack>[];
+      container.invalidate(artistTopTracksPlaylistProvider(key));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add to Playlist'));
+      await settle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('New Playlist'), findsOneWidget);
+      await _disposeApp(tester);
+    });
+
     testWidgets(
       'artist top tracks keeps its artist-specific title when empty',
       (tester) async {

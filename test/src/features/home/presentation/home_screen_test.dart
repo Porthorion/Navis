@@ -1090,6 +1090,15 @@ void _testWidgetsWithCleanup(
   });
 }
 
+class _AddSpy extends QueueReplaceSpy {
+  final List<String> added = <String>[];
+
+  @override
+  Future<void> add(String songId) async {
+    added.add(songId);
+  }
+}
+
 void main() {
   late NavisDatabase database;
 
@@ -8859,6 +8868,54 @@ void main() {
       expect(find.text('On This Day'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  // #1821: the row whose menu is open can leave the list.
+  _testWidgetsWithCleanup('a Home song menu acts after its section is gone', (
+    tester,
+  ) async {
+    setAdaptiveTestViewport(tester, const Size(390, 844));
+    const alpha = SongsTableData(
+      id: 'a',
+      title: 'Alpha',
+      isExternal: false,
+      isProvisional: false,
+    );
+    const bravo = SongsTableData(
+      id: 'b',
+      title: 'Bravo',
+      isExternal: false,
+      isProvisional: false,
+    );
+    final songs = StreamController<List<SongsTableData>>();
+    addTearDown(() => unawaited(songs.close()));
+    songs.add(<SongsTableData>[alpha, bravo]);
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final spy = _AddSpy();
+    await _pumpHomeWithAppSettings(
+      tester,
+      database: database,
+      homeLikedSongsOverride: homeLikedSongsProvider.overrideWith(
+        (ref) => songs.stream,
+      ),
+      overrides: [queueProvider.overrideWith(() => spy)],
+    );
+    await tester.scrollUntilVisible(
+      find.text('Bravo'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Bravo'));
+    await tester.pumpAndSettle();
+    songs.add(<SongsTableData>[]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to Queue'));
+    await tester.pumpAndSettle();
+    expect(spy.added, ['b']);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
   });
 }
 

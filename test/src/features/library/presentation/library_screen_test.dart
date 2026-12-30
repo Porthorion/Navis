@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../../../../helpers/queue_replace_spy.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kSecondaryMouseButton;
@@ -760,6 +762,15 @@ Future<void> _switchToArtistsTab(WidgetTester tester) async {
     return;
   }
   await _goToPage(tester, 'Artists');
+}
+
+class _AddSpy extends QueueReplaceSpy {
+  final List<String> added = <String>[];
+
+  @override
+  Future<void> add(String songId) async {
+    added.add(songId);
+  }
 }
 
 void main() {
@@ -7070,6 +7081,57 @@ void main() {
         );
       }
     }
+  });
+
+  // #1821: the row whose menu is open can leave the list.
+  _testWidgetsWithCleanup('desktop Liked More acts after its row is removed', (
+    tester,
+  ) async {
+    setAdaptiveTestViewport(tester, const Size(1280, 800));
+    final songs = StreamController<List<SongsTableData>>();
+    addTearDown(() => unawaited(songs.close()));
+    const alpha = SongsTableData(
+      id: 'a',
+      title: 'Alpha',
+      isExternal: false,
+      isProvisional: false,
+    );
+    const bravo = SongsTableData(
+      id: 'b',
+      title: 'Bravo',
+      isExternal: false,
+      isProvisional: false,
+    );
+    songs.add(<SongsTableData>[alpha, bravo]);
+    final spy = _AddSpy();
+    await _pumpLibraryScreen(
+      tester,
+      desktopRuntime: true,
+      adaptiveFromViewport: true,
+      overrides: [
+        showLikedPageProvider.overrideWithValue(true),
+        librarySyncControllerProvider.overrideWith(
+          () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
+        ),
+        likedAlbumsRecentProvider.overrideWithValue(const AsyncData([])),
+        likedArtistsProvider.overrideWithValue(const AsyncData([])),
+        likedSongsProvider.overrideWith((ref) => songs.stream),
+        queueProvider.overrideWith(() => spy),
+      ],
+    );
+    ProviderScope.containerOf(tester.element(find.byType(LibraryScreen)))
+        .read(librarySectionProvider.notifier)
+        .setSection(LibrarySection.liked);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('liked-song-menu-b')));
+    await tester.pumpAndSettle();
+    songs.add(<SongsTableData>[alpha]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to Queue'));
+    await tester.pumpAndSettle();
+    expect(spy.added, ['b']);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
   });
 }
 

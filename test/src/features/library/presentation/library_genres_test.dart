@@ -1,3 +1,5 @@
+import '../../../../helpers/queue_replace_spy.dart';
+
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -223,6 +225,15 @@ Future<void> _pickNameSort(WidgetTester tester) async {
     await tester.tap(find.byTooltip('Filters'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Name (A-Z)'));
+  }
+}
+
+class _AddSpy extends QueueReplaceSpy {
+  final List<String> added = <String>[];
+
+  @override
+  Future<void> add(String songId) async {
+    added.add(songId);
   }
 }
 
@@ -1307,4 +1318,67 @@ void main() {
       expect(queue.ids![queue.startIndex!], 'Rock-3');
     });
   });
+
+  // #1821: the row whose menu is open can move.
+  for (final desktop in <bool>[false, true]) {
+    testWidgets('song menu acts after its row moved, desktop=$desktop', (
+      tester,
+    ) async {
+      final size = desktop ? const Size(1280, 800) : const Size(390, 844);
+      setAdaptiveTestViewport(tester, size);
+      var songs = <SongsTableData>[
+        const SongsTableData(
+          id: 'a',
+          title: 'Alpha',
+          isExternal: false,
+          isProvisional: false,
+        ),
+        const SongsTableData(
+          id: 'b',
+          title: 'Bravo',
+          isExternal: false,
+          isProvisional: false,
+        ),
+      ];
+      final spy = _AddSpy();
+      await tester.pumpWidget(
+        _app(
+          <Object?>[
+            ..._commonOverrides(genres: const [_hipHop]),
+            queueProvider.overrideWith(() => spy),
+            genreSummaryProvider.overrideWith((ref, k) async => _hipHop),
+            genreAlbumsProvider.overrideWith((ref, request) async => const []),
+            genreSongsProvider.overrideWith((ref, request) async => songs),
+          ],
+          initial: AppRoutes.genre('hiphop'),
+          adaptiveContext: desktop
+              ? resolveAdaptiveContext(
+                  desktopRuntime: true,
+                  viewportSize: size,
+                  safePadding: EdgeInsets.zero,
+                )
+              : null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openSongsTab(tester);
+      if (desktop) {
+        await tester.tap(
+          find.byKey(const ValueKey<String>('genre-song-menu-b')),
+        );
+      } else {
+        await tester.longPress(find.text('Bravo'));
+      }
+      await tester.pumpAndSettle();
+      songs = songs.reversed.toList();
+      ProviderScope.containerOf(tester.element(find.byType(GenreDetailScreen)))
+          .invalidate(genreSongsProvider);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add to Queue'));
+      await tester.pumpAndSettle();
+      expect(spy.added, ['b']);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
+  }
 }
