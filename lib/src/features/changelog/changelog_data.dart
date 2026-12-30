@@ -248,6 +248,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Tapping or moving a song in a queue of more than 256 songs no longer starts a different song.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'A radio station that cannot be reached is now retried after short pauses instead of over and over without a break.',
         type: ChangelogEntryType.fix,
       ),

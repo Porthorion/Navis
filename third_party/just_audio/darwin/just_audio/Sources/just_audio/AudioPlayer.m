@@ -679,6 +679,8 @@ static UriAudioSource *uriSourceOf(IndexedAudioSource *source) {
     NSArray<IndexedAudioSource *> *oldIndexedAudioSources = _indexedAudioSources;
     _indexedAudioSources = [[NSMutableArray alloc] init];
     [_audioSource buildSequence:_indexedAudioSources treeIndex:0];
+    // Navis: j counts rows of the old list, so it is compared with the old index.
+    const int oldIndex = _index;
     for (int i = 0, j = 0; i < _indexedAudioSources.count; i++, j++) {
         IndexedAudioSource *audioSource = _indexedAudioSources[i];
         while (audioSource != oldIndexedAudioSources[j]) {
@@ -686,9 +688,9 @@ static UriAudioSource *uriSourceOf(IndexedAudioSource *source) {
             if (oldIndexedAudioSources[j].playerItem2) {
                 [self removeItemObservers:oldIndexedAudioSources[j].playerItem2];
             }
-            if (j < _index) {
+            if (j < oldIndex) {
                 _index--;
-            } else if (j == _index) {
+            } else if (j == oldIndex) {
                 // The currently playing item was removed.
             }
             j++;
