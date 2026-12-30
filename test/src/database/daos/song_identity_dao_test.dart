@@ -321,7 +321,7 @@ void main() {
   const failed = DownloadStatus.failed;
   for (final (oldStatus, newStatus, oldWins) in [
     (queued, failed, true),
-    (running, failed, false),
+    (running, failed, true),
     (paused, failed, true),
     (failed, queued, false),
     (queued, queued, false),
@@ -342,7 +342,11 @@ void main() {
                 songId: Value(id),
                 status: status,
                 addedAt: DateTime.utc(2026),
-                priority: Value(id.length),
+                // A failed quality change (priority above 0) stays: see the
+                // join group of the download queue test.
+                priority: Value(
+                  status == DownloadStatus.failed ? 0 : id.length,
+                ),
                 quality: Value(id),
               ),
             );
