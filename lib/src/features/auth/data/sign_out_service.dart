@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
@@ -10,6 +11,7 @@ import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
+import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
 import 'package:navis/src/features/downloads/presentation/auto_download_starred_dispatch_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
@@ -78,6 +80,7 @@ final serverDataResetServiceProvider = Provider<ServerDataResetService>((ref) {
   return ServerDataResetService(
     database: ref.watch(navisDatabaseProvider),
     cacheManager: ref.watch(rollingCacheManagerProvider),
+    readDefaultDownloadRoot: ref.watch(defaultDownloadRootProvider),
     // Download artwork is Navis-owned and belongs to the server's downloads.
     clearCoverArt: () async {
       await ref.read(clearCoverArtCachesProvider)();
@@ -578,6 +581,7 @@ class ServerDataResetService {
   new({
     required this._database,
     this._clearCoverArt,
+    this._readDefaultDownloadRoot,
     RollingCacheManager? cacheManager,
   }) : _cacheManager =
            cacheManager ?? RollingCacheManager(cacheDao: _database.cacheDao);
@@ -585,6 +589,7 @@ class ServerDataResetService {
   final NavisDatabase _database;
   final RollingCacheManager _cacheManager;
   final Future<void> Function()? _clearCoverArt;
+  final Future<Directory> Function()? _readDefaultDownloadRoot;
 
   /// [fenceSync] also fences every sync run as the first statement of the
   /// wipe transaction, so a run that outlived the sign-out fence cannot write
@@ -668,6 +673,18 @@ class ServerDataResetService {
     }
     if (kept > 0) {
       AppLogger.info('Server reset kept $kept file(s) in the user folder.');
+    }
+    // App storage only, where a missing file is really gone. The index of a
+    // folder of the user's stays with its files.
+    try {
+      final root = await _readDefaultDownloadRoot?.call();
+      if (root != null) {
+        await forgetMissingIndexedDownloads(root, abandoned: abandoned);
+      }
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Server download-index reset failed: ${error.runtimeType}.',
+      );
     }
     try {
       await _clearCoverArt?.call();

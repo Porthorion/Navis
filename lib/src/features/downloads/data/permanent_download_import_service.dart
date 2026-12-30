@@ -20,6 +20,77 @@ import 'package:sqlite3/sqlite3.dart';
 /// The private identity store kept at the root of a user-selected folder.
 const String permanentDownloadManifestFileName = '.navis-downloads.sqlite';
 
+/// Drops the index rows of files that are gone from [root], and the index with
+/// its last row: the rows hold artist, album and title in the path. Never
+/// creates anything and never throws.
+///
+/// [abandoned] leaves the index file in place, as a later session may be
+/// writing to it.
+Future<void> forgetMissingIndexedDownloads(
+  Directory root, {
+  bool Function()? abandoned,
+}) async {
+  final path = p.join(root.path, permanentDownloadManifestFileName);
+  try {
+    // Keep metadata access asynchronous so storage latency cannot stall UI.
+    // ignore: avoid_slow_async_io
+    if (!await File(path).exists()) return;
+    final db = sqlite3.open(path, mode: OpenMode.readWrite);
+    var emptied = false;
+    try {
+      db
+        ..execute('PRAGMA journal_mode=DELETE;')
+        // A removed title must not stay readable in the file's free pages.
+        ..execute('PRAGMA secure_delete=ON;')
+        // VACUUM needs temporary storage, which a sandbox may not offer.
+        ..execute('PRAGMA temp_store=MEMORY;');
+      final rows = db.select(
+        'SELECT relative_path, updated_at FROM download_records',
+      );
+      final missing = <List<Object?>>[];
+      for (final row in rows) {
+        final key = row['relative_path'] as String;
+        // Older builds keyed records with the platform separator.
+        var stays = false;
+        try {
+          for (final name in <String>{key, key.replaceAll(r'\', '/')}) {
+            // Async for the same reason as above.
+            // ignore: avoid_slow_async_io
+            stays = stays || await File(p.join(root.path, name)).exists();
+          }
+        } on FileSystemException {
+          stays = true;
+        }
+        if (!stays) missing.add(<Object?>[key, row['updated_at']]);
+      }
+      // One commit, as each one syncs to disk on the UI isolate. A row written
+      // again since the read is a new download's.
+      db.execute('BEGIN;');
+      for (final row in missing) {
+        db.execute(
+          'DELETE FROM download_records '
+          'WHERE relative_path = ? AND updated_at = ?',
+          row,
+        );
+      }
+      db.execute('COMMIT;');
+      emptied = db.select('SELECT 1 FROM download_records LIMIT 1').isEmpty;
+      // Copies that earlier rewrites left in free space go too.
+      if (!emptied) db.execute('VACUUM;');
+    } finally {
+      db.close();
+    }
+    // No await from the last read to here, so no download records in between.
+    if (!emptied || (abandoned?.call() ?? false)) return;
+    for (final suffix in <String>['', '-journal', '-wal', '-shm']) {
+      final file = File('$path$suffix');
+      if (file.existsSync()) file.deleteSync();
+    }
+  } on Object catch (error) {
+    AppLogger.warning('Download index cleanup failed: ${error.runtimeType}.');
+  }
+}
+
 /// Suffix of a download still being written; renamed away when complete.
 const String downloadPartSuffix = '.navis-part';
 

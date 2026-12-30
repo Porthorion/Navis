@@ -3132,6 +3132,15 @@ final Future<Directory> Function()? _downloadSupportDirectoryOverride =
       }
     : null;
 
+/// The app-storage download folder, without creating it.
+final defaultDownloadRootProvider = Provider<Future<Directory> Function()>(
+  (ref) => PermanentDownloadPathResolver(
+    readCustomDownloadFolderEnabled: () => false,
+    readCustomDownloadFolderPath: () => null,
+    readApplicationSupportDirectory: _downloadSupportDirectoryOverride,
+  ).defaultRoot,
+);
+
 /// Durable cover art of permanent downloads, shared by the download service,
 /// cover art widgets, and the system media art cache.
 final permanentArtworkStoreProvider = Provider<PermanentArtworkStore>((ref) {
