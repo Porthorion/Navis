@@ -306,6 +306,14 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
                         table: desktopMode,
                         columns: tableColumns,
                         padding: tablePadding,
+                        // The State's context and ref: the row and the list
+                        // can be gone by the time an entry is chosen.
+                        onMenu: (anchor) => showSongContextMenu(
+                          this.context,
+                          ref,
+                          song,
+                          anchor: anchor,
+                        ),
                         onTap: () => playSongIdInCollection(
                           ref,
                           playableIds,
@@ -517,6 +525,7 @@ class _DownloadedSongRow extends ConsumerWidget {
     required this.columns,
     required this.padding,
     required this.onTap,
+    required this.onMenu,
   });
 
   final SongsTableData song;
@@ -526,6 +535,9 @@ class _DownloadedSongRow extends ConsumerWidget {
   final List<LibraryTableColumn> columns;
   final EdgeInsetsGeometry padding;
   final VoidCallback onTap;
+
+  /// Opens the song menu; [anchor] is null for the touch sheet.
+  final void Function(Offset? anchor) onMenu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -546,8 +558,6 @@ class _DownloadedSongRow extends ConsumerWidget {
         remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
       ),
     );
-    void showMenu(Offset? anchor) =>
-        showSongContextMenu(context, ref, song, anchor: anchor);
     final row = table
         ? LibraryTableRow(
             padding: padding,
@@ -572,13 +582,13 @@ class _DownloadedSongRow extends ConsumerWidget {
               if (!songless)
                 LibraryMoreButton(
                   key: ValueKey<String>('downloaded-song-more-${song.id}'),
-                  onPressed: showMenu,
+                  onPressed: onMenu,
                 ),
             ],
             onTap: songless ? null : onTap,
             onSecondaryTapDown: songless
                 ? null
-                : (details) => showMenu(details.globalPosition),
+                : (details) => onMenu(details.globalPosition),
           )
         : Padding(
             padding: const EdgeInsets.symmetric(horizontal: NavisSpace.sm),
@@ -605,15 +615,13 @@ class _DownloadedSongRow extends ConsumerWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              trailing: songless
-                  ? null
-                  : LibraryMoreButton(onPressed: showMenu),
+              trailing: songless ? null : LibraryMoreButton(onPressed: onMenu),
               shape: NavisShapeData.of(context).mdShape,
               onTap: songless ? null : onTap,
               enableFeedback: false,
               onLongPress: songless
                   ? null
-                  : withLongPressHaptic(() => showMenu(null)),
+                  : withLongPressHaptic(() => onMenu(null)),
             ),
           );
     return SongPlaybackSemantics(state: playback, child: row);

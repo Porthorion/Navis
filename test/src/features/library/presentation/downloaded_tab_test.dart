@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
@@ -77,6 +78,13 @@ class _FailingQueue extends QueueReplaceSpy {
   }) async => throw StateError('no playback');
 }
 
+class _AddSpy extends QueueReplaceSpy {
+  final List<String> added = <String>[];
+
+  @override
+  Future<void> add(String songId) async => added.add(songId);
+}
+
 void main() {
   late NavisDatabase database;
   setUp(() => database = createTestDatabase());
@@ -91,6 +99,7 @@ void main() {
     Size size = const Size(390, 844),
     bool desktop = false,
     Stream<Map<String, SongsTableData>>? songsStream,
+    Stream<List<CachedTracksTableData>>? tracksStream,
     List<LibrarySection>? visibleSections,
     AppNoticeController? notices,
     QueueReplaceSpy Function()? queueFactory,
@@ -107,7 +116,9 @@ void main() {
             downloadFreeBytesProvider.overrideWith((ref) async => 41000000000),
             queueProvider.overrideWith(queueFactory ?? QueueReplaceSpy.new),
             downloadQueueProvider.overrideWithValue(AsyncData(queue)),
-            permanentCachedTracksProvider.overrideWithValue(AsyncData(cached)),
+            permanentCachedTracksProvider.overrideWith(
+              (ref) => tracksStream ?? Stream.value(cached),
+            ),
             permanentCacheStatsProvider.overrideWithValue(
               AsyncData(
                 CacheStats(
@@ -491,4 +502,43 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  // #1821: the row whose menu is open can move or leave the list.
+  for (final desktop in <bool>[false, true]) {
+    for (final (change, after) in <(String, List<String>)>[
+      ('moved down', <String>['c', 'a', 'b']),
+      ('was removed', <String>['a']),
+      ('was removed and the list is empty', <String>[]),
+    ]) {
+      testWidgets('menu acts after its row $change, desktop=$desktop', (
+        tester,
+      ) async {
+        final tracks = StreamController<List<CachedTracksTableData>>();
+        addTearDown(() => unawaited(tracks.close()));
+        tracks.add([_track('a'), _track('b')]);
+        final spy = await pump(
+          tester,
+          songs: [_song('a', 'Alpha'), _song('b', 'Bravo')],
+          desktop: desktop,
+          size: desktop ? const Size(1400, 900) : const Size(390, 844),
+          tracksStream: tracks.stream,
+          queueFactory: _AddSpy.new,
+        ) as _AddSpy;
+        if (desktop) {
+          await tester.tap(find.text('Bravo'), buttons: kSecondaryMouseButton);
+        } else {
+          await tester.longPress(find.text('Bravo'));
+        }
+        await tester.pumpAndSettle();
+        tracks.add([for (final id in after) _track(id)]);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add to Queue'));
+        await tester.pumpAndSettle();
+        expect(spy.added, ['b']);
+        // Let the "added to queue" notice expire.
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpAndSettle();
+      });
+    }
+  }
 }
