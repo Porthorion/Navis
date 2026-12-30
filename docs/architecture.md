@@ -3657,6 +3657,12 @@ destruction runs, so state is saved before the close and the database is not
 closed. Logging off or shutting down sends no close, so nothing extra is saved
 there. The restart after a self-update leaves with Dart's `exit(0)` instead.
 
+On macOS `AppDelegate.applicationShouldTerminate` ends the process with `_exit(0)`
+once Flutter answers `.terminateNow`, for the same reason. Flutter first cancels
+the quit and asks Dart, which saves the playback state in `onExitRequested` before
+it agrees. A second quit during that save ends the app at once: Flutter's own
+delegate stops asking after the first.
+
 The Dock menu (`AppDelegate.applicationDockMenu`) lists the current track as a
 disabled "Title — Artist" item when something is loaded, then Play or Pause,
 Next and Previous. `MacosDockMenuBridge`
