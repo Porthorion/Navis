@@ -263,6 +263,11 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     return _inFlightCheck ?? _checkReachability();
   }
 
+  /// Joins the running check, or starts one. Unlike [retryNow] it asks for no
+  /// home re-check, so joining queues no second check that would skip the
+  /// confirmation of a first failure.
+  Future<void> joinCheck() => _inFlightCheck ?? _checkReachability();
+
   /// The active client failed to connect. With a second address that may
   /// mean the network changed under us, so check now (joining a running
   /// check); a burst of failures counts once per [_transportFailureWindow].

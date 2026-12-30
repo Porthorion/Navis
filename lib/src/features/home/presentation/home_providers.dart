@@ -30,6 +30,7 @@ import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/providers/provider_retry.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -1859,10 +1860,9 @@ final homeRecentlyAddedProvider = FutureProvider<List<Album>>((ref) async {
   final cancelToken = CancelToken();
   ref.onDispose(cancelToken.cancel);
 
-  return await api.getAlbumList2(
-    type: 'newest',
-    size: 20,
-    cancelToken: cancelToken,
+  return await reloadWhenServerReturns(
+    ref,
+    () => api.getAlbumList2(type: 'newest', size: 20, cancelToken: cancelToken),
   );
 });
 
@@ -2243,10 +2243,9 @@ final homeRandomAlbumListProvider = FutureProvider<List<Album>>((ref) async {
   final cancelToken = CancelToken();
   ref.onDispose(cancelToken.cancel);
 
-  return await api.getAlbumList2(
-    type: 'random',
-    size: 20,
-    cancelToken: cancelToken,
+  return await reloadWhenServerReturns(
+    ref,
+    () => api.getAlbumList2(type: 'random', size: 20, cancelToken: cancelToken),
   );
 });
 
@@ -2260,10 +2259,9 @@ final homeRandomAlbumsProvider = FutureProvider<List<Album>>((ref) async {
   final cancelToken = CancelToken();
   ref.onDispose(cancelToken.cancel);
 
-  return await api.getAlbumList2(
-    type: 'random',
-    size: 20,
-    cancelToken: cancelToken,
+  return await reloadWhenServerReturns(
+    ref,
+    () => api.getAlbumList2(type: 'random', size: 20, cancelToken: cancelToken),
   );
 });
 
@@ -3410,10 +3408,10 @@ final homeFrequentAlbumsProvider = FutureProvider<List<Album>>((ref) async {
   final cancelToken = CancelToken();
   ref.onDispose(cancelToken.cancel);
 
-  return await api.getAlbumList2(
-    type: 'frequent',
-    size: 20,
-    cancelToken: cancelToken,
+  return await reloadWhenServerReturns(
+    ref,
+    () =>
+        api.getAlbumList2(type: 'frequent', size: 20, cancelToken: cancelToken),
   );
 });
 

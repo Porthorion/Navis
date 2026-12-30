@@ -6,11 +6,13 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../../../helpers/reachability_fakes.dart';
 import '../../../../helpers/test_database.dart';
 
 class _CountingApi extends SubsonicApiClient {
@@ -57,6 +59,9 @@ void main() {
         overrides: [
           subsonicApiProvider.overrideWithValue(api),
           librarySyncControllerProvider.overrideWith(() => sync),
+          serverReachabilityControllerProvider.overrideWith(
+            OnlineReachability.new,
+          ),
         ],
       );
       addTearDown(container.dispose);

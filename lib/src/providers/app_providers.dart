@@ -109,6 +109,7 @@ import 'package:navis/src/features/settings/domain/auto_theme.dart';
 import 'package:navis/src/features/settings/domain/night_schedule.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/features/settings/domain/update_info.dart';
+import 'package:navis/src/providers/provider_retry.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart' show isDesktopRuntime;
 import 'package:navis/src/theme/color_adjustment.dart';
@@ -1441,7 +1442,7 @@ final annotationSyncDispatcherProvider = Provider<AnnotationSyncDispatcher>((
           ref.read(serverReachabilityControllerProvider).status ==
               ServerReachabilityStatus.online) {
         unawaited(
-          ref.read(serverReachabilityControllerProvider.notifier).retryNow(),
+          ref.read(serverReachabilityControllerProvider.notifier).joinCheck(),
         );
       }
     },
@@ -2418,7 +2419,7 @@ final radioStationsProvider = FutureProvider<List<InternetRadioStation>>((
   if (api == null) {
     return const <InternetRadioStation>[];
   }
-  return await api.getInternetRadioStations();
+  return await reloadWhenServerReturns(ref, api.getInternetRadioStations);
 });
 
 final localRadioStationsProvider = StreamProvider<List<InternetRadioStation>>((
