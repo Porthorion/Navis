@@ -1384,7 +1384,7 @@ final scrobbleServiceProvider = Provider<ScrobbleService>((ref) {
 final listenBrainzFeedbackServiceProvider =
     Provider<ListenBrainzFeedbackService>((ref) {
       final database = ref.watch(navisDatabaseProvider);
-      return ListenBrainzFeedbackService(
+      final service = ListenBrainzFeedbackService(
         dao: database.listenBrainzFeedbackDao,
         libraryDao: database.libraryDao,
         readCredentials: () => readListenBrainzFeedbackCredentials(
@@ -1405,6 +1405,8 @@ final listenBrainzFeedbackServiceProvider =
           );
         },
       );
+      ref.onDispose(service.dispose);
+      return service;
     });
 
 typedef AudioHandlerInitializer = Future<NavisPlaybackHandler> Function();

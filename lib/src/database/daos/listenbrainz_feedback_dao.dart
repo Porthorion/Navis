@@ -54,6 +54,16 @@ class ListenBrainzFeedbackDao extends DatabaseAccessor<NavisDatabase>
         .get();
   }
 
+  /// When the earliest waiting like may be tried, or null with none waiting.
+  Future<DateTime?> getNextAttemptAt() async {
+    final earliest =
+        await (select(listenBrainzFeedbackQueueTable)
+              ..orderBy([(t) => OrderingTerm.asc(t.nextAttemptAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    return earliest?.nextAttemptAt;
+  }
+
   Future<int> removeFeedback(int id) {
     return (delete(
       listenBrainzFeedbackQueueTable,

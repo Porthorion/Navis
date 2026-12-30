@@ -32,7 +32,18 @@ class ListenBrainzFeedbackService {
   final bool Function() _readReachable;
   final void Function()? _onInvalidToken;
 
+  /// The shortest wait after a run that left due likes behind.
+  static const _minRetryDelay = Duration(minutes: 1);
+
   bool _flushing = false;
+  bool _flushAgain = false;
+  bool _disposed = false;
+  Timer? _retryTimer;
+
+  void dispose() {
+    _disposed = true;
+    _retryTimer?.cancel();
+  }
 
   /// Credential storage may be briefly unavailable; queued feedback stays
   /// queued and is retried on the next flush instead of failing dispatch.
@@ -73,62 +84,102 @@ class ListenBrainzFeedbackService {
   }
 
   Future<void> flush() async {
-    if (_flushing || !_readReachable()) {
+    if (_flushing) {
+      _flushAgain = true;
+      return;
+    }
+    if (_disposed || !_readReachable()) {
       return;
     }
     _flushing = true;
+    _retryTimer?.cancel();
     try {
-      final credentials = await _readCredentialsWhenAvailable();
-      if (credentials == null) {
-        return;
-      }
-      final client = _createClient();
-      final pending = await _dao.getDueFeedback(now: DateTime.now());
-      for (final entry in pending) {
-        if (!_readReachable()) {
-          return;
-        }
-        try {
-          final recordingMbid = await _resolveRecordingMbid(
-            client,
-            credentials.userToken,
-            entry,
-          );
-          if (recordingMbid == null) {
-            AppLogger.debug(
-              'ListenBrainz feedback dropped for ${entry.songId}: '
-              'metadata lookup returned no recording MBID.',
-            );
-            await _dao.removeFeedback(entry.id);
-            continue;
-          }
-          await client.submitRecordingFeedback(
-            userToken: credentials.userToken,
-            recordingMbid: recordingMbid,
-            score: entry.score,
-          );
-          await _dao.removeFeedback(entry.id);
-        } on ListenBrainzInvalidTokenException {
-          // The like waits for a token of the same account.
-          _onInvalidToken?.call();
-          return;
-        } on DioException catch (error) {
-          final status = error.response?.statusCode;
-          if (status == 401 || status == 403) {
-            _onInvalidToken?.call();
-            return;
-          }
-          await _dao.markAttemptFailed(entry, error.toString());
-          if (_isConnectivityError(error)) {
-            return;
-          }
-        } on Object catch (error) {
-          await _dao.markAttemptFailed(entry, error.toString());
-        }
+      Duration? retryIn;
+      do {
+        _flushAgain = false;
+        retryIn = await _sendDue();
+      } while (_flushAgain && !_disposed);
+      if (retryIn != null && !_disposed) {
+        _retryTimer = Timer(retryIn, () => unawaited(flush()));
       }
     } finally {
       _flushing = false;
     }
+  }
+
+  /// Sends due likes one at a time until none is left, then says when to look
+  /// again: null while nothing can be sent or nothing waits.
+  ///
+  /// The queue is read before every request, so a like changed meanwhile goes
+  /// out in its new state. A change replaces the row under a new id, so removing
+  /// or marking the sent one leaves the newer one alone.
+  Future<Duration?> _sendDue() async {
+    final client = _createClient();
+    while (!_disposed && _readReachable()) {
+      // Read for every like: the account may change during a long run.
+      final credentials = await _readCredentialsWhenAvailable();
+      if (credentials == null) {
+        return null;
+      }
+      final due = await _dao.getDueFeedback(now: DateTime.now(), limit: 1);
+      if (_disposed) {
+        return null;
+      }
+      if (due.isEmpty) {
+        return await _untilNextAttempt(Duration.zero);
+      }
+      final entry = due.single;
+      try {
+        final recordingMbid = await _resolveRecordingMbid(
+          client,
+          credentials.userToken,
+          entry,
+        );
+        if (recordingMbid == null) {
+          AppLogger.debug(
+            'ListenBrainz feedback dropped for ${entry.songId}: '
+            'metadata lookup returned no recording MBID.',
+          );
+          await _dao.removeFeedback(entry.id);
+          continue;
+        }
+        await client.submitRecordingFeedback(
+          userToken: credentials.userToken,
+          recordingMbid: recordingMbid,
+          score: entry.score,
+        );
+        await _dao.removeFeedback(entry.id);
+      } on ListenBrainzInvalidTokenException {
+        // The like waits for a token of the same account.
+        _onInvalidToken?.call();
+        return null;
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        if (status == 401 || status == 403) {
+          _onInvalidToken?.call();
+          return null;
+        }
+        await _dao.markAttemptFailed(entry, error.toString());
+        if (status == 429 || _isConnectivityError(error)) {
+          return await _untilNextAttempt(_minRetryDelay);
+        }
+      } on Object catch (error) {
+        await _dao.markAttemptFailed(entry, error.toString());
+      }
+    }
+    return null;
+  }
+
+  Future<Duration?> _untilNextAttempt(Duration atLeast) async {
+    if (_disposed) {
+      return null;
+    }
+    final next = await _dao.getNextAttemptAt();
+    if (next == null) {
+      return null;
+    }
+    final wait = next.difference(DateTime.now());
+    return wait < atLeast ? atLeast : wait;
   }
 
   Future<String?> _resolveRecordingMbid(

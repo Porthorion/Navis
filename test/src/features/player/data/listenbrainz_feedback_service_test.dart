@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
@@ -14,6 +17,8 @@ class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
   final submitted = <({String recordingMbid, int score})>[];
   int lookupCalls = 0;
   Exception? failure;
+  int attempts = 0;
+  Future<void> Function()? onSubmit;
 
   @override
   Future<String?> lookupRecordingMbid({
@@ -33,6 +38,8 @@ class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
     String? recordingMsid,
     required int score,
   }) async {
+    attempts++;
+    await onSubmit?.call();
     if (failure != null) throw failure!;
     submitted.add((recordingMbid: recordingMbid!, score: score));
   }
@@ -56,7 +63,161 @@ Future<void> _insertSong(
       );
 }
 
+Future<void> _settle() =>
+    Future<void>.delayed(const Duration(milliseconds: 200));
+
+DioException _dioError(DioExceptionType type, [int? status]) {
+  final request = RequestOptions();
+  return DioException(
+    requestOptions: request,
+    type: type,
+    response: status == null
+        ? null
+        : Response<void>(requestOptions: request, statusCode: status),
+  );
+}
+
 void main() {
+  group('the waiting likes', () {
+    late NavisDatabase database;
+    late _FakeListenBrainzFeedbackApiClient client;
+    late ListenBrainzFeedbackService service;
+    late bool reachable;
+
+    setUp(() {
+      database = createTestDatabase();
+      addTearDown(database.close);
+      client = _FakeListenBrainzFeedbackApiClient();
+      reachable = false;
+      service = ListenBrainzFeedbackService(
+        dao: database.listenBrainzFeedbackDao,
+        libraryDao: database.libraryDao,
+        readCredentials: () async =>
+            const ListenBrainzFeedbackCredentials(userToken: 'token'),
+        createClient: () => client,
+        readReachable: () => reachable,
+      );
+      addTearDown(service.dispose);
+    });
+
+    Future<void> like(String id, {bool liked = true}) =>
+        service.enqueueSongFeedback(id, liked: liked);
+
+    /// Songs [ids], liked while offline.
+    Future<void> backlog(List<String> ids) async {
+      for (final id in ids) {
+        await _insertSong(database, id: id, recordingMbid: id);
+        await like(id);
+      }
+      reachable = true;
+    }
+
+    List<String> sent() => [
+      for (final call in client.submitted)
+        '${call.recordingMbid}:${call.score}',
+    ];
+
+    Future<List<ListenBrainzFeedbackQueueTableData>> waiting() =>
+        database.select(database.listenBrainzFeedbackQueueTable).get();
+
+    /// Holds the first request until the returned completer completes.
+    (Future<void>, Completer<void>) holdFirst() {
+      final entered = Completer<void>();
+      final gate = Completer<void>();
+      client.onSubmit = () async {
+        if (entered.isCompleted) return;
+        entered.complete();
+        await gate.future;
+      };
+      return (entered.future, gate);
+    }
+
+    test('one run sends a backlog of 30', () async {
+      await backlog([for (var i = 0; i < 30; i++) 's$i']);
+      await service.flush();
+      expect(client.submitted, hasLength(30));
+      expect(await waiting(), isEmpty);
+    });
+
+    test('a like taken back before its turn is not sent', () async {
+      await backlog(['a', 'b']);
+      final (entered, gate) = holdFirst();
+      final run = service.flush();
+      await entered;
+      await like('b', liked: false);
+      gate.complete();
+      await run;
+      expect(sent(), ['a:1', 'b:0']);
+    });
+
+    test('an unlike made while the like is being sent follows it', () async {
+      await backlog(['a']);
+      final (entered, gate) = holdFirst();
+      final run = service.flush();
+      await entered;
+      await like('a', liked: false);
+      gate.complete();
+      await run;
+      expect(sent(), ['a:1', 'a:0']);
+      expect(await waiting(), isEmpty);
+    });
+
+    test('a change made while the request fails is still sent', () async {
+      await backlog(['a']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        await like('a', liked: false);
+        throw _dioError(DioExceptionType.badResponse, 500);
+      };
+      await service.flush();
+      expect(sent(), ['a:0']);
+      expect(await waiting(), isEmpty);
+    });
+
+    test('a waiting like is sent once its wait is over', () async {
+      await backlog(['a']);
+      await database
+          .update(database.listenBrainzFeedbackQueueTable)
+          .write(
+            ListenBrainzFeedbackQueueTableCompanion(
+              nextAttemptAt: Value(
+                DateTime.now().add(const Duration(seconds: 2)),
+              ),
+            ),
+          );
+      await service.flush();
+      expect(sent(), isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+      expect(sent(), ['a:1']);
+    });
+
+    for (final (name, failure) in <(String, Exception)>[
+      ('a refused token', const ListenBrainzInvalidTokenException()),
+      ('a lost connection', _dioError(DioExceptionType.connectionError)),
+      ('a rate limit', _dioError(DioExceptionType.badResponse, 429)),
+    ]) {
+      test('$name ends the run', () async {
+        await backlog(['a', 'b']);
+        client.failure = failure;
+        await service.flush();
+        await _settle();
+        expect(client.attempts, 1);
+        expect(await waiting(), hasLength(2));
+      });
+    }
+
+    test('nothing more is sent after dispose', () async {
+      await backlog(['a', 'b']);
+      final (entered, gate) = holdFirst();
+      final run = service.flush();
+      await entered;
+      service.dispose();
+      gate.complete();
+      await run;
+      expect(sent(), ['a:1']);
+    });
+  });
+
   test('like and unlike queue latest score and submit cached MBID', () async {
     final database = createTestDatabase();
     final client = _FakeListenBrainzFeedbackApiClient();
@@ -91,6 +252,7 @@ void main() {
     expect(
       await database.listenBrainzFeedbackDao.getDueFeedback(
         now: DateTime.now(),
+        limit: 25,
       ),
       isEmpty,
     );
@@ -189,6 +351,7 @@ void main() {
     expect(
       await database.listenBrainzFeedbackDao.getDueFeedback(
         now: DateTime.now(),
+        limit: 25,
       ),
       isEmpty,
     );

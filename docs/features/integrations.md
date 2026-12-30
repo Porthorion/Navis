@@ -135,6 +135,8 @@ deleted song, no permission, HTTP 400) is dropped after 48 refusals once it is
 answers a ping (a proxy answers 404 for a stopped server). An unreachable service
 or a rejected password is tried once per pass, and each provider has its own
 batch, so neither holds back the other.
+A ListenBrainz like that could not be sent is retried by itself once its wait
+is over; a refused token or a lost connection ends the run.
 
 Turning server scrobbling off deletes the server plays still waiting. A rejected
 ListenBrainz token keeps the waiting listens and likes and the account name;
