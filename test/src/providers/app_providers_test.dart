@@ -86,6 +86,7 @@ class _FakePlaybackHandler extends InertPlaybackHandler {
   final List<bool> addToQueueExpandFlags = <bool>[];
   final List<bool> playNextExpandFlags = <bool>[];
   final List<bool> replaceQueueExpandFlags = <bool>[];
+  Future<void>? volumeGate;
   final List<double> volumeCalls = <double>[];
   int resetSessionCalls = 0;
   final List<void Function()> runtimeSettingsObservers = <void Function()>[];
@@ -317,6 +318,7 @@ class _FakePlaybackHandler extends InertPlaybackHandler {
   Future<void> setVolume(double volume) async {
     this.volume = volume;
     volumeCalls.add(volume);
+    await volumeGate;
   }
 
   @override
@@ -1483,6 +1485,7 @@ void main() {
       final repository = _MockSettingsRepository();
       final saved = <double>[];
       final firstWrite = Completer<void>();
+      final olderWrite = Completer<void>();
       when(
         () => repository.saveDesktopPlaybackVolume(
           volume: any(named: 'volume'),
@@ -1491,6 +1494,7 @@ void main() {
       ).thenAnswer((call) async {
         saved.add(call.namedArguments[#volume] as double);
         if (saved.length == 1) await firstWrite.future;
+        if (saved.last == 0.7) await olderWrite.future;
       });
       final container = ProviderContainer(
         overrides: [
@@ -1523,6 +1527,20 @@ void main() {
       await exit();
       expect(saved.last, 0.2, reason: 'the player still applied it');
       await applying;
+
+      // An older write that ends meanwhile must not take the entry out.
+      final writing = controller.setVolume(0.7, persistImmediately: true);
+      await pumpEventQueue();
+      final taken = Completer<void>();
+      handler.volumeGate = taken.future;
+      final later = controller.setVolume(0.1);
+      olderWrite.complete();
+      await writing;
+      await pumpEventQueue();
+      await exit();
+      expect(saved.last, 0.1);
+      taken.complete();
+      await later;
     });
 
     test('mobile volume remains session-only', () async {

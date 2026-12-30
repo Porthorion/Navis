@@ -2868,7 +2868,10 @@ class PlaybackVolumeController extends Notifier<double> {
     } finally {
       if (identical(_persistenceInFlight, operation)) {
         _persistenceInFlight = null;
-        if (_persistenceTimer == null) _pendingSaves.remove(this);
+        // Another value by now: the player is still taking it (setVolume).
+        if (_persistenceTimer == null && (!ref.mounted || volume == state)) {
+          _pendingSaves.remove(this);
+        }
       }
     }
   }
