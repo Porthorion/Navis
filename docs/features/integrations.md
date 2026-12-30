@@ -125,7 +125,10 @@ these switches. The ListenBrainz token is stored through platform secure
 storage; Drift stores only non-secret status flags. The scrobble queue stores
 resolved track metadata so ListenBrainz events can flush after reconnect even
 if the library row changes. A rejected ListenBrainz token disables it until the
-user validates a new one.
+user validates a new one. Only a 401, or a 403 with ListenBrainz' own JSON error,
+rejects a token; any other 403 (proxy, block page) is a temporary failure.
+A temporary failure of the service (no connection, 429, 5xx, such a 403) ends
+the run of waiting likes; they are retried after at least a minute.
 
 Unsent plays, likes and ratings do not expire with age; only now-playing updates
 do (2 hours). One exception: a play that the service itself keeps refusing (a
@@ -135,6 +138,8 @@ deleted song, no permission, HTTP 400) is dropped after 48 refusals once it is
 answers a ping (a proxy answers 404 for a stopped server). An unreachable service
 or a rejected password is tried once per pass, and each provider has its own
 batch, so neither holds back the other.
+A ListenBrainz like that could not be sent is retried by itself once its wait
+is over; a refused token or a lost connection ends the run.
 
 Turning server scrobbling off deletes the server plays still waiting. A rejected
 ListenBrainz token keeps the waiting listens and likes and the account name;

@@ -1655,6 +1655,65 @@ void main() {
       );
     });
 
+    test('a settings read error does not move the stored check time', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await _saveAuthenticatedServer(database);
+      final stored = DateTime.now().toUtc().add(const Duration(hours: 2));
+      await database.librarySyncDao.setNextAutomaticCheckAt(
+        serverId: config.id!,
+        nextAutomaticCheckAt: stored,
+      );
+      Future<DateTime> checkAt() async =>
+          (await database.librarySyncDao.getOrCreateState(config.id!))
+              .nextAutomaticCheckAt!;
+      // Broadcast: Riverpod listens again when it retries after an error.
+      final settings = StreamController<AppSettingsModel>.broadcast();
+      addTearDown(settings.close);
+      final container = _container(
+        StubLibrarySyncEngine((request, {onProgress}) async => _succeeded),
+        database: database,
+        server: config,
+        interval: [appSettingsProvider.overrideWith((_) => settings.stream)],
+        extra: [
+          requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(librarySyncControllerProvider, (_, _) {});
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      settings.add(
+        const AppSettingsModel.defaults().copyWith(syncIntervalMinutes: 1440),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final before = await checkAt();
+
+      settings.addError(StateError('read failed'));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(container.read(syncIntervalMinutesProvider), 1440);
+      expect(await checkAt(), before);
+    });
+
+    test('a failed first settings read gives the default interval', () async {
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWith(
+            (_) => Stream.error(StateError('read failed')),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(syncIntervalMinutesProvider, (_, _) {});
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(container.read(appSettingsProvider).hasError, isTrue);
+      expect(
+        container.read(syncIntervalMinutesProvider),
+        const AppSettingsModel.defaults().syncIntervalMinutes,
+      );
+    });
+
     test('automatic checks honor a persisted deadline and manual checks leave it unchanged', () async {
       final database = createTestDatabase();
       addTearDown(database.close);

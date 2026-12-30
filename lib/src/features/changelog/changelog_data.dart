@@ -1142,6 +1142,14 @@ const List<ChangelogVersion> changelogs = [
         'A new interval for the automatic library check counts at once, not only after the next check.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'All your waiting likes now reach ListenBrainz, in their latest state, and failed ones are tried again on their own.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'ListenBrainz stays connected when a network filter or block page answers in its place, and the like or listen is kept.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(

@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/player/data/listenbrainz_feedback_service.dart';
 
@@ -10,10 +14,14 @@ import '../../../../helpers/test_database.dart';
 class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
   new({this.lookupResult});
 
-  final String? lookupResult;
+  String? lookupResult;
+  Future<void> Function()? onLookup;
+  final tokens = <String>[];
   final submitted = <({String recordingMbid, int score})>[];
   int lookupCalls = 0;
   Exception? failure;
+  int attempts = 0;
+  Future<void> Function()? onSubmit;
 
   @override
   Future<String?> lookupRecordingMbid({
@@ -23,6 +31,7 @@ class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
     String? album,
   }) async {
     lookupCalls++;
+    await onLookup?.call();
     return lookupResult;
   }
 
@@ -33,6 +42,9 @@ class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
     String? recordingMsid,
     required int score,
   }) async {
+    attempts++;
+    tokens.add(userToken);
+    await onSubmit?.call();
     if (failure != null) throw failure!;
     submitted.add((recordingMbid: recordingMbid!, score: score));
   }
@@ -56,7 +68,331 @@ Future<void> _insertSong(
       );
 }
 
+Future<void> _settle() =>
+    Future<void>.delayed(const Duration(milliseconds: 200));
+
+DioException _dioError(DioExceptionType type, [int? status]) {
+  final request = RequestOptions();
+  return DioException(
+    requestOptions: request,
+    type: type,
+    response: status == null
+        ? null
+        : Response<void>(requestOptions: request, statusCode: status),
+  );
+}
+
 void main() {
+  group('the waiting likes', () {
+    late NavisDatabase database;
+    late _FakeListenBrainzFeedbackApiClient client;
+    late ListenBrainzFeedbackService service;
+    late bool reachable;
+    late int rejected;
+    String? token;
+    late bool unreadable;
+
+    setUp(() {
+      database = createTestDatabase();
+      addTearDown(database.close);
+      client = _FakeListenBrainzFeedbackApiClient();
+      reachable = false;
+      rejected = 0;
+      token = 'token';
+      unreadable = false;
+      service = ListenBrainzFeedbackService(
+        onInvalidToken: () => rejected++,
+        dao: database.listenBrainzFeedbackDao,
+        libraryDao: database.libraryDao,
+        readCredentials: () async {
+          if (unreadable) throw const CredentialReadException();
+          final stored = token;
+          return stored == null
+              ? null
+              : ListenBrainzFeedbackCredentials(userToken: stored);
+        },
+        createClient: () => client,
+        readReachable: () => reachable,
+      );
+      addTearDown(service.dispose);
+    });
+
+    Future<void> like(String id, {bool liked = true}) =>
+        service.enqueueSongFeedback(id, liked: liked);
+
+    /// Songs [ids], liked while offline.
+    Future<void> backlog(List<String> ids) async {
+      for (final id in ids) {
+        await _insertSong(database, id: id, recordingMbid: id);
+        await like(id);
+      }
+      reachable = true;
+    }
+
+    List<String> sent() => [
+      for (final call in client.submitted)
+        '${call.recordingMbid}:${call.score}',
+    ];
+
+    Future<List<ListenBrainzFeedbackQueueTableData>> waiting() =>
+        database.select(database.listenBrainzFeedbackQueueTable).get();
+
+    /// Holds the first request until the returned completer completes.
+    (Future<void>, Completer<void>) holdFirst() {
+      final entered = Completer<void>();
+      final gate = Completer<void>();
+      client.onSubmit = () async {
+        if (entered.isCompleted) return;
+        entered.complete();
+        await gate.future;
+      };
+      return (entered.future, gate);
+    }
+
+    test('one run sends a backlog of 30', () async {
+      await backlog([for (var i = 0; i < 30; i++) 's$i']);
+      await service.flush();
+      expect(client.submitted, hasLength(30));
+      expect(await waiting(), isEmpty);
+    });
+
+    test('a like taken back before its turn is not sent', () async {
+      await backlog(['a', 'b']);
+      final (entered, gate) = holdFirst();
+      final run = service.flush();
+      await entered;
+      await like('b', liked: false);
+      gate.complete();
+      await run;
+      expect(sent(), ['a:1', 'b:0']);
+    });
+
+    test('an unlike made while the like is being sent follows it', () async {
+      await backlog(['a']);
+      final (entered, gate) = holdFirst();
+      final run = service.flush();
+      await entered;
+      await like('a', liked: false);
+      gate.complete();
+      await run;
+      expect(sent(), ['a:1', 'a:0']);
+      expect(await waiting(), isEmpty);
+    });
+
+    test('a change made while the request fails is still sent', () async {
+      await backlog(['a']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        await like('a', liked: false);
+        throw _dioError(DioExceptionType.badResponse, 500);
+      };
+      await service.flush();
+      expect(sent(), ['a:0']);
+      expect(await waiting(), isEmpty);
+    });
+
+    test('a waiting like is sent once its wait is over', () async {
+      await backlog(['a']);
+      await database
+          .update(database.listenBrainzFeedbackQueueTable)
+          .write(
+            ListenBrainzFeedbackQueueTableCompanion(
+              nextAttemptAt: Value(
+                DateTime.now().add(const Duration(seconds: 2)),
+              ),
+            ),
+          );
+      await service.flush();
+      expect(sent(), isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+      expect(sent(), ['a:1']);
+    });
+
+    for (final (name, failure) in <(String, Exception)>[
+      ('a refused token', const ListenBrainzInvalidTokenException()),
+      ('a lost connection', _dioError(DioExceptionType.connectionError)),
+      ('a rate limit', _dioError(DioExceptionType.badResponse, 429)),
+    ]) {
+      test('$name ends the run', () async {
+        await backlog(['a', 'b']);
+        client.failure = failure;
+        await service.flush();
+        await _settle();
+        expect(client.attempts, 1);
+        expect(await waiting(), hasLength(2));
+      });
+    }
+
+    for (final (name, failure) in <(String, Exception)>[
+      ('a server error', _dioError(DioExceptionType.badResponse, 503)),
+      ('a blocked request', const ListenBrainzUnavailableException(403)),
+    ]) {
+      test('$name ends the run without rejecting the token', () async {
+        await backlog(['a', 'b']);
+        client.failure = failure;
+        await service.flush();
+        await _settle();
+        expect(client.attempts, 1);
+        expect(rejected, 0);
+        expect((await waiting()).map((row) => row.attempts), [1, 0]);
+      });
+    }
+
+    test('after a server error the next run takes the next like', () async {
+      await backlog(['a', 'b']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        throw _dioError(DioExceptionType.badResponse, 503);
+      };
+      await service.flush();
+      expect(sent(), isEmpty);
+      await service.flush();
+      expect(sent(), ['b:1']);
+      expect((await waiting()).map((row) => row.songId), ['a']);
+    });
+
+    test('a like the service refuses does not stop the others', () async {
+      await backlog(['a', 'b']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        throw _dioError(DioExceptionType.badResponse, 400);
+      };
+      await service.flush();
+      expect(sent(), ['b:1']);
+      expect((await waiting()).map((row) => row.songId), ['a']);
+    });
+
+    test('a flush asked for during a run is not lost', () async {
+      await backlog(['a', 'b']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        unawaited(service.flush());
+        throw _dioError(DioExceptionType.connectionError);
+      };
+      await service.flush();
+      expect(sent(), ['b:1']);
+      expect((await waiting()).map((row) => row.songId), ['a']);
+    });
+
+    test('nothing more is sent after dispose', () async {
+      await backlog(['a', 'b']);
+      final (entered, gate) = holdFirst();
+      final run = service.flush();
+      await entered;
+      service.dispose();
+      gate.complete();
+      await run;
+      expect(sent(), ['a:1']);
+    });
+
+    /// Runs [body] and returns the retry timers it armed.
+    Future<List<({Duration wait, void Function() fire})>> retryTimers(
+      Future<void> Function() body,
+    ) async {
+      final timers = <({Duration wait, void Function() fire})>[];
+      await runZoned(
+        body,
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            if (duration >= const Duration(seconds: 50)) {
+              timers.add((wait: duration, fire: callback));
+            }
+            return parent.createTimer(zone, duration, callback);
+          },
+        ),
+      );
+      return timers;
+    }
+
+    Future<void> setRow(
+      String id, {
+      required Duration nextAttemptIn,
+      int attempts = 0,
+    }) =>
+        (database.update(
+          database.listenBrainzFeedbackQueueTable,
+        )..where((t) => t.songId.equals(id))).write(
+          ListenBrainzFeedbackQueueTableCompanion(
+            attempts: Value(attempts),
+            nextAttemptAt: Value(DateTime.now().add(nextAttemptIn)),
+          ),
+        );
+
+    test('an unreadable token store is asked again in a minute', () async {
+      await backlog(['a']);
+      unreadable = true;
+      final timers = await retryTimers(service.flush);
+      expect(timers.map((t) => t.wait), [const Duration(minutes: 1)]);
+      expect(sent(), isEmpty);
+      unreadable = false;
+      timers.single.fire();
+      await _settle();
+      expect(sent(), ['a:1']);
+    });
+
+    test('an unreadable token store with nothing waiting is left', () async {
+      reachable = true;
+      unreadable = true;
+      expect(await retryTimers(service.flush), isEmpty);
+    });
+
+    for (final (name, change, lookupResult)
+        in <(String, void Function(), String?)>[
+          ('a sign-out', () => token = null, 'mbid'),
+          ('another token', () => token = 'other', 'mbid'),
+          ('a dispose', () => service.dispose(), 'mbid'),
+          ('a sign-out and no match', () => token = null, null),
+        ]) {
+      test('$name during the lookup sends and changes nothing', () async {
+        await _insertSong(database, id: 'a');
+        await like('a');
+        reachable = true;
+        client
+          ..lookupResult = lookupResult
+          ..onLookup = () async => change();
+        await service.flush();
+        expect(client.lookupCalls, 1);
+        expect(client.attempts, 0);
+        final row = (await waiting()).single;
+        expect(row.attempts, 0);
+        expect(row.recordingMbid, isNull);
+      });
+    }
+
+    test('a late refusal of a replaced token is ignored', () async {
+      await backlog(['a']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        token = 'new';
+        throw const ListenBrainzInvalidTokenException();
+      };
+      await service.flush();
+      expect(rejected, 0);
+      expect((await waiting()).single.attempts, 0);
+      await service.flush();
+      expect(sent(), ['a:1']);
+      expect(client.tokens, ['token', 'new']);
+    });
+
+    test('a wait longer than the longest one counts as due', () async {
+      await backlog(['a', 'b']);
+      await setRow('a', nextAttemptIn: const Duration(days: 3));
+      await setRow('b', nextAttemptIn: const Duration(minutes: 59));
+      await service.flush();
+      expect(sent(), ['a:1']);
+    });
+
+    test('a stranded like sets the retry time, not the next backoff', () async {
+      await backlog(['a', 'b']);
+      await setRow('a', nextAttemptIn: Duration.zero, attempts: 5);
+      await setRow('b', nextAttemptIn: const Duration(days: 3));
+      client.failure = _dioError(DioExceptionType.badResponse, 503);
+      final timers = await retryTimers(service.flush);
+      expect(client.attempts, 1);
+      expect(timers.map((t) => t.wait), [const Duration(minutes: 1)]);
+    });
+  });
+
   test('like and unlike queue latest score and submit cached MBID', () async {
     final database = createTestDatabase();
     final client = _FakeListenBrainzFeedbackApiClient();
@@ -91,6 +427,7 @@ void main() {
     expect(
       await database.listenBrainzFeedbackDao.getDueFeedback(
         now: DateTime.now(),
+        limit: 25,
       ),
       isEmpty,
     );
@@ -189,6 +526,7 @@ void main() {
     expect(
       await database.listenBrainzFeedbackDao.getDueFeedback(
         now: DateTime.now(),
+        limit: 25,
       ),
       isEmpty,
     );

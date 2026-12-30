@@ -9,6 +9,8 @@ class ListenBrainzFeedbackDao extends DatabaseAccessor<NavisDatabase>
     with NavisDaoTransactions, _$ListenBrainzFeedbackDaoMixin {
   new(super.attachedDatabase);
 
+  static const _maxDelayMinutes = 60;
+
   Future<void> queueFeedback({
     required String songId,
     required int score,
@@ -43,15 +45,36 @@ class ListenBrainzFeedbackDao extends DatabaseAccessor<NavisDatabase>
     listenBrainzFeedbackQueueTable,
   )..where((t) => t.songId.equals(songId))).get()).isNotEmpty;
 
+  /// Likes whose wait is over. A wait longer than the longest one was set while
+  /// the clock was wrong, so it counts as over too.
   Future<List<ListenBrainzFeedbackQueueTableData>> getDueFeedback({
     required DateTime now,
     int limit = 25,
   }) {
     return (select(listenBrainzFeedbackQueueTable)
-          ..where((t) => t.nextAttemptAt.isSmallerOrEqualValue(now))
+          ..where(
+            (t) =>
+                t.nextAttemptAt.isSmallerOrEqualValue(now) |
+                t.nextAttemptAt.isBiggerThanValue(
+                  now.add(const Duration(minutes: _maxDelayMinutes)),
+                ),
+          )
           ..orderBy([(t) => OrderingTerm.asc(t.nextAttemptAt)])
           ..limit(limit))
         .get();
+  }
+
+  /// When the earliest waiting like may be tried, or null with none waiting.
+  Future<DateTime?> getNextAttemptAt({required DateTime now}) async {
+    if ((await getDueFeedback(now: now, limit: 1)).isNotEmpty) {
+      return now;
+    }
+    final earliest =
+        await (select(listenBrainzFeedbackQueueTable)
+              ..orderBy([(t) => OrderingTerm.asc(t.nextAttemptAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    return earliest?.nextAttemptAt;
   }
 
   Future<int> removeFeedback(int id) {
@@ -65,7 +88,7 @@ class ListenBrainzFeedbackDao extends DatabaseAccessor<NavisDatabase>
     String error,
   ) {
     final attempts = entry.attempts + 1;
-    final delayMinutes = attempts >= 6 ? 60 : 1 << (attempts - 1);
+    final delayMinutes = attempts >= 6 ? _maxDelayMinutes : 1 << (attempts - 1);
     return (update(
       listenBrainzFeedbackQueueTable,
     )..where((t) => t.id.equals(entry.id))).write(

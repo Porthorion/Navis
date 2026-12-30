@@ -81,7 +81,11 @@ ListenBrainzApiClient _acceptingListenBrainzClient(List<int> requests) {
       onRequest: (options, handler) {
         requests.add(1);
         handler.resolve(
-          Response<void>(requestOptions: options, statusCode: 200),
+          Response<Object?>(
+            requestOptions: options,
+            statusCode: 200,
+            data: <String, dynamic>{'status': 'ok'},
+          ),
         );
       },
     ),
@@ -226,9 +230,10 @@ void main() {
             onRequest: (options, handler) {
               requests++;
               handler.resolve(
-                Response<void>(
+                Response<Object?>(
                   requestOptions: options,
                   statusCode: 200,
+                  data: <String, dynamic>{'status': 'ok'},
                   headers: Headers.fromMap(
                     requests == 1
                         ? {
@@ -279,6 +284,65 @@ void main() {
         await service.flushDue();
         expect(requests, 2);
         expect(await database.scrobbleDao.countEntries(), 0);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'a ListenBrainz play answered with nothing stays queued, sent once',
+      () async {
+        final dio = Dio();
+        addTearDown(dio.close);
+        var requests = 0;
+        Object? answer;
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              requests++;
+              handler.resolve(
+                Response<Object?>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: answer,
+                ),
+              );
+            },
+          ),
+        );
+        final service = DriftScrobbleService(
+          dao: database.scrobbleDao,
+          sourceFor: onlySource(() => apiClient),
+          readScrobbleEnabled: () => false,
+          readReachable: () => true,
+          now: () => now,
+          readListenBrainzCredentials: () async =>
+              const ListenBrainzScrobbleCredentials(userToken: 'fixture'),
+          createListenBrainzClient: () => ListenBrainzApiClient(dio: dio),
+        );
+        addTearDown(service.dispose);
+        await service.enqueueSubmission(
+          songId: 'song-1',
+          sessionKey: 'fixture',
+          track: const ScrobbleTrackPayload(
+            songId: 'song-1',
+            title: 'Track',
+            artist: 'Artist',
+          ),
+        );
+        await service.flushDue();
+        expect(
+          await database.select(database.scrobbleQueueTable).get(),
+          hasLength(1),
+        );
+        answer = <String, dynamic>{'status': 'ok'};
+        now = now.add(const Duration(days: 1));
+        await service.flushDue();
+        await service.flushDue();
+        expect(
+          await database.select(database.scrobbleQueueTable).get(),
+          isEmpty,
+        );
+        expect(requests, 2);
       },
       skip: !sqliteAvailable,
     );
@@ -869,7 +933,11 @@ void main() {
               if (options.headers.toString().contains('new')) {
                 accepted.add(options.data);
                 handler.resolve(
-                  Response<void>(requestOptions: options, statusCode: 200),
+                  Response<Object?>(
+                    requestOptions: options,
+                    statusCode: 200,
+                    data: <String, dynamic>{'status': 'ok'},
+                  ),
                 );
               } else {
                 rejected.add(options.data);
