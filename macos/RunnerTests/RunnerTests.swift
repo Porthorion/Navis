@@ -129,4 +129,12 @@ class RunnerTests: XCTestCase {
     window.orderOut(nil)
     wait(for: [notTerminated], timeout: 0.5)
   }
+
+  func testAGrantedQuitEndsTheProcess() {
+    let delegate = AppDelegate()
+    var exited = false
+    delegate.exitProcess = { exited = true }
+    XCTAssertEqual(delegate.applicationShouldTerminate(NSApp), .terminateNow)
+    XCTAssertTrue(exited)
+  }
 }
