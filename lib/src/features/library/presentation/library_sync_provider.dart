@@ -45,9 +45,9 @@ export 'package:navis/src/features/library/domain/library_sync_state.dart'
 /// The staleness window uses this interval with a small tolerance so that
 /// periodic ticks actually trigger a sync rather than being skipped.
 final syncIntervalMinutesProvider = Provider<int>((ref) {
+  // `value`, not `asData`: a later read error keeps the last loaded interval.
   final settings =
-      ref.watch(appSettingsProvider).asData?.value ??
-      const AppSettingsModel.defaults();
+      ref.watch(appSettingsProvider).value ?? const AppSettingsModel.defaults();
   return settings.syncIntervalMinutes;
 });
 
