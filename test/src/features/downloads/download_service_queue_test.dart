@@ -9375,6 +9375,12 @@ void main() {
           await eventually(
             () async => (await queue()).single.failureReason != null,
           );
+          // Queued again, not given up.
+          final job = (await queue()).single;
+          expect(
+            (job.songId, job.status, job.retryCount),
+            ('song-1', DownloadStatus.queued, 1),
+          );
           expect(documents, {kept});
         } else {
           await eventually(() async => (await queue()).isEmpty);
