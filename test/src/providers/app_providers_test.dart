@@ -1478,6 +1478,48 @@ void main() {
       },
     );
 
+    test('a volume changed right before the exit is saved', () async {
+      final handler = _FakePlaybackHandler();
+      final repository = _MockSettingsRepository();
+      final saved = <double>[];
+      final firstWrite = Completer<void>();
+      when(
+        () => repository.saveDesktopPlaybackVolume(
+          volume: any(named: 'volume'),
+          lastAudibleVolume: any(named: 'lastAudibleVolume'),
+        ),
+      ).thenAnswer((call) async {
+        saved.add(call.namedArguments[#volume] as double);
+        if (saved.length == 1) await firstWrite.future;
+      });
+      final container = ProviderContainer(
+        overrides: [
+          audioHandlerProvider.overrideWithValue(handler),
+          settingsRepositoryProvider.overrideWithValue(repository),
+          desktopVolumePersistenceEnabledProvider.overrideWithValue(true),
+          savePlaybackNowProvider.overrideWithValue(() async {}),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await handler.dispose();
+      });
+      final controller = container.read(playbackVolumeProvider.notifier);
+      final exit = container.read(beforeExitProvider);
+
+      // An older write still runs while the newer value waits on its timer.
+      final older = controller.setVolume(0.6, persistImmediately: true);
+      await pumpEventQueue();
+      await controller.setVolume(0.3);
+      firstWrite.complete();
+      await older;
+      await exit();
+      expect(saved, [0.6, 0.3]);
+
+      await exit();
+      expect(saved, [0.6, 0.3], reason: 'nothing left to save');
+    });
+
     test('mobile volume remains session-only', () async {
       final handler = _FakePlaybackHandler();
       final repository = _MockSettingsRepository();

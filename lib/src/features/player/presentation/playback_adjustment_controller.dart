@@ -82,6 +82,7 @@ class PlaybackAdjustmentState {
 class PlaybackAdjustmentController
     extends AsyncNotifier<PlaybackAdjustmentState> {
   Timer? _saveTimer;
+  late Map<Object, Future<void> Function()> _pendingSaves;
   Future<void> _applyLane = Future<void>.value();
   Future<void> _saveLane = Future<void>.value();
   int _generation = 0;
@@ -94,8 +95,10 @@ class PlaybackAdjustmentController
 
   @override
   Future<PlaybackAdjustmentState> build() async {
+    _pendingSaves = ref.read(pendingSavesProvider);
     ref.onDispose(() {
       _saveTimer?.cancel();
+      _pendingSaves.remove(this);
       unawaited(_engineSubscription?.cancel());
       _engineEpoch++;
     });
@@ -489,6 +492,7 @@ class PlaybackAdjustmentController
       const Duration(milliseconds: 250),
       () => unawaited(_persist()),
     );
+    _pendingSaves[this] = flush;
   }
 
   Future<void> flush() async {
@@ -507,6 +511,7 @@ class PlaybackAdjustmentController
     _saveTimer?.cancel();
     _saveTimer = null;
     if (_confirmed == null || !ref.mounted) return false;
+    _pendingSaves[this] = flush;
     var saved = false;
     final operation = _saveLane.then((_) async {
       if (!ref.mounted) return;
@@ -542,6 +547,9 @@ class PlaybackAdjustmentController
     });
     _saveLane = operation;
     await operation;
+    if (identical(_saveLane, operation) && _saveTimer == null) {
+      _pendingSaves.remove(this);
+    }
     return saved;
   }
 }

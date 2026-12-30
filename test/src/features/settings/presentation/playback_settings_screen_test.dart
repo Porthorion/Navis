@@ -57,6 +57,13 @@ class _FakeAdjustments extends PlaybackAdjustmentController {
   Future<bool> selectPreset(String id) async => true;
 }
 
+class _CountingHandler extends InertPlaybackHandler {
+  int applied = 0;
+
+  @override
+  Future<void> applyRuntimeSettings() async => applied++;
+}
+
 class _FakeEq extends EqController {
   @override
   Future<EqState> build() async =>
@@ -484,6 +491,7 @@ void main() {
       late StreamController<AppSettingsModel> row;
       AppSettingsModel? saved;
       Completer<void>? saveGate;
+      late _CountingHandler handler;
 
       final follow = find.widgetWithText(
         NavisSwitchListTile,
@@ -504,6 +512,7 @@ void main() {
         addTearDown(row.close);
         saved = null;
         saveGate = null;
+        handler = _CountingHandler();
         when(() => repository.saveSettings(any())).thenAnswer((call) async {
           saved = call.positionalArguments.first as AppSettingsModel;
           await saveGate?.future;
@@ -513,6 +522,8 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              audioHandlerProvider.overrideWithValue(handler),
+              savePlaybackNowProvider.overrideWithValue(() async {}),
               playbackAdjustmentsProvider.overrideWith(_FakeAdjustments.new),
               equalizerProvider.overrideWith(_FakeEq.new),
               settingsRepositoryProvider.overrideWithValue(repository),
@@ -567,6 +578,119 @@ void main() {
           expect(saved?.lyricWhileSeeking, isFalse);
         });
       }
+
+      group('an exit right after a change', () {
+        ProviderContainer scope(WidgetTester tester) =>
+            ProviderScope.containerOf(
+              tester.element(find.byType(PlaybackSettingsScreen)),
+            );
+
+        /// Runs the exit step, which may take a frame or two to finish.
+        Future<void> exit(WidgetTester tester, ProviderContainer app) async {
+          var done = false;
+          unawaited(app.read(beforeExitProvider)().then((_) => done = true));
+          await tester.pump();
+          await tester.pump();
+          expect(done, isTrue);
+        }
+
+        testWidgets('saves the row and leaves the player alone', (
+          tester,
+        ) async {
+          await pump(tester, const Size(390, 2400));
+          final before = on(tester, follow);
+
+          await flip(tester);
+          expect(saved, isNull);
+          await exit(tester, scope(tester));
+          expect(saved?.lyricFollowSeeking, !before);
+          expect(handler.applied, 0);
+
+          await autosave(tester);
+          expect(handler.applied, 0);
+          verify(() => repository.saveSettings(any())).called(1);
+        });
+
+        testWidgets('writes nothing when the change was taken back', (
+          tester,
+        ) async {
+          await pump(tester, const Size(390, 2400));
+
+          await flip(tester);
+          await flip(tester);
+          await exit(tester, scope(tester));
+          expect(saved, isNull);
+          expect(scope(tester).read(pendingSavesProvider), isEmpty);
+        });
+
+        testWidgets('keeps a change made just before leaving the page', (
+          tester,
+        ) async {
+          await pump(tester, const Size(390, 2400));
+          final app = scope(tester);
+          final before = on(tester, follow);
+          saveGate = Completer<void>();
+
+          await flip(tester);
+          Navigator.of(tester.element(find.byType(PlaybackSettingsScreen)))
+              .pushReplacement(
+                MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+              );
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(find.byType(PlaybackSettingsScreen), findsNothing);
+          expect(saved?.lyricFollowSeeking, !before);
+          var done = false;
+          unawaited(app.read(beforeExitProvider)().then((_) => done = true));
+          await tester.pump();
+          expect(done, isFalse, reason: "the page's write still runs");
+
+          saveGate!.complete();
+          await tester.pump();
+          await tester.pump();
+          expect(done, isTrue);
+          expect(app.read(pendingSavesProvider), isEmpty);
+        });
+
+        for (final (name, second) in [
+          (
+            'another switch',
+            find.widgetWithText(NavisSwitchListTile, lyricTitle),
+          ),
+          ('the same switch back', follow),
+        ]) {
+          testWidgets('during a running save, $name is saved too', (
+            tester,
+          ) async {
+            await pump(tester, const Size(390, 2400));
+            saveGate = Completer<void>();
+            await flip(tester);
+            await tester.pump(const Duration(milliseconds: 600));
+
+            await tester.tap(second);
+            await tester.pump();
+            final wanted = (
+              on(tester, follow),
+              on(tester, find.widgetWithText(NavisSwitchListTile, lyricTitle)),
+            );
+            var done = false;
+            unawaited(
+              scope(tester).read(beforeExitProvider)().then((_) => done = true),
+            );
+            await tester.pump();
+            expect(done, isFalse, reason: 'the first write still runs');
+
+            saveGate!.complete();
+            await tester.pump();
+            await tester.pump();
+            expect(done, isTrue);
+            expect((
+              saved!.lyricFollowSeeking,
+              saved!.lyricWhileSeeking,
+            ), wanted);
+          });
+        }
+      });
 
       testWidgets('a pending edit wins', (tester) async {
         await pump(tester, const Size(390, 2400));

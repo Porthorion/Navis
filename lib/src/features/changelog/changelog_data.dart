@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'A setting you change right before closing Navis, such as volume, speed or a playback option, is now saved.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A skip to a song that cannot be loaded no longer holds up your next taps.',
         type: ChangelogEntryType.fix,
       ),

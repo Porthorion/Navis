@@ -107,6 +107,7 @@ class _PlaybackSettingsScreenState
   /// unusable once dispose runs and the last change must still be saved.
   SettingsRepository? _saveRepository;
   NavisPlaybackHandler? _saveHandler;
+  Map<Object, Future<void> Function()>? _pendingSaves;
   String _lastSavedSignature = '';
 
   /// The last stored row the form showed or a save here replaced.
@@ -174,6 +175,7 @@ class _PlaybackSettingsScreenState
     );
     _saveRepository = ref.read(settingsRepositoryProvider);
     _saveHandler = handler;
+    _pendingSaves = ref.read(pendingSavesProvider);
     _scheduleAutosave();
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final columnCount = settingsColumnCount(context);
@@ -1108,12 +1110,46 @@ class _PlaybackSettingsScreenState
     _autosaveDebounce?.cancel();
     // Back to what is stored (a preset switched away and back): no write.
     if (signature == _lastSavedSignature) {
+      _dropPendingSave();
       return;
     }
     _autosaveDebounce = Timer(
       const Duration(milliseconds: 420),
       () => unawaited(_persistAutosave(signature)),
     );
+    _pendingSaves?[this] = _saveForExit;
+  }
+
+  bool get _writeRunning => _autosaveDone?.isCompleted == false;
+
+  void _dropPendingSave() {
+    if (_autosaveDebounce?.isActive == true || _writeRunning) return;
+    // Still open and differing from the row: the next build schedules it.
+    if (mounted && !_disposing && _formSignature() != _lastSavedSignature) {
+      return;
+    }
+    _pendingSaves?.remove(this);
+  }
+
+  /// The exit step's write (`pendingSavesProvider`): the row only, so the
+  /// player is not reconfigured while its position is being saved.
+  Future<void> _saveForExit() async {
+    _autosaveDebounce?.cancel();
+    while (_writeRunning) {
+      await _autosaveDone!.future;
+    }
+    // The write that just ended may have started the timer again.
+    _autosaveDebounce?.cancel();
+    final signature = _formSignature();
+    if (signature != _lastSavedSignature) {
+      await _persistAutosave(signature, forExit: true);
+      // Its own rebuild may have started a timer; with no frame to cancel it,
+      // that would save again and reconfigure the player mid-exit.
+      if (_formSignature() == _lastSavedSignature) {
+        _autosaveDebounce?.cancel();
+        _dropPendingSave();
+      }
+    }
   }
 
   String _formSignature() {
@@ -1146,7 +1182,10 @@ class _PlaybackSettingsScreenState
     ].join('|');
   }
 
-  Future<void> _persistAutosave(String signature) async {
+  Future<void> _persistAutosave(
+    String signature, {
+    bool forExit = false,
+  }) async {
     // A reset owns the settings row until it has re-hydrated the form.
     if (_isSaving) {
       return;
@@ -1160,6 +1199,7 @@ class _PlaybackSettingsScreenState
       return;
     }
     final done = _autosaveDone = Completer<void>();
+    _pendingSaves?[this] = _saveForExit;
     if (mounted && !_disposing) {
       setState(() => _isAutoSaving = true);
     }
@@ -1210,12 +1250,12 @@ class _PlaybackSettingsScreenState
       if (mounted && !_disposing) {
         _shownSettings = ref.read(appSettingsProvider).asData?.value;
       }
-      await _saveHandler?.applyRuntimeSettings();
+      if (!forExit) await _saveHandler?.applyRuntimeSettings();
       _lastSavedSignature = signature;
     } on Object catch (error) {
-      if (!mounted || _disposing) {
+      if (forExit || !mounted || _disposing) {
         AppLogger.warning(
-          'Playback settings save after leaving the page failed: '
+          'Playback settings save on exit or after leaving failed: '
           '${error.runtimeType}.',
         );
         return;
@@ -1242,6 +1282,7 @@ class _PlaybackSettingsScreenState
           _scheduleAutosave();
         }
       }
+      _dropPendingSave();
     }
   }
 
@@ -1285,6 +1326,7 @@ class _PlaybackSettingsScreenState
     // Drop the queued autosave and let a running one finish first, so neither
     // can write the old form values back over the defaults.
     _autosaveDebounce?.cancel();
+    _pendingSaves?.remove(this);
     _pendingAutosave = false;
     // Read everything before the first await: leaving the page while a save
     // drains must not cancel the reset, and ref is unusable once disposed.
@@ -1500,6 +1542,7 @@ class _PlaybackSettingsScreenState
         unawaited(_persistAutosave(signature));
       }
     }
+    _dropPendingSave();
     super.dispose();
   }
 }

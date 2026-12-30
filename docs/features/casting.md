@@ -398,7 +398,8 @@ pill (Flutter clips each segment to a rectangle).
   renderer (never after a takeover) and closes the server first. The app returning to the foreground
   calls `RemoteTransport.resume` (poll now, renew GENA, never a blind advance).
 - **Quitting the desktop app** (`beforeExitProvider`: a window close that quits,
-  macOS Quit and logout, an update's relaunch): after the playback save, the
+  macOS Quit and logout, an update's relaunch): after the playback save and any
+  setting write still waiting on a debounce, the
   session ends as at sign-out, so the renderer gets its Stop before the local
   reload. A sign-out or exit that joins a plain hand-back already running
   sends that hand-back's Stop at once. The exit waits at most 2 s, shared by

@@ -78,18 +78,12 @@ class SettingsRepository {
       replayGainLoudness: settings.replayGainLoudness.name,
       replayGainPreamp: settings.replayGainPreamp,
       replayGainUntaggedDb: settings.replayGainUntaggedDb,
-      // Playback adjustments have a dedicated writer; stale screen snapshots
-      // must not overwrite the current sound or selected preset.
+      // Playback adjustments and the desktop volume have dedicated writers;
+      // stale screen snapshots must not overwrite the current sound.
       homeRecommendationsAutoAdvance: settings.homeRecommendationsAutoAdvance,
       homeRecommendationsIntervalSeconds:
           settings.homeRecommendationsIntervalSeconds,
       desktopFocusPlayerModeEnabled: settings.desktopFocusPlayerModeEnabled,
-      desktopPlaybackVolume: sanitizeDesktopPlaybackVolume(
-        settings.desktopPlaybackVolume,
-      ),
-      desktopLastAudibleVolume: sanitizeDesktopLastAudibleVolume(
-        settings.desktopLastAudibleVolume,
-      ),
       libraryPageOrder: _encodeStringList(settings.libraryPageOrder),
       desktopNavbarStyle: settings.desktopNavbarStyle,
       desktopNavbarAutohide: settings.desktopNavbarAutohide,
