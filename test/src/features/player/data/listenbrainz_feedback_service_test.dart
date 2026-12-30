@@ -83,13 +83,16 @@ void main() {
     late _FakeListenBrainzFeedbackApiClient client;
     late ListenBrainzFeedbackService service;
     late bool reachable;
+    late int rejected;
 
     setUp(() {
       database = createTestDatabase();
       addTearDown(database.close);
       client = _FakeListenBrainzFeedbackApiClient();
       reachable = false;
+      rejected = 0;
       service = ListenBrainzFeedbackService(
+        onInvalidToken: () => rejected++,
         dao: database.listenBrainzFeedbackDao,
         libraryDao: database.libraryDao,
         readCredentials: () async =>
@@ -205,6 +208,45 @@ void main() {
         expect(await waiting(), hasLength(2));
       });
     }
+
+    for (final (name, failure) in <(String, Exception)>[
+      ('a server error', _dioError(DioExceptionType.badResponse, 503)),
+      ('a blocked request', const ListenBrainzUnavailableException(403)),
+    ]) {
+      test('$name ends the run without rejecting the token', () async {
+        await backlog(['a', 'b']);
+        client.failure = failure;
+        await service.flush();
+        await _settle();
+        expect(client.attempts, 1);
+        expect(rejected, 0);
+        expect((await waiting()).map((row) => row.attempts), [1, 0]);
+      });
+    }
+
+    test('after a server error the next run takes the next like', () async {
+      await backlog(['a', 'b']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        throw _dioError(DioExceptionType.badResponse, 503);
+      };
+      await service.flush();
+      expect(sent(), isEmpty);
+      await service.flush();
+      expect(sent(), ['b:1']);
+      expect((await waiting()).map((row) => row.songId), ['a']);
+    });
+
+    test('a like the service refuses does not stop the others', () async {
+      await backlog(['a', 'b']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        throw _dioError(DioExceptionType.badResponse, 400);
+      };
+      await service.flush();
+      expect(sent(), ['b:1']);
+      expect((await waiting()).map((row) => row.songId), ['a']);
+    });
 
     test('a flush asked for during a run is not lost', () async {
       await backlog(['a', 'b']);

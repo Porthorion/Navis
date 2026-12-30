@@ -153,14 +153,14 @@ class ListenBrainzFeedbackService {
         // The like waits for a token of the same account.
         _onInvalidToken?.call();
         return null;
-      } on DioException catch (error) {
-        final status = error.response?.statusCode;
-        if (status == 401 || status == 403) {
-          _onInvalidToken?.call();
-          return null;
-        }
+      } on ListenBrainzUnavailableException catch (error) {
         await _dao.markAttemptFailed(entry, error.toString());
-        if (status == 429 || _isConnectivityError(error)) {
+        return await _untilNextAttempt(_minRetryDelay);
+      } on DioException catch (error) {
+        await _dao.markAttemptFailed(entry, error.toString());
+        // The service, not this like: the rest would meet the same answer.
+        final status = error.response?.statusCode ?? 0;
+        if (status == 429 || status >= 500 || _isConnectivityError(error)) {
           return await _untilNextAttempt(_minRetryDelay);
         }
       } on Object catch (error) {

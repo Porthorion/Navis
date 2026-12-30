@@ -109,12 +109,98 @@ void main() {
         );
       });
     }
+    for (final (name, body) in [
+      ('an HTML block page', '<html>Blocked</html>'),
+      ('an empty body', ''),
+      ('JSON that is not ListenBrainz', '{"message":"Forbidden"}'),
+    ]) {
+      test('403 with $name does not reject the token', () async {
+        final dio = Dio(ListenBrainzApiClient.baseOptions)
+          ..httpClientAdapter = _Adapter(
+            (_) => ResponseBody.fromString(
+              body,
+              403,
+              headers: {
+                Headers.contentTypeHeader: [
+                  body.startsWith('{') ? 'application/json' : 'text/html',
+                ],
+              },
+            ),
+          );
+        addTearDown(dio.close);
+        final client = ListenBrainzApiClient(dio: dio);
+        final unavailable = throwsA(
+          isA<ListenBrainzUnavailableException>().having(
+            (error) => error.statusCode,
+            'statusCode',
+            403,
+          ),
+        );
+        await expectLater(client.validateTokenDetails('fixture'), unavailable);
+        await expectLater(
+          client.sendPlayingNow(
+            userToken: 'fixture',
+            artist: 'Fixture',
+            track: 'Track',
+          ),
+          unavailable,
+        );
+        await expectLater(
+          client.submitRecordingFeedback(
+            userToken: 'fixture',
+            recordingMbid: 'mbid',
+            score: 1,
+          ),
+          unavailable,
+        );
+        await expectLater(
+          client.lookupRecordingMbid(
+            userToken: 'fixture',
+            title: 'Track',
+            artist: 'Fixture',
+          ),
+          unavailable,
+        );
+      });
+    }
+    test('ListenBrainz own 403 rejects the token for likes too', () async {
+      final dio = Dio(ListenBrainzApiClient.baseOptions)
+        ..httpClientAdapter = _Adapter(
+          (_) => ResponseBody.fromString(
+            '{"code":403,"error":"Forbidden."}',
+            403,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+            },
+          ),
+        );
+      addTearDown(dio.close);
+      final client = ListenBrainzApiClient(dio: dio);
+      await expectLater(
+        client.submitRecordingFeedback(
+          userToken: 'fixture',
+          recordingMbid: 'mbid',
+          score: 1,
+        ),
+        throwsA(isA<ListenBrainzInvalidTokenException>()),
+      );
+      await expectLater(
+        client.lookupRecordingMbid(
+          userToken: 'fixture',
+          title: 'Track',
+          artist: 'Fixture',
+        ),
+        throwsA(isA<ListenBrainzInvalidTokenException>()),
+      );
+    });
     for (final status in [200, 401, 403]) {
       test('HTTP $status or valid false rejects the token', () async {
         final dio = Dio(ListenBrainzApiClient.baseOptions)
           ..httpClientAdapter = _Adapter(
             (_) => ResponseBody.fromString(
-              '{"valid":false}',
+              status == 200
+                  ? '{"valid":false}'
+                  : '{"code":$status,"error":"Invalid authorization token."}',
               status,
               headers: {
                 Headers.contentTypeHeader: ['application/json'],

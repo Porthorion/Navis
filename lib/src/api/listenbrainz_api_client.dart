@@ -172,10 +172,8 @@ class ListenBrainzApiClient {
           rethrow;
         }
         _recordRateLimit(error.response?.headers);
+        _throwIfDenied(error.response);
         final status = error.response?.statusCode;
-        if (status == 401 || status == 403) {
-          throw const ListenBrainzInvalidTokenException();
-        }
         if (status == 429) {
           final seconds =
               int.tryParse(
@@ -290,12 +288,34 @@ class ListenBrainzApiClient {
         options: _authOptions(userToken),
       );
     } on DioException catch (error) {
-      final status = error.response?.statusCode;
-      if (status == 401 || status == 403) {
-        throw const ListenBrainzInvalidTokenException();
-      }
+      _throwIfDenied(error.response);
       rethrow;
     }
+  }
+
+  /// A 401, or a 403 with ListenBrainz' own JSON error, rejects the token. Any
+  /// other 403 (proxy, CDN block page) only means the service cannot be reached.
+  void _throwIfDenied(Response<Object?>? response) {
+    final status = response?.statusCode;
+    if (status == 401) {
+      throw const ListenBrainzInvalidTokenException();
+    }
+    if (status != 403) {
+      return;
+    }
+    var data = response?.data;
+    if (data is String) {
+      try {
+        data = jsonDecode(data);
+      } on FormatException {
+        data = null;
+      }
+    }
+    if (data is Map &&
+        (data.containsKey('code') || data.containsKey('error'))) {
+      throw const ListenBrainzInvalidTokenException();
+    }
+    throw const ListenBrainzUnavailableException(403);
   }
 
   Future<String?> lookupRecordingMbid({
@@ -304,16 +324,22 @@ class ListenBrainzApiClient {
     required String artist,
     String? album,
   }) async {
-    final response = await _dio.get<Map<String, dynamic>>(
-      '/metadata/lookup',
-      queryParameters: <String, Object?>{
-        'recording_name': title,
-        'artist_name': artist,
-        if (album != null && album.trim().isNotEmpty)
-          'release_name': album.trim(),
-      },
-      options: _authOptions(userToken),
-    );
+    final Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.get<Map<String, dynamic>>(
+        '/metadata/lookup',
+        queryParameters: <String, Object?>{
+          'recording_name': title,
+          'artist_name': artist,
+          if (album != null && album.trim().isNotEmpty)
+            'release_name': album.trim(),
+        },
+        options: _authOptions(userToken),
+      );
+    } on DioException catch (error) {
+      _throwIfDenied(error.response);
+      rethrow;
+    }
     return parseListenBrainzRecordingMbid(
       response.data ?? const <String, dynamic>{},
     );
