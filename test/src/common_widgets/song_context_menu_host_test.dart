@@ -49,6 +49,18 @@ void main() {
     expect(ref, same(screen));
   });
 
+  testWidgets('a row in a section acts through the whole screen', (
+    tester,
+  ) async {
+    // The section can leave the page too, as a Home shelf does.
+    await tester.pumpWidget(_app(const _Screen(_Row())));
+    final row = tester.element(find.byType(_Row));
+
+    final (context, _) = songActionHost(row, row as WidgetRef);
+
+    expect(context, same(tester.element(find.byType(_Screen).first)));
+  });
+
   testWidgets('a screen that passes its own context keeps it', (tester) async {
     await tester.pumpWidget(_app(const _Screen(_Row())));
     final screen = tester.element(find.byType(_Screen).last);

@@ -25,10 +25,11 @@ import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 
 /// The context and ref to act with after a song menu's selection. A list row
-/// can move or leave while its menu is open, so a row below a screen's
-/// [ConsumerState] acts through the screen (#1821). A [ConsumerWidget] has a
-/// [ConsumerState] too, which dies with the row, so it does not count. Nor
-/// does a screen above another navigator: navigation would move that one.
+/// can move or leave while its menu is open, and so can the section around it,
+/// so it acts through the outermost screen [ConsumerState] below its own
+/// navigator (#1821). A [ConsumerWidget] has a [ConsumerState] too, which dies
+/// with the row, so it does not count. A screen that passes its own context
+/// keeps it.
 (BuildContext, WidgetRef) songActionHost(BuildContext context, WidgetRef ref) {
   bool isScreen(Element element) =>
       element is StatefulElement &&
@@ -37,14 +38,15 @@ import 'package:navis/src/utils/song_id_utils.dart';
   if (context is Element && isScreen(context)) return (context, ref);
   ConsumerState? screen;
   context.visitAncestorElements((element) {
-    if (!isScreen(element)) return true;
-    screen = (element as StatefulElement).state as ConsumerState;
-    return false;
+    if (element is StatefulElement && element.state is NavigatorState) {
+      return false;
+    }
+    if (isScreen(element)) {
+      screen = (element as StatefulElement).state as ConsumerState;
+    }
+    return true;
   });
-  if (screen case final host?
-      when Navigator.maybeOf(host.context) == Navigator.maybeOf(context)) {
-    return (host.context, host.ref);
-  }
+  if (screen case final host?) return (host.context, host.ref);
   return (context, ref);
 }
 
