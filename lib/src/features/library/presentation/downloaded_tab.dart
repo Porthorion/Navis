@@ -536,7 +536,7 @@ class _DownloadedSongRow extends ConsumerWidget {
   final EdgeInsetsGeometry padding;
   final VoidCallback onTap;
 
-  /// Opens the song menu; [anchor] is null for the touch sheet.
+  /// Opens the song menu; a null anchor is the touch sheet.
   final void Function(Offset? anchor) onMenu;
 
   @override

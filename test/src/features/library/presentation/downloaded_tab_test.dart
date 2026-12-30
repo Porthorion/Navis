@@ -82,7 +82,9 @@ class _AddSpy extends QueueReplaceSpy {
   final List<String> added = <String>[];
 
   @override
-  Future<void> add(String songId) async => added.add(songId);
+  Future<void> add(String songId) async {
+    added.add(songId);
+  }
 }
 
 void main() {
