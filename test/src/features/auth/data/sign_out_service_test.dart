@@ -782,6 +782,24 @@ void main() {
         expect(root.listSync(), isEmpty);
       }, skip: !sqliteAvailable);
 
+      test('takes the empty folders along, and only those', () async {
+        Directory('${root.path}/Artist/Album').createSync(recursive: true);
+        File('${root.path}/Other/Stays.flac')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('audio');
+        final mine = Directory('${tmpDir.path}/mine/Album')
+          ..createSync(recursive: true);
+        if (!Platform.isWindows) {
+          Link('${root.path}/Linked').createSync(mine.parent.path);
+        }
+
+        await reset();
+
+        expect(Directory('${root.path}/Artist').existsSync(), isFalse);
+        expect(File('${root.path}/Other/Stays.flac').existsSync(), isTrue);
+        expect(mine.existsSync(), isTrue);
+      }, skip: !sqliteAvailable);
+
       test('keeps the row of a file it may not look at', () async {
         final file = await download('Artist/Song.flac');
         Process.runSync('chmod', ['000', file.parent.path]);

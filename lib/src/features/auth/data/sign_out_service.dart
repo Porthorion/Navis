@@ -6,7 +6,6 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -676,13 +675,6 @@ class ServerDataResetService {
                 .get();
         if (named.isNotEmpty) continue;
         await deleteFileWithSuffixes(track.filePath);
-        if (root != null) {
-          // The folders are named after the artist and the album.
-          await pruneEmptyParentDirectories(
-            startDirectoryPath: p.dirname(track.filePath),
-            stopAtDirectoryPath: root.path,
-          );
-        }
       } on Object catch (error) {
         AppLogger.warning(
           'Server audio-file reset failed: ${error.runtimeType}.',
@@ -694,11 +686,40 @@ class ServerDataResetService {
     }
     if (root != null) {
       await forgetMissingIndexedDownloads(root, abandoned: abandoned);
+      await _removeEmptyFolders(root, abandoned: abandoned);
     }
     try {
       await _clearCoverArt?.call();
     } on Object catch (error) {
       AppLogger.warning('Server cover-art reset failed: ${error.runtimeType}.');
+    }
+  }
+
+  /// The folders below [root] are named after artists and albums. Links are
+  /// not followed; a folder that holds anything stays.
+  Future<void> _removeEmptyFolders(
+    Directory root, {
+    bool Function()? abandoned,
+  }) async {
+    try {
+      final folders = <Directory>[
+        await for (final entry in root.list(
+          recursive: true,
+          followLinks: false,
+        ))
+          if (entry is Directory) entry,
+      ]..sort((a, b) => b.path.length.compareTo(a.path.length));
+      for (final folder in folders) {
+        // A session that signed in meanwhile may just have made it.
+        if (abandoned?.call() ?? false) return;
+        try {
+          await folder.delete();
+        } on FileSystemException {
+          // Not empty, or locked (Windows).
+        }
+      }
+    } on FileSystemException catch (error) {
+      AppLogger.warning('Empty folder cleanup failed: ${error.runtimeType}.');
     }
   }
 }

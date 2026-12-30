@@ -36,7 +36,7 @@ Future<void> forgetMissingIndexedDownloads(
     // ignore: avoid_slow_async_io
     if (!await File(path).exists()) return;
     final db = sqlite3.open(path, mode: OpenMode.readWrite);
-    var emptied = false;
+    var remove = false;
     try {
       db
         ..execute('PRAGMA journal_mode=DELETE;')
@@ -76,14 +76,16 @@ Future<void> forgetMissingIndexedDownloads(
         );
       }
       db.execute('COMMIT;');
-      emptied = db.select('SELECT 1 FROM download_records LIMIT 1').isEmpty;
+      remove =
+          db.select('SELECT 1 FROM download_records LIMIT 1').isEmpty &&
+          !(abandoned?.call() ?? false);
       // Copies that earlier rewrites left in free space go too.
-      db.execute('VACUUM;');
+      if (!remove) db.execute('VACUUM;');
     } finally {
       db.close();
     }
     // No await from the last read to here, so no download records in between.
-    if (!emptied || (abandoned?.call() ?? false)) return;
+    if (!remove) return;
     for (final suffix in <String>['', '-journal', '-wal', '-shm']) {
       final file = File('$path$suffix');
       if (file.existsSync()) file.deleteSync();
