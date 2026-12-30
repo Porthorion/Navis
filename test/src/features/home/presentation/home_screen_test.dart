@@ -84,6 +84,7 @@ import '../../../../helpers/test_theme.dart';
 
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/routing/app_routes.dart';
@@ -8765,6 +8766,19 @@ void main() {
         expect(day(DateTime(2026, 12, 8, 23)), 'Yesterday');
         expect(day(DateTime(2026, 12, 5, 9)), 'Sat');
         expect(day(DateTime(2026, 12, 2, 9)), 'Dec 2, 2026');
+      },
+    );
+
+    // Red only where the clocks skip an hour that night: TZ=Europe/London.
+    test(
+      'homePlayedDay counts the 23-hour day of a clock change (Europe/London)',
+      () async {
+        final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+        await initializeDateFormatting('en');
+        final now = DateTime(2027, 3, 29, 15);
+        String day(DateTime at) => homePlayedDay(l10n, 'en', at, now);
+        expect(day(DateTime(2027, 3, 28, 9)), 'Yesterday');
+        expect(day(DateTime(2027, 3, 27, 9)), 'Sat');
       },
     );
 

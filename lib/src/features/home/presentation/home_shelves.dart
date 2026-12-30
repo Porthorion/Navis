@@ -932,11 +932,10 @@ String homePlayedDay(
   DateTime playedAt,
   DateTime now,
 ) {
-  final days = DateTime(
-    now.year,
-    now.month,
-    now.day,
-  ).difference(DateTime(playedAt.year, playedAt.month, playedAt.day)).inDays;
+  // Counted in UTC: the day the clocks go forward has only 23 local hours.
+  final days = DateTime.utc(now.year, now.month, now.day)
+      .difference(DateTime.utc(playedAt.year, playedAt.month, playedAt.day))
+      .inDays;
   return switch (days) {
     <= 0 => l10n.homePlayedToday,
     1 => l10n.homePlayedYesterday,

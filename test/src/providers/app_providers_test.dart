@@ -352,6 +352,37 @@ final _snapshotHolder = NotifierProvider<_SnapshotHolder, PlaybackSnapshot>(
 );
 
 void main() {
+  test('data usage totals are dropped with their last listener', () async {
+    final database = NavisDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [navisDatabaseProvider.overrideWithValue(database)],
+    );
+    addTearDown(container.dispose);
+    // Their start day is computed once, so a kept provider counts from the
+    // day it was first read.
+    final total = networkUsageTotalProvider(1);
+    final categories = networkUsageCategoryTotalsProvider(7);
+    final subscriptions = [
+      container.listen(total, (_, _) {}),
+      container.listen(categories, (_, _) {}),
+    ];
+    await container.read(total.future);
+    await container.read(categories.future);
+
+    for (final subscription in subscriptions) {
+      subscription.close();
+    }
+    await container.pump();
+
+    // The suggested replacement, provider.exist, does not exist in this version.
+    // ignore: deprecated_member_use
+    expect(container.exists(total), isFalse);
+    // As above.
+    // ignore: deprecated_member_use
+    expect(container.exists(categories), isFalse);
+  });
+
   test('a radio notice is not missed after the handler is replaced', () async {
     final first = StreamController<void>.broadcast();
     final second = StreamController<void>.broadcast();
