@@ -358,6 +358,33 @@ class _PublishedDao extends DownloadQueueDao {
   }
 }
 
+/// Runs [act] once, after the filing read and before its transaction.
+class _FilingDao extends DownloadQueueDao {
+  new(super.attachedDatabase, this.act);
+
+  final Future<void> Function() act;
+  var _published = false;
+  var _acted = false;
+
+  @override
+  Future<void> writeFinishJournal(int id, String? journal) async {
+    await super.writeFinishJournal(id, journal);
+    _published |= journal?.contains('"phase":"published"') ?? false;
+  }
+
+  @override
+  Future<T> transaction<T>(
+    Future<T> Function() action, {
+    bool requireNew = false,
+  }) async {
+    if (_published && !_acted) {
+      _acted = true;
+      await act();
+    }
+    return await super.transaction(action, requireNew: requireNew);
+  }
+}
+
 class _OfflineArtworkStore extends PermanentArtworkStore {
   new(Directory root)
     : super(readApplicationSupportDirectory: () async => root);
@@ -9103,12 +9130,14 @@ void main() {
       String songId, {
       DownloadStatus status = DownloadStatus.queued,
       int priority = 0,
+      String? format,
     }) => database.downloadQueueDao.enqueue(
       DownloadQueueTableCompanion.insert(
         songId: Value(songId),
         status: status,
         addedAt: DateTime.now(),
         priority: Value(priority),
+        format: Value(format),
       ),
     );
 
@@ -9170,9 +9199,10 @@ void main() {
       return service;
     }
 
-    Future<String> putDownload(String songId) async {
+    Future<String> putDownload(String songId, {String? path}) async {
       final file = File(
-        p.join(supportDir.path, 'audio', 'permanent', '$songId-kept.mp3'),
+        path ??
+            p.join(supportDir.path, 'audio', 'permanent', '$songId-kept.mp3'),
       )..createSync(recursive: true);
       file.writeAsBytesSync([9, 9, 9]);
       await database.cacheDao.upsertCachedTrack(
@@ -9230,6 +9260,70 @@ void main() {
         expect(audioFiles(), hasLength(1));
       }, skip: !sqliteAvailable);
     }
+
+    // The job was queued for the new song in another quality, so it is no
+    // quality change, yet its file takes the place of the joined one.
+    test('a queued job replaces the joined file, once the player is done '
+        'with it', () async {
+      final old = await putDownload('song-0');
+      await enqueue('song-1', format: 'flac');
+      await join();
+      server.releaseAll();
+      final service = buildService()..retainForPlayback(['song-1']);
+      await service.processQueuedDownloads();
+      expect(requested(), ['song-1']);
+      expect(File(old).existsSync(), isTrue);
+      service
+        ..retainForPlayback([])
+        ..retainForPlayback([]);
+      await eventually(() async => !File(old).existsSync());
+      await finished(service);
+      await expectOnlyDownload();
+    }, skip: !sqliteAvailable);
+
+    test('a queued job leaves a joined file of the person', () async {
+      final mine = await putDownload(
+        'song-0',
+        path: p.join(supportDir.path, 'mine', 'Song.mp3'),
+      );
+      await enqueue('song-1', format: 'flac');
+      await join();
+      server.releaseAll();
+      final service = buildService();
+      await service.processQueuedDownloads();
+      await finished(service);
+      final row = await database.cacheDao.getCachedTrack('song-1');
+      expect(row!.filePath, isNot(mine));
+      expect(File(mine).existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('joined right after the filing read: the new id', () async {
+      server.releaseAll();
+      await enqueue('song-0');
+      final service = buildService(queueDao: _FilingDao(database, join));
+      await service.processQueuedDownloads();
+      await finished(service);
+      expect(requested(), ['song-0']);
+      await expectOnlyDownload();
+    }, skip: !sqliteAvailable);
+
+    test('a download that appears just before the filing stays', () async {
+      server.releaseAll();
+      await enqueue('song-0');
+      String? kept;
+      final service = buildService(
+        queueDao: _FilingDao(
+          database,
+          () async => kept = await putDownload('song-0'),
+        ),
+      );
+      await service.processQueuedDownloads();
+      await finished(service);
+      final row = await database.cacheDao.getCachedTrack('song-0');
+      expect(row!.filePath, kept);
+      expect(File(kept!).readAsBytesSync(), [9, 9, 9]);
+      expect(audioFiles(), [kept]);
+    }, skip: !sqliteAvailable);
 
     test('joined while its stale job is removed: it downloads', () async {
       server.releaseAll();
@@ -9640,31 +9734,36 @@ void main() {
       skip: !sqliteAvailable || Platform.isWindows,
     );
 
-    // The known limit: nothing removes the old file of an ordinary repeat.
-    test('an ordinary repeated download in another quality keeps the old file, '
-        'also after a restart', () async {
-      server.releaseAll();
-      await addSongs(1, suffix: 'flac');
-      server.contentType = 'audio/flac';
-      final service = buildService();
-      await service.start();
-      await service.enqueueSong('song-0');
-      await service.processQueuedDownloads();
-      final old = (await database.cacheDao.getCachedTrack('song-0'))!.filePath;
+    // The record named the old file, so it goes like any replaced download.
+    test(
+      'an ordinary repeated download in another quality removes the old file, '
+      'and the new one survives a restart',
+      () async {
+        server.releaseAll();
+        await addSongs(1, suffix: 'flac');
+        server.contentType = 'audio/flac';
+        final service = buildService();
+        await service.start();
+        await service.enqueueSong('song-0');
+        await service.processQueuedDownloads();
+        final old = (await database.cacheDao.getCachedTrack('song-0'))!
+            .filePath;
 
-      server.contentType = 'audio/ogg';
-      await service.enqueueSongs(['song-0'], quality: '192', format: 'opus');
-      await service.processQueuedDownloads();
-      final replaced = (await database.cacheDao.getCachedTrack('song-0'))!;
-      expect(replaced.format, 'opus');
-      expect(replaced.filePath, isNot(old));
-      expect(File(old).existsSync(), isTrue);
+        server.contentType = 'audio/ogg';
+        await service.enqueueSongs(['song-0'], quality: '192', format: 'opus');
+        await service.processQueuedDownloads();
+        final replaced = (await database.cacheDao.getCachedTrack('song-0'))!;
+        expect(replaced.format, 'opus');
+        expect(replaced.filePath, isNot(old));
+        expect(File(old).existsSync(), isFalse);
 
-      await service.stop();
-      await buildService().start();
-      expect(File(old).existsSync(), isTrue);
-      expect(File(replaced.filePath).existsSync(), isTrue);
-    }, skip: !sqliteAvailable);
+        await service.stop();
+        await buildService().start();
+        expect(File(old).existsSync(), isFalse);
+        expect(File(replaced.filePath).existsSync(), isTrue);
+      },
+      skip: !sqliteAvailable,
+    );
   });
 }
 

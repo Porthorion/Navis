@@ -3592,8 +3592,11 @@ class DownloadService {
       replaces: replaces,
       recoveryGeneration: recoveryGeneration,
       write: (id, old) async {
+        // Not only a quality change: a join can put a download here.
+        if (old?.cacheType == CacheType.permanent && old!.filePath != locator) {
+          replaced = old.filePath;
+        }
         if (replaces) {
-          if (old?.cacheType == CacheType.permanent) replaced = old!.filePath;
           // Read here: a folder change may have taken the agreement back.
           final row = await _downloadQueueDao.findById(item.id);
           confirmed =
@@ -3628,7 +3631,7 @@ class DownloadService {
     return songId;
   }
 
-  /// Deletes the file a quality change replaced, once the new one is recorded.
+  /// Deletes the file a new download replaced, once the new one is recorded.
   /// One that may be the person's own goes only when [confirmed]. A failure
   /// (a file in use, a revoked grant) only leaves the old file behind; it must
   /// never fail the finished download.
@@ -4073,8 +4076,9 @@ class DownloadService {
   Future<bool> _completeFromCompatibleCache(DownloadQueueTableData item) async {
     final songId = item.songId;
     // A quality change wants a new file, however good the stored one is.
-    if (songId == null || item.priority >= replacesDownloadPriority)
+    if (songId == null || item.priority >= replacesDownloadPriority) {
       return false;
+    }
 
     final cached = await _cacheDao.getCachedTrack(songId);
     if (cached == null) {
