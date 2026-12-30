@@ -3595,6 +3595,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'AND id NOT IN (SELECT song_id FROM play_history) '
         'AND id NOT IN (SELECT song_id FROM scrobble_queue) '
         'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue) '
+        'AND id NOT IN (SELECT song_id FROM match_flow_songs) '
         // A download still waiting is dropped without its song row (#1829).
         // song_id is nullable: one NULL would make NOT IN delete nothing.
         'AND id NOT IN (SELECT song_id FROM download_queue '

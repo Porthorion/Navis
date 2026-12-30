@@ -11765,7 +11765,8 @@ download naming throws when all 100 collision candidates are occupied.
    referenced by those songs or albums. These five referencing tables cascade on
    song deletion; retaining the songs preserves listening history and pending
    submissions,
-   including retry metadata. Song rows named by `download_queue` are kept too
+   including retry metadata. Songs of a Match Flow are kept, so a flow follows song ids the server
+   issued anew. Song rows named by `download_queue` are kept too
    (no cascade): a waiting download is dropped when its row is missing, and one
    the server no longer has is hidden by the rebuild like any deleted song.
    It also keeps every hidden song the user chose
@@ -11786,7 +11787,7 @@ download naming throws when all 100 collision candidates are occupied.
    as confirmed-missing with `serverDeletedAt` regardless of parent IDs, and
    excluded from normal library selection. Existing playback source resolution
    prunes an unavailable retained song and its saved queue occurrences when no
-   permanent download remains. With no queue, download-queue, device-playlist, history,
+   permanent download remains. With no queue, download-queue, Match Flow, device-playlist, history,
    scrobble, or feedback references, the reset clears the whole library. The delete remains
    one set-based SQL statement.
 

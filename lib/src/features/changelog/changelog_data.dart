@@ -1115,6 +1115,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A Match Flow keeps its songs when the library is reset after the server gave them new ids.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Likes and ratings made while the server could not be reached are now sent as soon as it is back, not up to an hour later.',
         type: ChangelogEntryType.fix,
       ),

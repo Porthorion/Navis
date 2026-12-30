@@ -684,6 +684,32 @@ void resetKeepsTests() {
     [id],
   );
 
+  for (final resetFirst in [false, true]) {
+    test('a Match Flow follows new song ids, reset=$resetFirst', () async {
+      Album issued(String one, String two) => _album('a', [
+        _song(one, 'a').copyWith(title: 'Part One'),
+        _song(two, 'a').copyWith(title: 'Part Two'),
+      ]);
+      server([issued('p', 'q')]);
+      await run();
+      final flow = await database.matchFlowDao.createFlow();
+      await database.matchFlowDao.addSong(flow, 'p');
+      await database.matchFlowDao.addSong(flow, 'q');
+
+      server([issued('n1', 'n2')]);
+      if (resetFirst) await reset();
+      await run();
+
+      final songs = (await database.matchFlowDao.watchFlowsWithSongs().first)
+          .single
+          .songs;
+      expect(
+        [for (final e in songs) '${e.link.songId} ${e.song?.title}'],
+        ['n1 Part One', 'n2 Part Two'],
+      );
+    });
+  }
+
   test('a waiting download follows the rebuild (#1829)', () async {
     server([
       _album('a', [_song('stays', 'a'), _song('gone', 'a')]),
