@@ -1253,6 +1253,9 @@ class _PlaybackSettingsScreenState
       if (!forExit) await _saveHandler?.applyRuntimeSettings();
       _lastSavedSignature = signature;
     } on Object catch (error) {
+      // The row may or may not hold this write (the apply can fail after it),
+      // so no form state counts as stored until a save succeeds.
+      _lastSavedSignature = '';
       if (forExit || !mounted || _disposing) {
         AppLogger.warning(
           'Playback settings save on exit or after leaving failed: '
@@ -1275,11 +1278,11 @@ class _PlaybackSettingsScreenState
       done.complete();
       if (_pendingAutosave) {
         _pendingAutosave = false;
-        if (_disposing) {
+        if (!_disposing) {
+          _scheduleAutosave();
+        } else if (_formSignature() != _lastSavedSignature) {
           // No debounce timer once the page is gone: write the newer choice now.
           unawaited(_persistAutosave(_formSignature()));
-        } else {
-          _scheduleAutosave();
         }
       }
       _dropPendingSave();
@@ -1538,7 +1541,9 @@ class _PlaybackSettingsScreenState
     _disposing = true;
     if (_didHydrateForm) {
       final signature = _formSignature();
-      if (signature != _lastSavedSignature) {
+      // A running save has not moved _lastSavedSignature yet: a form switched
+      // back matches it, so queue behind that write and compare when it ends.
+      if (_isAutoSaving || signature != _lastSavedSignature) {
         unawaited(_persistAutosave(signature));
       }
     }
