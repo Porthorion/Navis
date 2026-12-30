@@ -14,7 +14,7 @@ import '../../helpers/test_theme.dart';
 
 /// #1821: which context and ref a song menu acts with.
 class _Screen extends ConsumerStatefulWidget {
-  const _Screen(this.child);
+  const new(this.child);
 
   final Widget child;
 
@@ -28,7 +28,7 @@ class _ScreenState extends ConsumerState<_Screen> {
 }
 
 class _Row extends ConsumerWidget {
-  const _Row();
+  const new();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => const SizedBox.shrink();
