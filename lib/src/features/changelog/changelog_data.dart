@@ -1114,6 +1114,10 @@ const List<ChangelogVersion> changelogs = [
         'Recently Played keeps your other albums and songs when you play one of them over and over.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Data usage now counts from the right day when you open it again, even if Navis has been running for days.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(

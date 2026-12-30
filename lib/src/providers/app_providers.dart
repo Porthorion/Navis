@@ -743,8 +743,9 @@ DateTime _networkUsageSinceForDays(int days) {
   return now.subtract(Duration(days: days));
 }
 
-final networkUsageCategoryTotalsProvider =
-    StreamProvider.family<List<NetworkUsageCategoryTotal>, int>((ref, days) {
+// autoDispose: the start day is computed once per subscription.
+final networkUsageCategoryTotalsProvider = StreamProvider.autoDispose
+    .family<List<NetworkUsageCategoryTotal>, int>((ref, days) {
       final since = _networkUsageSinceForDays(days);
       return ref
           .watch(navisDatabaseProvider)
@@ -752,15 +753,14 @@ final networkUsageCategoryTotalsProvider =
           .watchCategoryTotalsSince(since);
     });
 
-final networkUsageTotalProvider = StreamProvider.family<NetworkUsageTotal, int>(
-  (ref, days) {
-    final since = _networkUsageSinceForDays(days);
-    return ref
-        .watch(navisDatabaseProvider)
-        .networkUsageDao
-        .watchTotalSince(since);
-  },
-);
+final networkUsageTotalProvider = StreamProvider.autoDispose
+    .family<NetworkUsageTotal, int>((ref, days) {
+      final since = _networkUsageSinceForDays(days);
+      return ref
+          .watch(navisDatabaseProvider)
+          .networkUsageDao
+          .watchTotalSince(since);
+    });
 
 final eqRepositoryProvider = Provider<EqRepository>(
   (ref) => EqRepository(ref.watch(navisDatabaseProvider).eqDao),
