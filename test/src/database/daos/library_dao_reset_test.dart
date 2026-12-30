@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 
 import '../../../helpers/test_database.dart';
 
@@ -111,6 +112,66 @@ void main() {
       );
     });
   }
+
+  Future<void> queued(
+    String? songId, {
+    DownloadStatus status = DownloadStatus.queued,
+    String? journal,
+  }) => database.downloadQueueDao.enqueue(
+    DownloadQueueTableCompanion.insert(
+      songId: Value(songId),
+      status: status,
+      addedAt: liked,
+      finishJournal: Value(journal),
+    ),
+  );
+
+  test('a waiting download keeps its song until the rebuild (#1829)', () async {
+    await database.customStatement(
+      'INSERT INTO server_config (id, url, username, api_version, id_key) '
+      "VALUES (2, 'https://other.example', 'bob', '1.16.1', 'other')",
+    );
+    final waiting = {
+      'queued': (DownloadStatus.queued, null, 1),
+      'paused': (DownloadStatus.paused, null, 1),
+      'failed': (DownloadStatus.failed, null, 1),
+      'finishing': (DownloadStatus.downloading, '{"phase":"verified"}', 1),
+      'other-server': (DownloadStatus.queued, null, 2),
+      'ext-remote': (DownloadStatus.queued, null, 1),
+      'remote-copy': (DownloadStatus.queued, null, 1),
+    };
+    bool external(String id) =>
+        id.startsWith('ext-') || id.startsWith('remote-');
+    for (final MapEntry(key: id, value: (status, journal, serverId))
+        in waiting.entries) {
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: id,
+          title: id,
+          serverId: Value(serverId),
+          isExternal: Value(external(id)),
+        ),
+      ]);
+      await queued(id, status: status, journal: journal);
+    }
+    await queued(null);
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(id: 'unused', title: 'unused'),
+    ]);
+
+    await database.libraryDao.clearLibraryData();
+
+    expect(await database.libraryDao.getSongById('unused'), isNull);
+    for (final id in waiting.keys) {
+      final row = await database.libraryDao.getSongById(id);
+      expect(row?.isProvisional, isTrue, reason: id);
+      expect(
+        row?.catalogAvailability,
+        external(id) ? isNull : 'pendingRebuild',
+        reason: id,
+      );
+    }
+  });
 
   test('the erase records the catalog generation it starts from', () async {
     final server = (await database.serverDao.getRetainedServer())!;
