@@ -489,6 +489,61 @@ void main() {
     await connectivityController.close();
   });
 
+  test(
+    'only a refused password is reported as one, until the next answer',
+    () async {
+      Exception? failure = const SubsonicAuthException(
+        message: 'Wrong password',
+      );
+      final container = ProviderContainer(
+        overrides: [
+          serverConfigStateProvider.overrideWithValue(
+            const AsyncData(authenticatedConfig),
+          ),
+          connectivityProvider.overrideWith((_) => const Stream.empty()),
+          pingServerProvider.overrideWithValue(() async {
+            if (failure case final error?) throw error;
+            return '1.16.1';
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(serverReachabilityControllerProvider, (_, _) {});
+      ServerReachabilityState state() =>
+          container.read(serverReachabilityControllerProvider);
+      Future<void> check() => container
+          .read(serverReachabilityControllerProvider.notifier)
+          .retryNow();
+
+      await check(); // The startup check: one failure is not confirmed yet.
+      expect(state().status, ServerReachabilityStatus.checking);
+      expect(state().passwordRefused, isFalse);
+
+      await check();
+      expect(state().status, ServerReachabilityStatus.offline);
+      expect(state().passwordRefused, isTrue);
+
+      failure = const SubsonicConnectionException('offline');
+      await check();
+      expect(state().status, ServerReachabilityStatus.offline);
+      expect(state().passwordRefused, isFalse);
+
+      // For example a proxy in front of the server.
+      failure = const SubsonicGenericException(code: 401, message: 'Refused');
+      await check();
+      expect(state().passwordRefused, isFalse);
+
+      failure = const SubsonicAuthException(message: 'Wrong password');
+      await check();
+      expect(state().passwordRefused, isTrue);
+
+      failure = null;
+      await check();
+      expect(state().status, ServerReachabilityStatus.online);
+      expect(state().passwordRefused, isFalse);
+    },
+  );
+
   test('hides visible retry banner after repeated failures', () async {
     final authStateProvider =
         NotifierProvider<_AuthStateController, AsyncValue<ServerConfigModel?>>(

@@ -10,12 +10,14 @@ import 'package:navis/src/common_widgets/navis_icon.dart';
 import 'package:navis/src/common_widgets/onboarding_backdrop.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/sign_out_phase_text.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
 class RequiredLibraryRebuildScreen extends ConsumerStatefulWidget {
@@ -116,7 +118,21 @@ class _RequiredLibraryRebuildScreenState
     final progress = running && total != null && total > 0 && processed != null
         ? (processed / total).clamp(0.0, 1.0)
         : null;
-    final status = _statusText(l10n, rebuild, sync, transition);
+    // Watched only during the wait, the one state it rewords. A device that
+    // went offline since waits for its network, not for a password.
+    final passwordRefused =
+        rebuild.status == RequiredLibraryRebuildStatus.waitingForNetwork &&
+        !ref.watch(
+          syncNetworkPolicyProvider.select((policy) => policy.isOffline),
+        ) &&
+        ref.watch(
+          serverReachabilityControllerProvider.select(
+            (server) => server.passwordRefused,
+          ),
+        );
+    final status = passwordRefused
+        ? l10n.requiredSyncPasswordRefused
+        : _statusText(l10n, rebuild, sync, transition);
     final isInitial =
         widget.reason == RequiredLibraryRebuildReason.initialLogin;
 
