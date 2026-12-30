@@ -4708,6 +4708,96 @@ abstract class AppLocalizations {
   /// **'Syncing library metadata ({processed}/{total})'**
   String librarySyncRunningWithProgress(int processed, int total);
 
+  /// No description provided for @librarySyncDetailsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing Your Library'**
+  String get librarySyncDetailsTitle;
+
+  /// No description provided for @librarySyncMinutesLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'About {minutes} min left'**
+  String librarySyncMinutesLeft(int minutes);
+
+  /// No description provided for @librarySyncHoursLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'About {hours} hr left'**
+  String librarySyncHoursLeft(int hours);
+
+  /// No description provided for @librarySyncStepArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'Artists'**
+  String get librarySyncStepArtists;
+
+  /// No description provided for @librarySyncStepAlbums.
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get librarySyncStepAlbums;
+
+  /// No description provided for @librarySyncStepSongDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Song Details'**
+  String get librarySyncStepSongDetails;
+
+  /// No description provided for @librarySyncStepLikedAndPlaylists.
+  ///
+  /// In en, this message translates to:
+  /// **'Liked Items and Playlists'**
+  String get librarySyncStepLikedAndPlaylists;
+
+  /// No description provided for @librarySyncStepAlbumsOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{total, plural, =1{{processed} of {total} album} other{{processed} of {total} albums}}'**
+  String librarySyncStepAlbumsOf(int processed, int total);
+
+  /// No description provided for @librarySyncStepSongsFound.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 song found} other{{count} songs found}}'**
+  String librarySyncStepSongsFound(int count);
+
+  /// No description provided for @librarySyncStepDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get librarySyncStepDone;
+
+  /// No description provided for @librarySyncStepRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get librarySyncStepRunning;
+
+  /// No description provided for @librarySyncStepWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get librarySyncStepWaiting;
+
+  /// No description provided for @librarySyncUpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Your library is up to date.'**
+  String get librarySyncUpToDate;
+
+  /// No description provided for @librarySyncDownloadsStillPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Your downloads still play.'**
+  String get librarySyncDownloadsStillPlay;
+
+  /// No description provided for @librarySyncKeepOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'You can keep this open or close it.'**
+  String get librarySyncKeepOpen;
+
   /// No description provided for @librarySyncStagePreparing.
   ///
   /// In en, this message translates to:

@@ -1,4 +1,5 @@
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import 'package:navis/src/features/library/presentation/library_sync_provider.da
 import 'package:navis/src/features/library/presentation/library_sync_status.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/theme/navis_theme.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_theme.dart';
@@ -87,6 +89,8 @@ Future<void> _pump(
   double textScale = 1,
   bool reduceMotion = false,
   bool desktop = false,
+  double bottomInset = 0,
+  ThemeData? theme,
 }) async {
   setAdaptiveTestViewport(tester, size);
   _fake = _FakeSync(initial);
@@ -100,11 +104,12 @@ Future<void> _pump(
         ),
       ],
       child: MaterialApp(
-        theme: testTheme(),
+        theme: theme ?? testTheme(),
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
+            padding: EdgeInsets.only(bottom: bottomInset),
             textScaler: TextScaler.linear(textScale),
             disableAnimations: reduceMotion,
           ),
@@ -228,7 +233,8 @@ void main() {
       await _pump(tester, state, _ring());
       await _openDetails(tester);
       expect(find.byType(LibrarySyncDetails), findsOneWidget);
-      expect(find.text(librarySyncLabel(_l10n, state)), findsWidgets);
+      expect(find.text(_l10n.librarySyncDetailsTitle), findsOneWidget);
+      expect(find.text(_l10n.librarySyncStageArtists), findsOneWidget);
       await tester.tap(find.byKey(LibrarySyncDetails.cancelKey));
       expect(_fake.cancels, 1);
     });
@@ -404,6 +410,312 @@ void main() {
         await _openDetails(tester);
         expect(find.byType(LibrarySyncDetails), findsOneWidget);
         expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  // #1846: the window in the new design.
+  group('the sync window', () {
+    LibrarySyncState songs({
+      LibrarySyncMode? mode = LibrarySyncMode.forceFull,
+      double? rate = 5,
+      int processed = 1240,
+      int total = 2000,
+      int? pending,
+      bool fastPath = false,
+    }) => LibrarySyncState(
+      status: LibrarySyncStatus.running,
+      stage: LibrarySyncStage.fetchingSongs,
+      mode: mode,
+      metadataReady: true,
+      processed: processed,
+      total: total,
+      pendingHydrationCount: pending,
+      hydrationThroughputAlbumsPerSecond: rate,
+      fastPathActive: fastPath,
+      songIndexEntriesScanned: 1240,
+    );
+
+    // The ring shows only while running or failed: open, then move on.
+    Future<void> open(WidgetTester tester, LibrarySyncState state) async {
+      await _pump(tester, _running(), _ring());
+      await _openDetails(tester);
+      await _set(tester, state);
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('a full sync lists its steps at song details', (tester) async {
+      final semantics = tester.ensureSemantics();
+      for (final mode in [
+        LibrarySyncMode.forceFull,
+        LibrarySyncMode.fullInitial,
+      ]) {
+        expect(librarySyncShowsSteps(songs(mode: mode)), isTrue);
+      }
+      await open(tester, songs());
+      expect(find.text('About 3 min left'), findsOneWidget);
+      expect(find.text('1,240 of 2,000 albums'), findsOneWidget);
+      expect(find.text('You can keep this open or close it.'), findsOneWidget);
+      for (final (label, state) in [
+        ('Artists', 'Done'),
+        ('Albums', 'Done'),
+        ('Song Details', 'Running'),
+        ('Liked Items and Playlists', 'Waiting'),
+      ]) {
+        expect(
+          tester.getSemantics(find.text(label)),
+          isSemantics(value: state),
+          reason: label,
+        );
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('the fast path counts songs and gives no time', (tester) async {
+      await open(tester, songs(fastPath: true));
+      expect(find.text('1,240 songs found'), findsOneWidget);
+      expect(find.textContaining('min left'), findsNothing);
+      expect(find.text(_l10n.librarySyncStageSongs), findsOneWidget);
+    });
+
+    for (final (name, state) in [
+      (
+        'a one-playlist refresh',
+        songs(mode: LibrarySyncMode.incremental, processed: 0, total: 1),
+      ),
+      ('a run of unknown mode', songs(mode: null)),
+      (
+        'an album refresh',
+        const LibrarySyncState(
+          status: LibrarySyncStatus.running,
+          stage: LibrarySyncStage.fetchingAlbums,
+          mode: LibrarySyncMode.incremental,
+          metadataReady: true,
+        ),
+      ),
+      for (final stage in [
+        LibrarySyncStage.fetchingArtists,
+        LibrarySyncStage.fetchingAlbums,
+      ])
+        (
+          'a full sync at ${stage.name}',
+          LibrarySyncState(
+            status: LibrarySyncStatus.running,
+            stage: stage,
+            mode: LibrarySyncMode.forceFull,
+          ),
+        ),
+    ]) {
+      testWidgets('$name has no step list', (tester) async {
+        await open(tester, state);
+        expect(find.text('Song Details'), findsNothing);
+        expect(find.text('Liked Items and Playlists'), findsNothing);
+      });
+    }
+
+    test('time left is never zero, negative or endless', () {
+      for (final state in [
+        songs(rate: null),
+        songs(rate: 0),
+        songs(rate: -1),
+        songs(rate: double.infinity),
+        songs(rate: double.nan),
+        songs(rate: 5e-324),
+        songs(processed: 2000),
+        songs(processed: 2001),
+        songs(pending: 0),
+        songs(fastPath: true),
+      ]) {
+        expect(librarySyncMinutesLeft(state), isNull);
+      }
+      expect(librarySyncMinutesLeft(songs(processed: 1999)), 1);
+      // Albums the run gave up on are not left to do.
+      expect(librarySyncMinutesLeft(songs(pending: 300)), 1);
+      expect(_l10n.librarySyncMinutesLeft(1500), 'About 1,500 min left');
+    });
+
+    const done = LibrarySyncState(
+      status: LibrarySyncStatus.succeeded,
+      stage: LibrarySyncStage.completed,
+    );
+
+    testWidgets('finished says the library is up to date', (tester) async {
+      await open(tester, done);
+      expect(find.text('Last sync succeeded'), findsOneWidget);
+      expect(find.text('Your library is up to date.'), findsOneWidget);
+    });
+
+    // A check on mobile data succeeds while its changes still wait.
+    for (final (name, state, line) in [
+      (
+        'changes wait',
+        done.copyWith(
+          updatesAvailable: true,
+          freshness: LibrarySyncFreshness.verificationPending,
+        ),
+        _l10n.syncSettingsUpdatesAvailable,
+      ),
+      (
+        'a repair is recommended',
+        done.copyWith(freshness: LibrarySyncFreshness.repairRecommended),
+        null,
+      ),
+      (
+        'the server is scanning',
+        done.copyWith(updatesAvailable: true, scanDeferred: true),
+        null,
+      ),
+    ]) {
+      testWidgets('finished never claims up to date while $name', (
+        tester,
+      ) async {
+        await open(tester, state);
+        expect(find.text('Last sync succeeded'), findsOneWidget);
+        expect(find.text('Your library is up to date.'), findsNothing);
+        if (line != null) expect(find.text(line), findsOneWidget);
+      });
+    }
+
+    for (final (total, rate, line) in [
+      (3540, 1.0, 'About 59 min left'),
+      (3600, 1.0, 'About 1 hr left'),
+      (3601, 1.0, 'About 2 hr left'),
+      (760, .02, 'About 11 hr left'),
+    ]) {
+      testWidgets('time left reads $line', (tester) async {
+        await open(tester, songs(processed: 0, total: total, rate: rate));
+        expect(find.text(line), findsOneWidget);
+      });
+    }
+
+    testWidgets('one album is not plural', (tester) async {
+      await open(tester, songs(processed: 0, total: 1));
+      expect(find.text('0 of 1 album'), findsOneWidget);
+    });
+
+    testWidgets('failed gives the reason and the downloads note', (
+      tester,
+    ) async {
+      await open(tester, _failed());
+      expect(find.text('Last sync failed'), findsOneWidget);
+      expect(find.text('Metadata sync failed.'), findsOneWidget);
+      expect(find.text('Your downloads still play.'), findsOneWidget);
+    });
+
+    testWidgets('the title keeps its place when a run ends', (tester) async {
+      await open(tester, songs());
+      final box = tester.getRect(find.byType(LibrarySyncDetails));
+      for (final (title, state) in [
+        (_l10n.librarySyncDetailsTitle, songs()),
+        (_l10n.syncSettingsStatusFailed, _failed()),
+        (_l10n.syncSettingsStatusSucceeded, done),
+      ]) {
+        await _set(tester, state);
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          tester.getTopLeft(find.text(title)).dx,
+          closeTo(box.left + 24 + 56 + 16, .5),
+          reason: title,
+        );
+      }
+    });
+
+    final states = <String, LibrarySyncState>{
+      'steps': songs(),
+      'artists': _running(),
+      'finished': done,
+      'failed': _failed(),
+      'cancelled': const LibrarySyncState(
+        status: LibrarySyncStatus.cancelled,
+        stage: LibrarySyncStage.completed,
+      ),
+    };
+    for (final (name, size, text, desktop) in [
+      ('phone 390', const Size(390, 844), 1.0, false),
+      ('phone 320', const Size(320, 640), 1.0, false),
+      ('phone 320 text 2', const Size(320, 640), 2.0, false),
+      ('popover', const Size(1280, 800), 1.0, true),
+      ('popover text 2', const Size(1280, 800), 2.0, true),
+    ]) {
+      testWidgets('keeps both edges in every state ($name)', (tester) async {
+        await _pump(
+          tester,
+          _running(),
+          _ring(),
+          size: size,
+          textScale: text,
+          desktop: desktop,
+        );
+        await _openDetails(tester);
+        for (final MapEntry(key: phase, value: state) in states.entries) {
+          await _set(tester, state);
+          await tester.pump(const Duration(seconds: 1));
+          expect(tester.takeException(), isNull, reason: phase);
+          final box = tester.getRect(find.byType(LibrarySyncDetails));
+          final inside = find.descendant(
+            of: find.byType(LibrarySyncDetails),
+            matching: find.byWidgetPredicate(
+              (w) => w is Text || w is FilledButton,
+            ),
+          );
+          for (final element in inside.evaluate()) {
+            final rect = tester.getRect(find.byWidget(element.widget));
+            expect(rect.left, greaterThanOrEqualTo(box.left + 24 - .5));
+            expect(rect.right, lessThanOrEqualTo(box.right - 24 + .5));
+          }
+          final buttons = find.byType(FilledButton);
+          final rects = [
+            for (var i = 0; i < buttons.evaluate().length; i++)
+              tester.getRect(buttons.at(i)),
+          ];
+          for (final rect in rects) {
+            expect(rect.height, greaterThanOrEqualTo(48), reason: phase);
+            expect(rect.width, closeTo(rects.first.width, .5), reason: phase);
+          }
+          expect(rects.first.left, closeTo(box.left + 24, .5), reason: phase);
+          expect(rects.last.right, closeTo(box.right - 24, .5), reason: phase);
+          final header = find.byKey(LibrarySyncDetails.headerKey);
+          expect(tester.getRect(header).left, closeTo(box.left + 24, .5));
+          expect(tester.getRect(header).right, closeTo(box.right - 24, .5));
+          if (state.status == LibrarySyncStatus.cancelled) {
+            expect(
+              tester
+                  .getTopLeft(find.text(_l10n.syncSettingsStatusCancelled))
+                  .dx,
+              closeTo(box.left + 24, .5),
+            );
+          }
+        }
+      });
+    }
+
+    for (final (name, size, desktop, inset) in [
+      ('phone 390', const Size(390, 844), false, 0.0),
+      ('phone 390 with a home bar', const Size(390, 844), false, 34.0),
+      ('popover', const Size(1280, 800), true, 0.0),
+    ]) {
+      testWidgets('the steps fit without scrolling ($name)', (tester) async {
+        // The built-in test font is far wider than Inter.
+        final inter = FontLoader(navisFontFamily)
+          ..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'));
+        await inter.load();
+        await _pump(
+          tester,
+          songs(),
+          _ring(),
+          theme: buildDarkTheme(Colors.deepPurple),
+          size: size,
+          desktop: desktop,
+          bottomInset: inset,
+        );
+        await _openDetails(tester);
+        final scroll = tester.state<ScrollableState>(
+          find.descendant(
+            of: find.byType(LibrarySyncDetails),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        expect(scroll.position.maxScrollExtent, 0);
       });
     }
   });

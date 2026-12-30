@@ -16,8 +16,8 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// dismisses it; the barrier swallows that click so an anchor button behaves
 /// like a toggle.
 ///
-/// [centred] centres the card horizontally on the whole window and drops the
-/// tail. [fill] replaces the card colour; with an OLED palette the card has no
+/// [centred] puts the card in the middle of the whole window, both ways, and
+/// drops the tail; the anchor then places nothing. [fill] replaces the card colour; with an OLED palette the card has no
 /// shadow and keeps its hairline. [returnFocusToAnchor] hands keyboard focus
 /// to the anchor's control when the popover is closed with the keyboard, which
 /// a popover opened with the mouse otherwise leaves on the route scope. Closed
@@ -315,7 +315,7 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
     );
     final fullHeight = math.max<double>(0, size.height - top - bottom);
     var resolvedHeight = math.min(maxHeight, math.max(spaceAbove, spaceBelow));
-    if (resolvedHeight < _minUsefulHeight) {
+    if (centred || resolvedHeight < _minUsefulHeight) {
       resolvedHeight = math.min(maxHeight, fullHeight);
     }
     final card = layoutChild(
@@ -335,7 +335,9 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
     final above = fitsAbove || (!fitsBelow && spaceAbove >= spaceBelow);
     final rawY = above ? anchor.top - _gap - card.height : anchor.bottom + _gap;
     final maxY = math.max(top, size.height - card.height - bottom);
-    final y = rawY.clamp(top, maxY);
+    final y = centred
+        ? ((size.height - card.height) / 2).clamp(top, maxY)
+        : rawY.clamp(top, maxY);
     positionChild(_PopoverSlot.card, Offset(x, y));
 
     layoutChild(_PopoverSlot.tail, BoxConstraints.tight(_tailSize));

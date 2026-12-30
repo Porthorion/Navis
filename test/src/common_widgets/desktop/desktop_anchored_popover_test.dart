@@ -25,6 +25,7 @@ Future<void> _pumpHost(
   EdgeInsets padding = EdgeInsets.zero,
   TextDirection? direction,
   double bodyHeight = 200,
+  bool centred = false,
 }) async {
   setAdaptiveTestViewport(tester, size);
   tester.view.padding = FakeViewPadding(
@@ -60,6 +61,7 @@ Future<void> _pumpHost(
                 useRootNavigator: true,
                 anchorContext: useAnchor ? anchorContext : null,
                 popoverWidth: popoverWidth,
+                popoverCentred: centred,
                 builder: (_) => SizedBox(
                   key: _bodyKey,
                   height: bodyHeight,
@@ -127,6 +129,28 @@ void main() {
       expect(_popover, findsOneWidget);
       expect(tester.getSize(_popover).width, 320);
     });
+
+    for (final (name, size, bodyHeight) in [
+      ('a tall window', const Size(1280, 800), 392.0),
+      ('a short window', const Size(1280, 300), 392.0),
+    ]) {
+      testWidgets('popoverCentred sits in the middle of $name', (tester) async {
+        await _pumpHost(
+          tester,
+          size,
+          desktop: true,
+          anchorAlignment: Alignment.bottomLeft,
+          bodyHeight: bodyHeight,
+          centred: true,
+        );
+        await _open(tester);
+        final card = tester.getRect(_popover);
+        expect(card.center.dx, closeTo(size.width / 2, .5));
+        expect(card.center.dy, closeTo(size.height / 2, .5));
+        expect(card.top, greaterThanOrEqualTo(12));
+        expect(card.bottom, lessThanOrEqualTo(size.height - 12));
+      });
+    }
 
     testWidgets('a wide window without an anchorContext stays a sheet', (
       tester,

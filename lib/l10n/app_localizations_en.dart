@@ -2965,6 +2965,90 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get librarySyncDetailsTitle => 'Syncing Your Library';
+
+  @override
+  String librarySyncMinutesLeft(int minutes) {
+    final intl.NumberFormat minutesNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String minutesString = minutesNumberFormat.format(minutes);
+
+    return 'About $minutesString min left';
+  }
+
+  @override
+  String librarySyncHoursLeft(int hours) {
+    final intl.NumberFormat hoursNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String hoursString = hoursNumberFormat.format(hours);
+
+    return 'About $hoursString hr left';
+  }
+
+  @override
+  String get librarySyncStepArtists => 'Artists';
+
+  @override
+  String get librarySyncStepAlbums => 'Albums';
+
+  @override
+  String get librarySyncStepSongDetails => 'Song Details';
+
+  @override
+  String get librarySyncStepLikedAndPlaylists => 'Liked Items and Playlists';
+
+  @override
+  String librarySyncStepAlbumsOf(int processed, int total) {
+    final intl.NumberFormat processedNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String processedString = processedNumberFormat.format(processed);
+    final intl.NumberFormat totalNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String totalString = totalNumberFormat.format(total);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$processedString of $totalString albums',
+      one: '$processedString of $totalString album',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String librarySyncStepSongsFound(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString songs found',
+      one: '1 song found',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get librarySyncStepDone => 'Done';
+
+  @override
+  String get librarySyncStepRunning => 'Running';
+
+  @override
+  String get librarySyncStepWaiting => 'Waiting';
+
+  @override
+  String get librarySyncUpToDate => 'Your library is up to date.';
+
+  @override
+  String get librarySyncDownloadsStillPlay => 'Your downloads still play.';
+
+  @override
+  String get librarySyncKeepOpen => 'You can keep this open or close it.';
+
+  @override
   String get librarySyncStagePreparing => 'Preparing';
 
   @override
