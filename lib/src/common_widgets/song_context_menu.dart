@@ -26,27 +26,24 @@ import 'package:navis/src/utils/song_id_utils.dart';
 
 /// The context and ref to act with after a song menu's selection. A list row
 /// can move or leave while its menu is open, and so can the section around it,
-/// so it acts through the outermost screen [ConsumerState] below its own
-/// navigator (#1821). A [ConsumerWidget] has a [ConsumerState] too, which dies
-/// with the row, so it does not count. A screen that passes its own context
-/// keeps it.
+/// so it acts through the outermost [ConsumerState] below its own navigator:
+/// the page (#1821). That is a [ConsumerWidget]'s own state on a page without a
+/// stateful screen. A screen that passes its own context keeps it.
 (BuildContext, WidgetRef) songActionHost(BuildContext context, WidgetRef ref) {
-  bool isScreen(Element element) =>
-      element is StatefulElement &&
-      element.state is ConsumerState &&
-      element.widget is! ConsumerWidget;
-  if (context is Element && isScreen(context)) return (context, ref);
-  ConsumerState? screen;
+  if (context is StatefulElement &&
+      context.state is ConsumerState &&
+      context.widget is! ConsumerWidget) {
+    return (context, ref);
+  }
+  ConsumerState? page;
   context.visitAncestorElements((element) {
-    if (element is StatefulElement && element.state is NavigatorState) {
-      return false;
-    }
-    if (isScreen(element)) {
-      screen = (element as StatefulElement).state as ConsumerState;
-    }
+    if (element is! StatefulElement) return true;
+    final state = element.state;
+    if (state is NavigatorState) return false;
+    if (state is ConsumerState) page = state;
     return true;
   });
-  if (screen case final host?) return (host.context, host.ref);
+  if (page case final host?) return (host.context, host.ref);
   return (context, ref);
 }
 
