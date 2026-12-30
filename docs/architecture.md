@@ -935,6 +935,13 @@ an error the server returned, such as an unsupported endpoint, reaches the
 error state at once. Nested `ProviderScope`s inherit the policy; tests that
 build their own containers keep Riverpod's default unless they pass it.
 
+**Server-fed lists.** Home's server album rows and the server radio stations
+load once per API client, so they run through `reloadWhenServerReturns` (same
+file): a load that failed transiently runs again once on each change of
+`serverReachabilityControllerProvider` to online, also when it only fails
+after that change. Loaded lists and errors the server returned stay.
+
+
 ### Authentication, initial catalog, and teardown
 
 Credential redaction treats URL user info as a credential: request logging and

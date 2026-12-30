@@ -1068,6 +1068,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Home and radio lists that could not load while your server was away now load by themselves once it is back.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Switching radio stations while the previous one is dropping or stopping no longer leaves the app stuck loading or silent.',
         type: ChangelogEntryType.fix,
       ),
