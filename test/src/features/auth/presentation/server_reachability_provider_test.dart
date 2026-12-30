@@ -528,6 +528,11 @@ void main() {
       expect(state().status, ServerReachabilityStatus.offline);
       expect(state().passwordRefused, isFalse);
 
+      // For example a proxy in front of the server.
+      failure = const SubsonicGenericException(code: 401, message: 'Refused');
+      await check();
+      expect(state().passwordRefused, isFalse);
+
       failure = const SubsonicAuthException(message: 'Wrong password');
       await check();
       expect(state().passwordRefused, isTrue);

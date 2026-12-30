@@ -439,6 +439,7 @@ void main() {
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       var refused = true;
+      var network = NetworkType.cellular;
       final database = createTestDatabase();
       addTearDown(database.close);
       await tester.pumpWidget(
@@ -472,9 +473,9 @@ void main() {
             ),
             // Metered, so a resumed setup stops at the consent question
             // instead of starting a real sync.
-            syncNetworkPolicyProvider.overrideWithValue(
-              resolveSyncNetworkPolicy(
-                networkType: NetworkType.cellular,
+            syncNetworkPolicyProvider.overrideWith(
+              (_) => resolveSyncNetworkPolicy(
+                networkType: network,
                 nativeMetered: true,
                 backgroundSyncUnmeteredOnly: true,
               ),
@@ -494,6 +495,19 @@ void main() {
       expect(find.text(waitingText), findsNothing);
       expect(find.byKey(const ValueKey('requiredSyncRetry')), findsOneWidget);
       expect(tester.takeException(), isNull);
+
+      // The device goes offline: that is what the setup waits for now.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(RequiredLibraryRebuildScreen)),
+      );
+      network = NetworkType.offline;
+      container.invalidate(syncNetworkPolicyProvider);
+      await tester.pump();
+      expect(find.text(refusedText), findsNothing);
+      expect(find.text(waitingText), findsOneWidget);
+      network = NetworkType.cellular;
+      container.invalidate(syncNetworkPolicyProvider);
+      await tester.pump();
 
       // The server accepts again: the next automatic check carries on.
       refused = false;

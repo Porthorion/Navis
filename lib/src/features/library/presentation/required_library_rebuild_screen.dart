@@ -17,6 +17,7 @@ import 'package:navis/src/features/library/presentation/library_sync_provider.da
 import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
 class RequiredLibraryRebuildScreen extends ConsumerStatefulWidget {
@@ -117,9 +118,13 @@ class _RequiredLibraryRebuildScreenState
     final progress = running && total != null && total > 0 && processed != null
         ? (processed / total).clamp(0.0, 1.0)
         : null;
-    // Watched only during the wait, the one state it rewords.
+    // Watched only during the wait, the one state it rewords. A device that
+    // went offline since waits for its network, not for a password.
     final passwordRefused =
         rebuild.status == RequiredLibraryRebuildStatus.waitingForNetwork &&
+        !ref.watch(
+          syncNetworkPolicyProvider.select((policy) => policy.isOffline),
+        ) &&
         ref.watch(
           serverReachabilityControllerProvider.select(
             (server) => server.passwordRefused,
