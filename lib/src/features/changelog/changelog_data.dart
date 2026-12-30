@@ -200,8 +200,12 @@ const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.6',
     summary:
-        'Steadier volume with ReplayGain, Pause is kept while a radio station '
-        'starts, and removed or renamed music is noticed on more servers.',
+        'Navis 1.5.6 names every artist of a song, and you can open each of '
+        'them from Now Playing. Most of this release is repairs: your queue '
+        'and downloads are better protected when the network, the server or a '
+        'drive goes away, '
+        'songs you play to the end are scrobbled more reliably, and likes and '
+        'ratings are kept in more cases.',
     entries: [
       ChangelogEntry(
         'Songs with several artists now name all of them, in song lists, on album pages and in the player. On Now Playing, the desktop player bar and Track Info, tap a name to open that artist, whose page now also lists, under Featured In, the releases they only feature on.',
@@ -293,7 +297,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'A sync that merged two copies of a song could delete one of the music files you had added to your download folder yourself.',
+        'A sync that merges two copies of a song can no longer delete one of the music files you had added to your download folder yourself.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -555,7 +559,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Very large server playlists and likes (over about 12,000 songs) now load on Wi-Fi and wired networks. A playlist that could not be loaded offers Retry instead of looking empty',
+        'Very large server playlists and likes (over about 12,000 songs) now load on Wi-Fi and wired networks. A playlist that could not be loaded offers Retry instead of looking empty.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -565,11 +569,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache',
+        'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'A liked, rated or listed song that left your server keeps its like, rating, history and playlist entries when Navis tries to play it, and no longer stops the rest of your saved queue from playing',
+        'A liked, rated or listed song that left your server keeps its like, rating, history and playlist entries when Navis tries to play it, and no longer stops the rest of your saved queue from playing.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
