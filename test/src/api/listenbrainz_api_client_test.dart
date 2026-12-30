@@ -193,6 +193,50 @@ void main() {
         throwsA(isA<ListenBrainzInvalidTokenException>()),
       );
     });
+    for (final (name, body, type) in [
+      ('an HTML page', '<html>Blocked</html>', 'text/html'),
+      ('plain text', 'Blocked', 'text/plain'),
+      ('nothing', '', 'application/json'),
+    ]) {
+      test('HTTP 200 with $name did not take a like or a play', () async {
+        final dio = Dio(ListenBrainzApiClient.baseOptions)
+          ..httpClientAdapter = _Adapter(
+            (_) => ResponseBody.fromString(
+              body,
+              200,
+              headers: {
+                Headers.contentTypeHeader: [type],
+              },
+            ),
+          );
+        addTearDown(dio.close);
+        final client = ListenBrainzApiClient(dio: dio);
+        final unavailable = throwsA(
+          isA<ListenBrainzUnavailableException>().having(
+            (e) => e.statusCode,
+            'HTTP status',
+            200,
+          ),
+        );
+        await expectLater(
+          client.submitRecordingFeedback(
+            userToken: 'fixture',
+            recordingMbid: 'mbid',
+            score: 1,
+          ),
+          unavailable,
+        );
+        await expectLater(
+          client.submitSingleListen(
+            userToken: 'fixture',
+            artist: 'Fixture',
+            track: 'Track',
+            listenedAt: DateTime.utc(2026),
+          ),
+          unavailable,
+        );
+      });
+    }
     for (final status in [200, 401, 403]) {
       test('HTTP $status or valid false rejects the token', () async {
         final dio = Dio(ListenBrainzApiClient.baseOptions)
@@ -412,9 +456,10 @@ void main() {
             onRequest: (options, handler) {
               requests++;
               handler.resolve(
-                Response<void>(
+                Response<Object?>(
                   requestOptions: options,
                   statusCode: 200,
+                  data: <String, dynamic>{'status': 'ok'},
                   headers: Headers.fromMap({
                     'X-RateLimit-Remaining': [remaining],
                     'X-RateLimit-Reset-In': [reset],
@@ -454,9 +499,10 @@ void main() {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           handler.resolve(
-            Response<void>(
+            Response<Object?>(
               requestOptions: options,
               statusCode: 200,
+              data: <String, dynamic>{'status': 'ok'},
               headers: Headers.fromMap({
                 'X-RateLimit-Remaining': ['0', '1'],
                 'X-RateLimit-Reset-In': ['60'],
@@ -664,13 +710,14 @@ void main() {
   test('submitRecordingFeedback posts MBID score with auth', () async {
     final dio = _MockDio();
     when(
-      () => dio.post<void>(
+      () => dio.post<Object?>(
         '/feedback/recording-feedback',
         data: any(named: 'data'),
         options: any(named: 'options'),
       ),
     ).thenAnswer(
-      (_) async => Response<void>(
+      (_) async => Response<Object?>(
+        data: <String, dynamic>{'status': 'ok'},
         requestOptions: RequestOptions(path: '/feedback/recording-feedback'),
       ),
     );
@@ -682,7 +729,7 @@ void main() {
     );
 
     final captured = verify(
-      () => dio.post<void>(
+      () => dio.post<Object?>(
         '/feedback/recording-feedback',
         data: captureAny(named: 'data'),
         options: captureAny(named: 'options'),
@@ -699,7 +746,7 @@ void main() {
   test('submitRecordingFeedback maps invalid token response', () async {
     final dio = _MockDio();
     when(
-      () => dio.post<void>(
+      () => dio.post<Object?>(
         '/feedback/recording-feedback',
         data: any(named: 'data'),
         options: any(named: 'options'),

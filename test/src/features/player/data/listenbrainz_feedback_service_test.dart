@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/player/data/listenbrainz_feedback_service.dart';
 
@@ -13,7 +14,9 @@ import '../../../../helpers/test_database.dart';
 class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
   new({this.lookupResult});
 
-  final String? lookupResult;
+  String? lookupResult;
+  Future<void> Function()? onLookup;
+  final tokens = <String>[];
   final submitted = <({String recordingMbid, int score})>[];
   int lookupCalls = 0;
   Exception? failure;
@@ -28,6 +31,7 @@ class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
     String? album,
   }) async {
     lookupCalls++;
+    await onLookup?.call();
     return lookupResult;
   }
 
@@ -39,6 +43,7 @@ class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
     required int score,
   }) async {
     attempts++;
+    tokens.add(userToken);
     await onSubmit?.call();
     if (failure != null) throw failure!;
     submitted.add((recordingMbid: recordingMbid!, score: score));
@@ -84,6 +89,8 @@ void main() {
     late ListenBrainzFeedbackService service;
     late bool reachable;
     late int rejected;
+    String? token;
+    late bool unreadable;
 
     setUp(() {
       database = createTestDatabase();
@@ -91,12 +98,19 @@ void main() {
       client = _FakeListenBrainzFeedbackApiClient();
       reachable = false;
       rejected = 0;
+      token = 'token';
+      unreadable = false;
       service = ListenBrainzFeedbackService(
         onInvalidToken: () => rejected++,
         dao: database.listenBrainzFeedbackDao,
         libraryDao: database.libraryDao,
-        readCredentials: () async =>
-            const ListenBrainzFeedbackCredentials(userToken: 'token'),
+        readCredentials: () async {
+          if (unreadable) throw const CredentialReadException();
+          final stored = token;
+          return stored == null
+              ? null
+              : ListenBrainzFeedbackCredentials(userToken: stored);
+        },
         createClient: () => client,
         readReachable: () => reachable,
       );
@@ -269,6 +283,113 @@ void main() {
       gate.complete();
       await run;
       expect(sent(), ['a:1']);
+    });
+
+    /// Runs [body] and returns the retry timers it armed.
+    Future<List<({Duration wait, void Function() fire})>> retryTimers(
+      Future<void> Function() body,
+    ) async {
+      final timers = <({Duration wait, void Function() fire})>[];
+      await runZoned(
+        body,
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            if (duration >= const Duration(seconds: 50)) {
+              timers.add((wait: duration, fire: callback));
+            }
+            return parent.createTimer(zone, duration, callback);
+          },
+        ),
+      );
+      return timers;
+    }
+
+    Future<void> setRow(
+      String id, {
+      required Duration nextAttemptIn,
+      int attempts = 0,
+    }) =>
+        (database.update(
+          database.listenBrainzFeedbackQueueTable,
+        )..where((t) => t.songId.equals(id))).write(
+          ListenBrainzFeedbackQueueTableCompanion(
+            attempts: Value(attempts),
+            nextAttemptAt: Value(DateTime.now().add(nextAttemptIn)),
+          ),
+        );
+
+    test('an unreadable token store is asked again in a minute', () async {
+      await backlog(['a']);
+      unreadable = true;
+      final timers = await retryTimers(service.flush);
+      expect(timers.map((t) => t.wait), [const Duration(minutes: 1)]);
+      expect(sent(), isEmpty);
+      unreadable = false;
+      timers.single.fire();
+      await _settle();
+      expect(sent(), ['a:1']);
+    });
+
+    test('an unreadable token store with nothing waiting is left', () async {
+      reachable = true;
+      unreadable = true;
+      expect(await retryTimers(service.flush), isEmpty);
+    });
+
+    for (final (name, change, lookupResult)
+        in <(String, void Function(), String?)>[
+          ('a sign-out', () => token = null, 'mbid'),
+          ('another token', () => token = 'other', 'mbid'),
+          ('a dispose', () => service.dispose(), 'mbid'),
+          ('a sign-out and no match', () => token = null, null),
+        ]) {
+      test('$name during the lookup sends and changes nothing', () async {
+        await _insertSong(database, id: 'a');
+        await like('a');
+        reachable = true;
+        client
+          ..lookupResult = lookupResult
+          ..onLookup = () async => change();
+        await service.flush();
+        expect(client.lookupCalls, 1);
+        expect(client.attempts, 0);
+        final row = (await waiting()).single;
+        expect(row.attempts, 0);
+        expect(row.recordingMbid, isNull);
+      });
+    }
+
+    test('a late refusal of a replaced token is ignored', () async {
+      await backlog(['a']);
+      client.onSubmit = () async {
+        if (client.attempts > 1) return;
+        token = 'new';
+        throw const ListenBrainzInvalidTokenException();
+      };
+      await service.flush();
+      expect(rejected, 0);
+      expect((await waiting()).single.attempts, 0);
+      await service.flush();
+      expect(sent(), ['a:1']);
+      expect(client.tokens, ['token', 'new']);
+    });
+
+    test('a wait longer than the longest one counts as due', () async {
+      await backlog(['a', 'b']);
+      await setRow('a', nextAttemptIn: const Duration(days: 3));
+      await setRow('b', nextAttemptIn: const Duration(minutes: 59));
+      await service.flush();
+      expect(sent(), ['a:1']);
+    });
+
+    test('a stranded like sets the retry time, not the next backoff', () async {
+      await backlog(['a', 'b']);
+      await setRow('a', nextAttemptIn: Duration.zero, attempts: 5);
+      await setRow('b', nextAttemptIn: const Duration(days: 3));
+      client.failure = _dioError(DioExceptionType.badResponse, 503);
+      final timers = await retryTimers(service.flush);
+      expect(client.attempts, 1);
+      expect(timers.map((t) => t.wait), [const Duration(minutes: 1)]);
     });
   });
 

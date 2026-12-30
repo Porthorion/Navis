@@ -4,7 +4,6 @@ import 'package:dio/dio.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/database/daos/listenbrainz_feedback_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
-import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -117,7 +116,13 @@ class ListenBrainzFeedbackService {
     final client = _createClient();
     while (!_disposed && _readReachable()) {
       // Read for every like: the account may change during a long run.
-      final credentials = await _readCredentialsWhenAvailable();
+      final ListenBrainzFeedbackCredentials? credentials;
+      try {
+        credentials = await _readCredentials();
+      } on CredentialReadException {
+        // Nothing else asks again once the store can be read.
+        return await _untilNextAttempt(_minRetryDelay);
+      }
       if (credentials == null) {
         return null;
       }
@@ -129,27 +134,46 @@ class ListenBrainzFeedbackService {
         return await _untilNextAttempt(Duration.zero);
       }
       final entry = due.single;
+      final token = credentials.userToken;
       try {
-        final recordingMbid = await _resolveRecordingMbid(
-          client,
-          credentials.userToken,
-          entry,
-        );
-        if (recordingMbid == null) {
-          AppLogger.debug(
-            'ListenBrainz feedback dropped for ${entry.songId}: '
-            'metadata lookup returned no recording MBID.',
+        var recordingMbid = entry.recordingMbid?.trim() ?? '';
+        if (recordingMbid.isEmpty) {
+          final lookup = await client.lookupRecordingMbid(
+            userToken: token,
+            title: entry.title,
+            artist: entry.artist,
+            album: entry.album,
           );
-          await _dao.removeFeedback(entry.id);
-          continue;
+          // The lookup takes a while: a sign-out or another token may be in.
+          if (!await _isCurrent(token)) {
+            return await _untilNextAttempt(_minRetryDelay);
+          }
+          recordingMbid = lookup?.trim() ?? '';
+          if (recordingMbid.isEmpty) {
+            AppLogger.debug(
+              'ListenBrainz feedback dropped for ${entry.songId}: '
+              'metadata lookup returned no recording MBID.',
+            );
+            await _dao.removeFeedback(entry.id);
+            continue;
+          }
+          await _libraryDao.updateSongRecordingMbid(
+            entry.songId,
+            recordingMbid,
+          );
+          await _dao.updateRecordingMbid(entry.id, recordingMbid);
         }
         await client.submitRecordingFeedback(
-          userToken: credentials.userToken,
+          userToken: token,
           recordingMbid: recordingMbid,
           score: entry.score,
         );
         await _dao.removeFeedback(entry.id);
       } on ListenBrainzInvalidTokenException {
+        // A late refusal of a replaced token must not switch off the new one.
+        if (!await _isCurrent(token)) {
+          return await _untilNextAttempt(_minRetryDelay);
+        }
         // The like waits for a token of the same account.
         _onInvalidToken?.call();
         return null;
@@ -174,36 +198,24 @@ class ListenBrainzFeedbackService {
     if (_disposed) {
       return null;
     }
-    final next = await _dao.getNextAttemptAt();
+    final now = DateTime.now();
+    final next = await _dao.getNextAttemptAt(now: now);
     if (next == null) {
       return null;
     }
-    final wait = next.difference(DateTime.now());
+    final wait = next.difference(now);
     return wait < atLeast ? atLeast : wait;
   }
 
-  Future<String?> _resolveRecordingMbid(
-    ListenBrainzApiClient client,
-    String userToken,
-    ListenBrainzFeedbackQueueTableData entry,
-  ) async {
-    final cached = entry.recordingMbid?.trim();
-    if (cached != null && cached.isNotEmpty) {
-      return cached;
+  /// Whether the run may still act for [token]: it is the stored one and the
+  /// service is not disposed. A store that cannot be read says no.
+  Future<bool> _isCurrent(String token) async {
+    // Checked first too: a disposed provider can no longer read.
+    if (_disposed) {
+      return false;
     }
-    final lookup = await client.lookupRecordingMbid(
-      userToken: userToken,
-      title: entry.title,
-      artist: entry.artist,
-      album: entry.album,
-    );
-    final mbid = lookup?.trim();
-    if (mbid == null || mbid.isEmpty) {
-      return null;
-    }
-    await _libraryDao.updateSongRecordingMbid(entry.songId, mbid);
-    await _dao.updateRecordingMbid(entry.id, mbid);
-    return mbid;
+    final stored = await _readCredentialsWhenAvailable();
+    return !_disposed && stored?.userToken == token;
   }
 
   bool _isConnectivityError(DioException error) {

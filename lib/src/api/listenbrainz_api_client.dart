@@ -278,7 +278,7 @@ class ListenBrainzApiClient {
       throw ArgumentError('recordingMbid or recordingMsid is required');
     }
     try {
-      await _dio.post<void>(
+      final response = await _dio.post<Object?>(
         '/feedback/recording-feedback',
         data: <String, dynamic>{
           if (mbid != null && mbid.isNotEmpty) 'recording_mbid': mbid,
@@ -287,6 +287,8 @@ class ListenBrainzApiClient {
         },
         options: _authOptions(userToken),
       );
+      // A proxy's or filter's page with status 200 did not take the like.
+      _jsonObject(response);
     } on DioException catch (error) {
       _throwIfDenied(error.response);
       rethrow;
@@ -380,11 +382,9 @@ class ListenBrainzApiClient {
       method: 'POST',
       data: payload,
     );
-    if (response.data != null) {
-      final body = _jsonObject(response);
-      if (body['valid'] == false) {
-        throw const ListenBrainzInvalidTokenException();
-      }
+    // An empty answer is not an accepted listen either.
+    if (_jsonObject(response)['valid'] == false) {
+      throw const ListenBrainzInvalidTokenException();
     }
   }
 
