@@ -28,6 +28,8 @@ class AppDelegate: FlutterAppDelegate {
   private(set) var dockMenuState: DockMenuState?
   /// Set by `MainFlutterWindow`; carries the chosen menu action back to Dart.
   var dockMenuChannel: FlutterMethodChannel?
+  /// What a granted quit does; replaceable so a test need not end the process.
+  var exitProcess: () -> Void = { _exit(0) }
 
   // Must stay false: AppKit also applies it when the last window is only
   // hidden, and the close button hides (window_manager's preventClose plus a
@@ -35,6 +37,22 @@ class AppDelegate: FlutterAppDelegate {
   // `MainFlutterWindow.close()`. Cmd+Q and Dock > Quit always quit.
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     return false
+  }
+
+  // Tearing the engine down while libmpv still runs crashes: its threads call
+  // back into a stopped Dart VM. So end the process once AppKit may terminate,
+  // as the Windows and Linux runners do. A quit is first answered
+  // .terminateCancel while Dart saves the playback state; on a normal quit that
+  // save is done when the answer is .terminateNow.
+  override func applicationShouldTerminate(
+    _ sender: NSApplication
+  ) -> NSApplication.TerminateReply {
+    let reply = super.applicationShouldTerminate(sender)
+    if reply == .terminateNow {
+      UserDefaults.standard.synchronize()
+      exitProcess()
+    }
+    return reply
   }
 
   // Dock icon clicked while the main window is hidden or minimized: bring it
