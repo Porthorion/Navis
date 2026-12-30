@@ -748,3 +748,9 @@ new sources and their shuffle positions are taken out again and the sequence is 
 Upstream keeps them, so the list no longer matched the player. After a Stop or a native
 idle while the insert was running they are taken out too, as nothing has loaded the list yet. The list stays as it is
 when a new native player is active, or after dispose.
+when a new native player is active, or after dispose.
+
+### iOS: removing many rows before the playing one kept the wrong index
+`concatenatingRemoveRange` in `AudioPlayer.m` compared rows of the old list with `_index` while the same loop lowered it.
+With more than about half of the rows before the playing song removed in one call (the trim of a long queue does that)
+it stopped too early, and another song started. It now compares with the index from before the removal.
