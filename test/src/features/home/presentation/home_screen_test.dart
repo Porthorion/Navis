@@ -287,6 +287,11 @@ final _showcaseFixture =
       _ShowcaseFixture.new,
     );
 
+class _DownloadedOnlyOn extends DownloadedOnlyFilterController {
+  @override
+  bool build() => true;
+}
+
 class _QueueSpyController extends QueueController {
   List<String>? lastReplaceIds;
   int? lastStartIndex;
@@ -974,6 +979,8 @@ Future<void> _pumpHomeWithAppSettings(
   List<Override>? shelfOverrides,
   List<Override> overrides = const <Override>[],
   Override? homeLikedSongsOverride,
+  Override? likedSongsOverride,
+  List<SongsTableData> homeDownloadedLikedSongs = const <SongsTableData>[],
   // False when a spinner runs for ever: pump a fixed span instead.
   bool settle = true,
   TextScaler? textScaler,
@@ -1000,7 +1007,8 @@ Future<void> _pumpHomeWithAppSettings(
               homeLikedSongsProvider.overrideWithValue(
                 AsyncData(homeLikedSongs),
               ),
-          likedSongsProvider.overrideWithValue(AsyncData(likedSongs)),
+          likedSongsOverride ??
+              likedSongsProvider.overrideWithValue(AsyncData(likedSongs)),
           downloadedSongIdsProvider.overrideWithValue(
             AsyncData(downloadedSongIds),
           ),
@@ -1028,7 +1036,7 @@ Future<void> _pumpHomeWithAppSettings(
             AsyncData(mostPlayedSongs),
           ),
           homeDownloadedLikedSongsProvider.overrideWithValue(
-            const AsyncData(<SongsTableData>[]),
+            AsyncData(homeDownloadedLikedSongs),
           ),
           homeDownloadedMostPlayedSongsProvider.overrideWithValue(
             const AsyncData(<SongsTableData>[]),
@@ -3192,46 +3200,46 @@ void main() {
     },
   );
 
-  testWidgets(
-    'liked track tap queues the full deduplicated liked playback list',
-    (tester) async {
-      final directSongs = <SongsTableData>[
-        _songRow(id: 'liked-direct', title: 'Direct song', albumId: 'liked'),
-        _songRow(id: 'liked-shared', title: 'Shared song', albumId: 'liked'),
+  for (final downloadedOnly in <bool>[false, true]) {
+    testWidgets('first liked track tap queues every liked song'
+        '${downloadedOnly ? ' with downloaded only on' : ''}', (tester) async {
+      final liked = <SongsTableData>[
+        _songRow(id: 'liked-1', title: 'First song', albumId: 'other'),
+        _songRow(id: 'liked-2', title: 'Second song', albumId: 'other'),
+        _songRow(id: 'liked-3', title: 'Third song', albumId: 'other'),
       ];
       final settings = const AppSettingsModel.defaults().copyWith(
         homeSectionOrder: <String>[HomeSectionIds.likedTracks],
         homeSectionsHidden: _hiddenExcept(<String>[HomeSectionIds.likedTracks]),
       );
 
+      final likedStream = StreamController<List<SongsTableData>>();
+      // Not awaited: close() never completes if nothing listened.
+      addTearDown(() => unawaited(likedStream.close()));
+
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
         appSettings: settings,
-        homeLikedSongs: directSongs,
-        likedSongs: directSongs,
+        homeLikedSongs: liked.sublist(0, 2),
+        // Nothing loaded yet: the liked songs arrive after the tap.
+        likedSongsOverride: likedSongsProvider.overrideWith(
+          (ref) => likedStream.stream,
+        ),
+        homeDownloadedLikedSongs: liked.sublist(0, 2),
+        downloadedSongIds: <String>{'liked-1', 'liked-2', 'liked-3'},
         overrides: <Override>[
           albumQueueEnabledProvider.overrideWithValue(true),
           likedQueueEnabledProvider.overrideWithValue(true),
           queueProvider.overrideWith(_QueueSpyController.new),
-          likedAlbumSongsProvider.overrideWithValue(
-            AsyncData(<SongsTableData>[
-              _songRow(
-                id: 'liked-shared',
-                title: 'Shared song',
-                albumId: 'liked',
-              ),
-              _songRow(
-                id: 'liked-album-only',
-                title: 'Album-only song',
-                albumId: 'liked',
-              ),
-            ]),
-          ),
+          if (downloadedOnly) ...<Override>[
+            downloadedOnlyFilterProvider.overrideWith(_DownloadedOnlyOn.new),
+          ],
         ],
       );
 
-      await tester.tap(find.text('Shared song'));
+      await tester.tap(find.text('Second song'));
+      likedStream.add(liked);
       await tester.pumpAndSettle();
 
       final container = ProviderScope.containerOf(
@@ -3240,14 +3248,14 @@ void main() {
       final queueSpy =
           container.read(queueProvider.notifier) as _QueueSpyController;
       expect(queueSpy.lastReplaceIds, <String>[
-        'liked-direct',
-        'liked-shared',
-        'liked-album-only',
+        'liked-1',
+        'liked-2',
+        'liked-3',
       ]);
       expect(queueSpy.lastStartIndex, 1);
       expect(queueSpy.lastAutoPlay, isTrue);
-    },
-  );
+    });
+  }
 
   testWidgets('Random Albums section renders its title and albums', (
     tester,

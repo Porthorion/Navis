@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Playing your liked songs now queues only those songs, not every song from your liked albums.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Retry on the first sync page now asks your server at once.',
         type: ChangelogEntryType.fix,
       ),
