@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Removing a song from a playlist no longer takes its other copy when a move fails while the song menu is open.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Playing your liked songs now queues only those songs, not every song from your liked albums.',
         type: ChangelogEntryType.fix,
       ),

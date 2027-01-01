@@ -885,7 +885,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
   Future<void> _removeTrack(
     String songId,
-    ({int occurrence, int copies}) at, {
+    ({int occurrence, int copies}) at,
+    // The move pending when the menu opened; [_lastMove] may be gone by now.
+    Future<bool>? after, {
     bool dropUnavailable = false,
   }) async {
     final playlist = _editable;
@@ -895,7 +897,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final actions = ref.read(playlistActionsProvider);
     try {
       // [at] counts copies in the order that move makes.
-      if (!(await _lastMove ?? true)) throw const PlaylistChangedException();
+      if (!(await after ?? true)) throw const PlaylistChangedException();
       await actions.removeAt(
         playlist,
         songId: songId,
@@ -915,7 +917,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
           !mounted) {
         return;
       }
-      await _removeTrack(songId, at, dropUnavailable: true);
+      await _removeTrack(songId, at, after, dropUnavailable: true);
     } on Object {
       // The page may be gone: a long list takes many requests.
       notices?.show(
@@ -1073,6 +1075,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     }
     final l10n = AppLocalizations.of(context)!;
     final at = _occurrenceAt(song, songIndex);
+    final after = _lastMove;
     showNavisModalSheet<void>(
       context: context,
       anchorContext: anchorContext,
@@ -1233,7 +1236,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                     ),
                     onTap: () {
                       Navigator.of(sheetContext).pop();
-                      unawaited(_removeTrack(song.id, at));
+                      unawaited(_removeTrack(song.id, at, after));
                     },
                   ),
                 ],
@@ -1252,6 +1255,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
   }) async {
     final l10n = AppLocalizations.of(context)!;
     final at = _occurrenceAt(song, songIndex);
+    final after = _lastMove;
     final downloadState = ref.read(songDownloadStateProvider(song.id));
     final isDownloaded = downloadState.status == SongDownloadStatus.downloaded;
     final colors = Theme.of(context).colorScheme;
@@ -1370,7 +1374,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         unawaited(_deleteDownload(song));
         return;
       case _PlaylistSongContextAction.removeFromPlaylist:
-        unawaited(_removeTrack(song.id, at));
+        unawaited(_removeTrack(song.id, at, after));
         return;
     }
   }
