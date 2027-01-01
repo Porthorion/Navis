@@ -4,12 +4,16 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/features/integrations/data/integration_call_recorder.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/player/data/playback_art_cache.dart';
+import 'package:navis/src/providers/app_providers.dart';
 
 /// Points path_provider's temporary directory at a fresh folder.
 Future<Directory> _tempCacheDir() async {
@@ -30,6 +34,37 @@ Future<Directory> _tempCacheDir() async {
     await temp.delete(recursive: true);
   });
   return temp;
+}
+
+class _EmptyCacheManager implements CacheManager {
+  @override
+  Future<void> emptyCache() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FailingCacheManager implements CacheManager {
+  @override
+  Future<void> emptyCache() async => throw const FileSystemException('locked');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A server whose cover is a JPEG header and [mark]; it answers only once
+/// [release] completes.
+Future<Uri> _coverServer(int mark, [Completer<void>? release]) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(() => server.close(force: true));
+  server.listen((request) async {
+    await release?.future;
+    request.response
+      ..headers.contentType = ContentType('image', 'jpeg')
+      ..add(<int>[0xff, 0xd8, 0xff, mark]);
+    await request.response.close();
+  });
+  return Uri.parse('http://127.0.0.1:${server.port}/art');
 }
 
 void main() {
@@ -443,5 +478,107 @@ void main() {
     expect(path, isNull);
     expect(cache.cachedPath('al-2'), isNull);
     expect(temp.listSync(), isEmpty);
+  });
+
+  group('clear', () {
+    test('the next server gets its own picture for the same id', () async {
+      await _tempCacheDir();
+      final cache = PlaybackArtCache();
+      final first = await cache.getOrFetch('al-1', await _coverServer(1));
+      expect(File(first!).readAsBytesSync().last, 1);
+
+      await PlaybackArtCache.clear();
+
+      expect(cache.cachedPath('al-1'), isNull);
+      final second = await cache.getOrFetch('al-1', await _coverServer(2));
+      expect(File(second!).readAsBytesSync().last, 2);
+    });
+
+    test('a fetch that ends afterwards stores and returns nothing', () async {
+      final temp = await _tempCacheDir();
+      final release = Completer<void>();
+      final cache = PlaybackArtCache();
+      final old = cache.getOrFetch('al-1', await _coverServer(1, release));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      await PlaybackArtCache.clear();
+      final next = await cache.getOrFetch('al-1', await _coverServer(2));
+      release.complete();
+
+      expect(await old, isNull);
+      expect(File(next!).readAsBytesSync().last, 2);
+      expect(cache.cachedPath('al-1'), next);
+      expect(temp.listSync().map((entry) => entry.path), <String>[next]);
+    });
+
+    test('deletes its own files only, past one it cannot delete', () async {
+      final temp = await _tempCacheDir();
+      // A folder with content cannot be deleted as a file.
+      final stuck = Directory('${temp.path}/navis_art_stuck.jpg')..createSync();
+      File('${stuck.path}/inside').writeAsStringSync('x');
+      final own = [
+        'navis_art_v2_0123456789abcdef0123456789abcdef.jpg',
+        'navis_art_v2_0123456789abcdef0123456789abcdef.jpg.part',
+        'navis_art_v2_0123456789abcdef0123456789abcdef.jpg.3.part',
+        'navis_art_0123456789abcdef0123456789abcdef.jpg',
+        'navis_art_al-1_x.jpg',
+      ];
+      final foreign = [
+        'navis_art_key',
+        'my_navis_art_v2_0.jpg',
+        'navis_art_notes.txt',
+        'cover.jpg',
+      ];
+      for (final name in [...own, ...foreign]) {
+        File('${temp.path}/$name').writeAsStringSync('x');
+      }
+
+      await PlaybackArtCache.clear();
+
+      expect(
+        temp
+            .listSync()
+            .map(
+              (e) =>
+                  e.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty),
+            )
+            .toSet(),
+        {...foreign, 'navis_art_stuck.jpg'},
+      );
+    });
+
+    for (final managerFails in [false, true]) {
+      test('the app clear empties system covers and images in memory '
+          '(cache manager fails=$managerFails)', () async {
+        final temp = await _tempCacheDir();
+        final cover = File('${temp.path}/navis_art_v2_0.jpg')
+          ..writeAsStringSync('x');
+        final images = PaintingBinding.instance.imageCache;
+        images.putIfAbsent(
+          'former-cover',
+          () => OneFrameImageStreamCompleter(Completer<ImageInfo>().future),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            coverArtCacheManagerProvider.overrideWithValue(
+              managerFails ? _FailingCacheManager() : _EmptyCacheManager(),
+            ),
+            systemArtworkCacheManagerProvider.overrideWithValue(
+              _EmptyCacheManager(),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final clear = container.read(clearCoverArtCachesProvider)();
+        await (managerFails
+            ? expectLater(clear, throwsA(isA<FileSystemException>()))
+            : clear);
+
+        expect(cover.existsSync(), isFalse);
+        expect(images.containsKey('former-cover'), isFalse);
+        expect(images.liveImageCount, 0);
+      });
+    }
   });
 }
