@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Retry on the first sync page now asks your server at once.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Covers from a former server no longer show after you sign in to another one.',
         type: ChangelogEntryType.fix,
       ),

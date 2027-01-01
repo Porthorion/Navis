@@ -369,6 +369,26 @@ class _MutableReachability extends ServerReachabilityController {
   }
 }
 
+/// A server that does not answer until [goGated], then answers with [answer].
+class _RetryRig {
+  new(this.sync);
+
+  final _ControlledSync sync;
+  late final ProviderContainer container;
+  final statuses = <RequiredLibraryRebuildStatus>[];
+  final answer = Completer<String>();
+  bool _gated = false;
+  int pings = 0;
+
+  void goGated() => _gated = true;
+
+  Future<String> ping() {
+    if (!_gated) return Future.error(Exception('Away'));
+    pings++;
+    return answer.future;
+  }
+}
+
 class _Session extends Notifier<AsyncValue<ServerConfigModel?>> {
   new(this.initial);
 
@@ -814,6 +834,176 @@ void main() {
     reachability.set(ServerReachabilityStatus.online);
     await drainMicrotasks(turns: 60);
     expect(sync.calls, 1);
+  }, skip: !sqliteAvailable);
+
+  group('Retry while the server is called offline', () {
+    const reason = RequiredLibraryRebuildReason.initialLogin;
+    final provider = requiredLibraryRebuildControllerProvider(reason);
+
+    /// The real reachability controller, brought to its confirmed offline
+    /// state. Later pings wait for [_RetryRig.answer].
+    Future<_RetryRig> offline({SyncNetworkPolicy policy = _wifi}) async {
+      final (database, server) = await _committedCatalog();
+      final rig = _RetryRig(
+        _ControlledSync(
+          _publishedIncompleteAlbum,
+          beforeResult: () => _insertIncompleteAlbum(database),
+        ),
+      );
+      rig.container = _setupContainer(
+        database: database,
+        server: server,
+        sync: rig.sync,
+        policy: policy,
+        session: serverConfigStateProvider.overrideWith(
+          (ref) => ref.watch(_sessionProvider),
+        ),
+        reachability: serverReachabilityControllerProvider.overrideWith(
+          ServerReachabilityController.new,
+        ),
+        extra: [
+          _sessionProvider.overrideWith(() => _Session(server)),
+          pingServerProvider.overrideWithValue(rig.ping),
+          connectivityProvider.overrideWith((_) => const Stream.empty()),
+          reachabilityQuickRetryIntervalProvider.overrideWithValue(
+            Duration.zero,
+          ),
+        ],
+      );
+      addTearDown(rig.container.dispose);
+      rig.container.listen(
+        provider,
+        (_, next) => rig.statuses.add(next.status),
+      );
+      await drainMicrotasks(turns: 60);
+      expect(
+        rig.container.read(serverReachabilityControllerProvider).status,
+        ServerReachabilityStatus.offline,
+      );
+      rig.goGated();
+      return rig;
+    }
+
+    test('asks at once and rebuilds once when it is back', () async {
+      final rig = await offline();
+      final retry = rig.container.read(provider.notifier).retry();
+      await drainMicrotasks(turns: 20);
+      expect(rig.pings, 1);
+      await retry;
+
+      rig.answer.complete('ready');
+      await drainMicrotasks(turns: 60);
+      expect(rig.pings, 1);
+      expect(rig.sync.calls, 1);
+      expect(
+        rig.container.read(provider).status,
+        RequiredLibraryRebuildStatus.complete,
+      );
+    }, skip: !sqliteAvailable);
+
+    test('pressed twice joins the check and keeps waiting', () async {
+      final rig = await offline();
+      final controller = rig.container.read(provider.notifier);
+      unawaited(controller.retry());
+      await drainMicrotasks();
+      unawaited(controller.retry());
+      await drainMicrotasks();
+      expect(rig.pings, 1);
+
+      rig.answer.completeError(Exception('Still away'));
+      await drainMicrotasks(turns: 60);
+      expect(rig.pings, 1);
+      expect(rig.sync.calls, 0);
+      expect(
+        rig.container.read(provider).status,
+        RequiredLibraryRebuildStatus.waitingForNetwork,
+      );
+      expect(
+        rig.statuses,
+        isNot(contains(RequiredLibraryRebuildStatus.failed)),
+      );
+      expect(rig.container.read(_sessionProvider).value, isNotNull);
+    }, skip: !sqliteAvailable);
+
+    test('stays waiting while the device has no network', () async {
+      final rig = await offline(
+        policy: resolveSyncNetworkPolicy(
+          networkType: NetworkType.offline,
+          nativeMetered: false,
+          backgroundSyncUnmeteredOnly: true,
+        ),
+      );
+      unawaited(rig.container.read(provider.notifier).retry());
+      await drainMicrotasks();
+      rig.answer.complete('ready');
+      await drainMicrotasks(turns: 60);
+      expect(rig.sync.calls, 0);
+      expect(
+        rig.container.read(provider).status,
+        RequiredLibraryRebuildStatus.waitingForNetwork,
+      );
+    }, skip: !sqliteAvailable);
+
+    test('throws nothing when signed out while the check runs', () async {
+      final rig = await offline();
+      unawaited(rig.container.read(provider.notifier).retry());
+      await drainMicrotasks();
+      rig.container.read(_sessionProvider.notifier).set(null);
+      await drainMicrotasks();
+      rig.answer.complete('ready');
+      await drainMicrotasks(turns: 60);
+      expect(rig.sync.calls, 0);
+    }, skip: !sqliteAvailable);
+
+    test('throws nothing when disposed while the check runs', () async {
+      final rig = await offline();
+      final controller = rig.container.read(provider.notifier);
+      unawaited(controller.retry());
+      await drainMicrotasks();
+      rig.container.dispose();
+      rig.answer.complete('ready');
+      await drainMicrotasks(turns: 60);
+      await controller.retry();
+      expect(rig.sync.calls, 0);
+    }, skip: !sqliteAvailable);
+  });
+
+  test('Retry while the server is online asks nothing', () async {
+    final (database, server) = await _committedCatalog();
+    var pings = 0;
+    final container = _setupContainer(
+      database: database,
+      server: server,
+      sync: _ControlledSync(const LibrarySyncState.idle()),
+      // The run stops at the consent, before any ping of its own.
+      policy: const SyncNetworkPolicy(
+        networkType: NetworkType.cellular,
+        isMetered: true,
+        allowsBackgroundSync: false,
+        allowsHardProbe: true,
+        allowsInteractiveHydration: true,
+      ),
+      reachability: serverReachabilityControllerProvider.overrideWith(
+        ServerReachabilityController.new,
+      ),
+      extra: [
+        pingServerProvider.overrideWithValue(() async {
+          pings++;
+          return 'ready';
+        }),
+        connectivityProvider.overrideWith((_) => const Stream.empty()),
+      ],
+    );
+    addTearDown(container.dispose);
+    const reason = RequiredLibraryRebuildReason.initialLogin;
+    _mount(container, reason);
+    await drainMicrotasks(turns: 60);
+    final before = pings;
+    await container
+        .read(requiredLibraryRebuildControllerProvider(reason).notifier)
+        .retry();
+    await drainMicrotasks(turns: 20);
+    expect(pings, before);
   }, skip: !sqliteAvailable);
 
   test(

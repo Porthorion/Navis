@@ -186,7 +186,24 @@ class RequiredLibraryRebuildController
   Future<void> retry() {
     _retryAt = null;
     _serverRetryAt = null;
-    return start();
+    final run = start();
+    unawaited(_askOfflineServer());
+    return run;
+  }
+
+  /// A server called offline is asked only by the reachability timer: ask now.
+  /// Its online answer starts the run through the listener in [build].
+  Future<void> _askOfflineServer() async {
+    if (!ref.mounted ||
+        ref.read(serverReachabilityControllerProvider).status !=
+            ServerReachabilityStatus.offline) {
+      return;
+    }
+    try {
+      await ref.read(serverReachabilityControllerProvider.notifier).retryNow();
+    } on Object catch (error) {
+      AppLogger.warning('Server check failed: ${error.runtimeType}.');
+    }
   }
 
   Future<void> startUsingMobileData() {
