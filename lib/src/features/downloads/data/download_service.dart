@@ -982,7 +982,7 @@ class DownloadService {
 
   /// Replaced files kept for a queued song, by path.
   // ponytail: in memory only, so a restart first leaves the old file behind.
-  // 1.6 upgrade: keep the list stored.
+  // 2.0 upgrade: keep the list stored.
   final Map<String, ({String songId, bool confirmed})> _replacedInQueue = {};
 
   /// Keeps replaced files while their song is in the player's queue, and

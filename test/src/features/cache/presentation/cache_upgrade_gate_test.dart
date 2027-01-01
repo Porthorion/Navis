@@ -132,7 +132,7 @@ class _Harness {
   }
 }
 
-/// An installed 1.5 library in an app of 1.6, with the real reachability,
+/// An installed 1.5 library in an app of 2.0, with the real reachability,
 /// sign-in, sync and rebuild controllers. The rebuild route is mounted while
 /// the gate asks for it, as the router does.
 class _RealApp {

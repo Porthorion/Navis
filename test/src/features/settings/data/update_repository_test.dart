@@ -651,6 +651,53 @@ void main() {
     expect(await repo.checkForUpdate(updateChannel: 'dev'), isNull);
   });
 
+  group('the move from 1.x to 2.0.0', () {
+    // A dev build reports the plain version name, its number in buildNumber.
+    for (final (version, build, channel, tag, offeredBuild) in [
+      ('1.5.6', '10506', 'stable', 'v2.0.0', 20000),
+      ('1.5.7', '10507', 'stable', 'v2.0.0', 20000),
+      ('1.6.0', '41634265', 'dev', 'v2.0.0-dev.41700000', 41700000),
+      // A plain release put on the dev channel is taken by its higher version,
+      // although its build number is lower than the installed one.
+      ('1.6.0', '41634265', 'dev', 'v2.0.0', 20000),
+    ]) {
+      test('$version+$build is offered $tag on $channel', () async {
+        PackageInfo.setMockInitialValues(
+          appName: 'Navis',
+          packageName: 'com.navis.app.navis',
+          version: version,
+          buildNumber: build,
+          buildSignature: '',
+        );
+        payload['channel'] = channel;
+        payload['version'] = '2.0.0';
+        payload['tag'] = tag;
+        payload['build'] = offeredBuild;
+        envelope = await sign(payload);
+        final info = await repository().checkForUpdate(updateChannel: channel);
+        expect(info?.version, '2.0.0');
+        expect(info?.buildNumber, offeredBuild);
+      });
+    }
+
+    test('a dev build reads only its own channel', () async {
+      PackageInfo.setMockInitialValues(
+        appName: 'Navis Dev',
+        packageName: 'com.navis.app.navis.dev',
+        version: '1.6.0',
+        buildNumber: '41634265',
+        buildSignature: '',
+      );
+      payload['version'] = '2.0.0';
+      payload['tag'] = 'v2.0.0';
+      envelope = await sign(payload);
+      final repo = repository();
+      expect(await repo.checkForUpdate(updateChannel: 'dev'), isNull);
+      expect(urls.single, UpdateRepository.manifestUrlFor('dev'));
+      expect(repo.lastCheck!.rejectReason, 'wrong_channel');
+    });
+  });
+
   for (final field in ['payload', 'signature']) {
     test('tampered cached $field cannot supply an update', () async {
       final repo = repository();

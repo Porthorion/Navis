@@ -19,7 +19,7 @@ import 'package:navis/src/utils/lan_http.dart';
 
 /// Why [CastMediaServer.openSession] refused.
 enum CastServerFailure {
-  /// Only IPv4 renderers are supported in 1.6.
+  /// Only IPv4 renderers are supported in 2.0.
   ipv6Unsupported,
 
   /// The renderer did not accept a TCP connection.

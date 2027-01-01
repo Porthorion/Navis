@@ -747,7 +747,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// layout, mini player style and progress, desktop side panel open flag
   /// and tab). No backfill: each column default is the upgrade value, so
   /// upgraders get the floating mini player along with fresh profiles. The
-  /// layout is the exception: its default became Cover First in 1.6, so the
+  /// layout is the exception: its default became Cover First in 2.0, so the
   /// step pins the historical 'classic' and `applyNowPlayingDefaultsOnce` is
   /// the single place that decides who moves.
   Future<void> from123To124(Migrator migrator) async {

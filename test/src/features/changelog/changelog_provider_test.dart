@@ -85,6 +85,21 @@ void main() {
     expect(discovery.featured, isNull);
   });
 
+  // 1.6.0 is what a 1.6 dev build stored: its version name has no suffix.
+  for (final seen in ['1.5.6', '1.5.7', '1.6.0', '1.6.0-dev.41634265']) {
+    test('2.0.0 is announced once after $seen', () {
+      ChangelogDiscovery? after(String? lastSeen) => resolveChangelogDiscovery(
+        versions: changelogs,
+        currentVersion: '2.0.0',
+        lastSeen: lastSeen,
+      );
+      final discovery = after(seen)!;
+      expect(discovery.current.version, '2.0.0');
+      expect(discovery.featured?.version, '2.0.0');
+      expect(after(discovery.seenVersion), isNull);
+    });
+  }
+
   test('the running platform maps to a changelog platform', () {
     expect(
       <TargetPlatform, ChangelogPlatform>{

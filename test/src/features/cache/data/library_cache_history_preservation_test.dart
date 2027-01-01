@@ -113,11 +113,13 @@ void main() {
     );
   }
 
-  for (final entry in [
-    'clearLibraryData',
-    'Reset Caches',
-    'upgrade 1004 → 1005',
-  ]) {
+  // Upgrades as (stored epoch, version being installed).
+  const upgrades = {
+    'upgrade 1004 → 1.5.0': (1004, '1.5.0'),
+    'upgrade 1.5.x → 2.0.0': (1005, '2.0.0'),
+    'upgrade 1.6 dev → 2.0.0': (1006, '2.0.0'),
+  };
+  for (final entry in ['clearLibraryData', 'Reset Caches', ...upgrades.keys]) {
     test('$entry preserves listening history and queued submissions', () async {
       await seed();
       final before = await userRows();
@@ -128,23 +130,34 @@ void main() {
         case 'Reset Caches':
           await reset.reset();
         default:
-          await database.cacheSystemStateDao.markVersion(1004);
+          final (stored, version) = upgrades[entry]!;
+          final epoch = CacheSystemUpgradeService.epochFromVersion(version);
+          await database.cacheSystemStateDao.markVersion(stored);
+          // A like still waiting to reach the server.
+          await database.customStatement(
+            'INSERT INTO star_sync_queue (item_id, item_type, action, '
+            "queued_at) VALUES ('history', 'song', 'star', 0)",
+          );
           final upgrade = CacheSystemUpgradeService(
             database: database,
             cacheResetService: reset,
-            currentEpoch: () async => 1005,
+            currentEpoch: () async => epoch,
             hasCommittedCatalog: () async => true,
             triggerFullLibraryScan: () async {
               expect(await userRows(), before);
               await expectRetained();
-              expect(await database.cacheSystemStateDao.getVersion(), 1004);
+              expect(await database.cacheSystemStateDao.getVersion(), stored);
               return true;
             },
           );
           expect(await upgrade.needsReset(), isTrue);
           await upgrade.resetAndMarkCurrent();
-          expect(await database.cacheSystemStateDao.getVersion(), 1005);
+          expect(await database.cacheSystemStateDao.getVersion(), epoch);
           expect(await upgrade.needsReset(), isFalse);
+          expect(
+            await database.select(database.starSyncQueueTable).get(),
+            hasLength(1),
+          );
       }
       expect(await userRows(), before);
       await expectRetained();
