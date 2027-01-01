@@ -336,7 +336,14 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   /// (`serverDeletedAt` set, typically because a permanent download or local
   /// references survived) so a later server scan that re-issues their content
   /// under a new ID can still relink them.
-  Future<List<SongsTableData>> getProvisionalSongs({required int? serverId}) {
+  /// [leaveWaitingDownloads] drops rows that wait for the rebuild after a reset
+  /// and own a finished download. For a caller that sees one album or playlist:
+  /// a copy there would claim the row before the row's own id was seen, and the
+  /// losing download file is deleted (#1833).
+  Future<List<SongsTableData>> getProvisionalSongs({
+    required int? serverId,
+    bool leaveWaitingDownloads = false,
+  }) {
     final query = select(songsTable)
       ..where(
         (table) =>
@@ -345,6 +352,24 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
                     table.serverDeletedAt.isNull()) |
                 table.serverDeletedAt.isNotNull()),
       );
+    if (leaveWaitingDownloads) {
+      final cache = attachedDatabase.cachedTracksTable;
+      final downloaded = selectOnly(cache)
+        ..addColumns([cache.songId])
+        ..where(
+          cache.cacheType.equalsValue(CacheType.permanent) &
+              cache.downloadStatus.equalsValue(DownloadStatus.complete),
+        );
+      query.where(
+        (table) =>
+            // NOT (NULL = x) is NULL in SQL, which would drop the row.
+            table.catalogAvailability.isNull() |
+            table.catalogAvailability
+                .equals(CatalogAvailability.pendingRebuild.name)
+                .not() |
+            table.id.isNotInQuery(downloaded),
+      );
+    }
     return query.get();
   }
 

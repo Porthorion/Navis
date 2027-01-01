@@ -53,6 +53,50 @@ void main() {
     await tempDirectory.delete(recursive: true);
   });
 
+  test('a waiting download is left out on request, a detached one with no '
+      'availability is not', () async {
+    for (final id in ['waiting', 'detached']) {
+      await database
+          .into(database.songsTable)
+          .insert(
+            SongsTableCompanion.insert(
+              id: id,
+              title: id,
+              isProvisional: Value(id == 'waiting'),
+              catalogAvailability: Value(
+                id == 'waiting'
+                    ? CatalogAvailability.pendingRebuild.name
+                    : null,
+              ),
+              serverDeletedAt: Value(
+                id == 'detached' ? DateTime.utc(2026) : null,
+              ),
+            ),
+          );
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: id,
+          filePath: '${tempDirectory.path}/$id.mp3',
+          fileSize: 1,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime.utc(2026),
+        ),
+      );
+    }
+    Future<Set<String>> rows({bool leave = false}) async => {
+      for (final song in await database.songIdentityDao.getProvisionalSongs(
+        serverId: null,
+        leaveWaitingDownloads: leave,
+      ))
+        song.id,
+    };
+
+    expect(await rows(), {'remote-song', 'waiting', 'detached'});
+    expect(await rows(leave: true), {'remote-song', 'detached'});
+  }, skip: !sqliteAvailable);
+
   test(
     'typed song readers select the newest alias before filtering by time',
     () async {

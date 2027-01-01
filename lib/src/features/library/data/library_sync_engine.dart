@@ -7673,8 +7673,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           readActiveSongId: readActiveSongId,
           deferredFileDeletions: metrics.identityDeletions,
         ).startSession(
+          // One batch does not show every copy: the full sync links these.
           provisionalSongs: await _database.songIdentityDao.getProvisionalSongs(
             serverId: metrics.serverId,
+            leaveWaitingDownloads: true,
           ),
         );
     final before = session.summary;

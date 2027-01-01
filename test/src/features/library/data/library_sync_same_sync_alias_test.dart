@@ -2,7 +2,7 @@ import 'package:navis/src/features/library/domain/library_sync_request.dart';
 
 import 'dart:io';
 
-import 'package:drift/native.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -19,7 +19,7 @@ import '../../../../helpers/test_database.dart';
 void main() {
   test('a rebuilt album keeps its download under the new song id after the '
       'promoting sync', () async {
-    final database = NavisDatabase(NativeDatabase.memory());
+    final database = createTestDatabase();
     addTearDown(database.close);
     final files = await Directory.systemTemp.createTemp('navis_late_alias_');
     addTearDown(() => files.delete(recursive: true));
@@ -340,6 +340,130 @@ void downloadRelinkTests() {
     expect(await downloads(), {'p': file.path});
     expect(await entries(), isEmpty);
   }, skip: !sqliteAvailable);
+
+  // The first sync after the reset has failed or not run yet, so one album or
+  // playlist is loaded on its own.
+  Future<void> open(String entry, Song song) async {
+    final album = Album(
+      id: song.albumId!,
+      name: 'Name ${song.albumId}',
+      artistId: 'artist',
+      artist: 'Artist',
+      songCount: 1,
+      songs: [song],
+    );
+    api.albumDetails[album.id] = album;
+    final LibrarySyncState state;
+    if (entry == 'album') {
+      state = await engine.hydrateAlbum(album.id);
+    } else if (entry == 'playlist') {
+      api.playlists
+        ..clear()
+        ..add(const Playlist(id: 'pl', name: 'Mix', songCount: 1));
+      api.playlistDetails['pl'] = Playlist(
+        id: 'pl',
+        name: 'Mix',
+        songCount: 1,
+        entries: [song],
+      );
+      state = await engine.hydratePlaylist('pl');
+    } else {
+      // The incremental path: an album header still waiting for its songs.
+      final server = await database.serverDao.getRetainedServer();
+      await database
+          .into(database.albumsTable)
+          .insertOnConflictUpdate(
+            AlbumsTableCompanion.insert(
+              id: album.id,
+              name: album.name,
+              serverId: Value(server!.id),
+              songCount: const Value(1),
+              songsHydrated: const Value(false),
+              // A header the server listed again after the reset.
+              isProvisional: const Value(false),
+              catalogAvailability: const Value(null),
+            ),
+          );
+      state = await engine.executeSyncPlan(
+        syncPlanForTest(LibrarySyncPlanKind.targetedHydration),
+      );
+    }
+    expect(
+      state.status,
+      LibrarySyncStatus.succeeded,
+      reason: state.errorMessage,
+    );
+    final row = await database.libraryDao.getSongById(song.id);
+    expect(row?.isProvisional, isFalse);
+    expect(row?.catalogAvailability, isNull);
+  }
+
+  for (final entry in ['playlist', 'album', 'pending hydration']) {
+    for (final (copyDownloaded, liked) in [
+      (false, false),
+      (true, false),
+      (true, true),
+    ]) {
+      test('a copy opened by $entry after a reset leaves the download, '
+          'copy downloaded=$copyDownloaded, liked=$liked', () async {
+        final original = _song('p', mbid: 'm', liked: liked);
+        final copy = _song('c', album: 'comp', mbid: 'm');
+        serve([original, copy]);
+        await sync();
+        final files = {'p': await download('p')};
+        if (copyDownloaded) files['c'] = await download('c');
+        final kept = {for (final e in files.entries) e.key: e.value.path};
+        await reset();
+
+        Future<void> expectUntouched() async {
+          expect(await aliases(), isEmpty);
+          expect(await downloads(), kept);
+          expect(files.values.every((file) => file.existsSync()), isTrue);
+          expect(await songIds(), ['c', 'p']);
+        }
+
+        await open(entry, copy);
+        await expectUntouched();
+        await sync();
+        await expectUntouched();
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a downloaded song opened by $entry after a reset is a song '
+        'again', () async {
+      serve([_song('p', mbid: 'm')]);
+      await sync();
+      final file = await download('p');
+      await reset();
+
+      await open(entry, _song('p', mbid: 'm'));
+
+      expect(await downloads(), {'p': file.path});
+      expect(file.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+  }
+
+  for (final entry in ['playlist', 'album', 'pending hydration']) {
+    for (final liked in [false, true]) {
+      test('a new id opened by $entry after a reset gets the download at the '
+          'sync, liked=$liked', () async {
+        serve([_song('p', mbid: 'm', liked: liked)]);
+        await sync();
+        final file = await download('p');
+        final renamed = _song('n1', mbid: 'm', liked: liked);
+        serve([renamed]);
+        await reset();
+        await open(entry, renamed);
+        await sync();
+
+        expect(await downloads(), {'n1': file.path});
+        expect(file.existsSync(), isTrue);
+        expect(await songIds(), ['n1']);
+        final row = await database.libraryDao.getSongById('n1');
+        expect(row?.starred, liked ? isNotNull : isNull);
+      }, skip: !sqliteAvailable);
+    }
+  }
 
   test('a second copy does not take the download of a live id', () async {
     serve([_song('p', mbid: 'm')]);

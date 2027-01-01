@@ -11838,7 +11838,10 @@ download naming throws when all 100 collision candidates are occupied.
    the server no longer has is hidden by the rebuild like any deleted song.
    Library songs with a finished permanent download are kept the same way, so
    the download follows a new server id at the first sync; that sync also
-   matches a download it keeps because the old id left the catalog.
+   matches a download it keeps because the old id left the catalog. Loading one
+   album or playlist before the rebuild leaves these waiting downloads alone
+   (a copy of the recording there could take the file), so only the full sync
+   links them.
    It also keeps every hidden song the user chose
    (see Hidden songs are listed). Retained songs and parents become provisional,
    hidden songs excepted.
