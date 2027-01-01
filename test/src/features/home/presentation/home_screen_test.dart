@@ -3260,6 +3260,51 @@ void main() {
     });
   }
 
+  testWidgets('a tapped song gone from the arrived liked list still plays', (
+    tester,
+  ) async {
+    final liked = <SongsTableData>[
+      _songRow(id: 'liked-1', title: 'First song', albumId: 'a'),
+      _songRow(id: 'liked-2', title: 'Second song', albumId: 'a'),
+    ];
+    final settings = const AppSettingsModel.defaults().copyWith(
+      homeSectionOrder: <String>[HomeSectionIds.likedTracks],
+      homeSectionsHidden: _hiddenExcept(<String>[HomeSectionIds.likedTracks]),
+    );
+    final likedStream = StreamController<List<SongsTableData>>();
+    // Not awaited: close() never completes if nothing listened.
+    addTearDown(() => unawaited(likedStream.close()));
+    await _pumpHomeWithAppSettings(
+      tester,
+      database: database,
+      appSettings: settings,
+      homeLikedSongs: liked,
+      likedSongsOverride: likedSongsProvider.overrideWith(
+        (ref) => likedStream.stream,
+      ),
+      overrides: <Override>[
+        albumQueueEnabledProvider.overrideWithValue(true),
+        likedQueueEnabledProvider.overrideWithValue(true),
+        queueProvider.overrideWith(_QueueSpyController.new),
+      ],
+    );
+
+    await tester.tap(find.text('Second song'));
+    likedStream.add(<SongsTableData>[
+      liked.first,
+      _songRow(id: 'liked-3', title: 'Third song', albumId: 'a'),
+    ]);
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomeScreen, skipOffstage: false)),
+    );
+    final queueSpy =
+        container.read(queueProvider.notifier) as _QueueSpyController;
+    expect(queueSpy.lastReplaceIds, <String>['liked-2']);
+    expect(queueSpy.lastAutoPlay, isTrue);
+  });
+
   testWidgets('liked track tap leaves out the songs of a liked album', (
     tester,
   ) async {
