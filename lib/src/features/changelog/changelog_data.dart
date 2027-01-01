@@ -199,9 +199,14 @@ enum ChangelogHighlightIcon {
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.7',
+    summary: 'Navis 1.5.7 is a small release with fixes for playlists and liked songs.',
     entries: [
       ChangelogEntry(
         'A song you drag to a new place in a server playlist now stays there, instead of jumping back until your server has answered.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Play in a playlist\'s song menu now starts the song you picked, even if the playlist changed while the menu was open.',
         type: ChangelogEntryType.fix,
       ),
     ],

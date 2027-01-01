@@ -783,7 +783,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
   Future<void> _removeTrack(
     String songId,
-    ({int occurrence, int copies}) at, {
+    ({int occurrence, int copies}) at,
+    // The move pending when the menu opened; [_lastMove] may be gone by now.
+    Future<bool>? after, {
     bool dropUnavailable = false,
   }) async {
     final playlist = _editable;
@@ -793,7 +795,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final actions = ref.read(playlistActionsProvider);
     try {
       // [at] counts copies in the order that move makes.
-      if (!(await _lastMove ?? true)) throw const PlaylistChangedException();
+      if (!(await after ?? true)) throw const PlaylistChangedException();
       await actions.removeAt(
         playlist,
         songId: songId,
@@ -817,7 +819,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
           !mounted) {
         return;
       }
-      await _removeTrack(songId, at, dropUnavailable: true);
+      await _removeTrack(songId, at, after, dropUnavailable: true);
     } on Object {
       // The page may be gone: a long list takes many requests.
       notices?.show(
@@ -967,6 +969,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     }
     final l10n = AppLocalizations.of(context)!;
     final at = _occurrenceAt(song, songIndex);
+    final after = _lastMove;
     showNavisModalSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -993,7 +996,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                   title: Text(l10n.librarySongMenuPlayNow),
                   onTap: () {
                     Navigator.of(sheetContext).pop();
-                    _playSongFromMenu(song, songIndex);
+                    _playSongFromMenu(song, at);
                   },
                 ),
                 ListTile(
@@ -1124,7 +1127,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                     ),
                     onTap: () {
                       Navigator.of(sheetContext).pop();
-                      unawaited(_removeTrack(song.id, at));
+                      unawaited(_removeTrack(song.id, at, after));
                     },
                   ),
                 ],
@@ -1143,6 +1146,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
   }) async {
     final l10n = AppLocalizations.of(context)!;
     final at = _occurrenceAt(song, songIndex);
+    final after = _lastMove;
     final downloadState = ref.read(songDownloadStateProvider(song.id));
     final isDownloaded = downloadState.status == SongDownloadStatus.downloaded;
     final colors = Theme.of(context).colorScheme;
@@ -1200,7 +1204,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
     switch (action) {
       case _PlaylistSongContextAction.playNow:
-        _playSongFromMenu(song, songIndex);
+        _playSongFromMenu(song, at);
         return;
       case _PlaylistSongContextAction.addToQueue:
         ref
@@ -1259,32 +1263,44 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         unawaited(_deleteDownload(song));
         return;
       case _PlaylistSongContextAction.removeFromPlaylist:
-        unawaited(_removeTrack(song.id, at));
+        unawaited(_removeTrack(song.id, at, after));
         return;
     }
   }
 
-  void _playSongFromMenu(SongsTableData song, int songIndex) {
+  /// Plays the list from the chosen row, found again by song and occurrence
+  /// [at]: the rows may have changed while the menu was open. A song that is
+  /// no longer shown plays alone.
+  void _playSongFromMenu(
+    SongsTableData song,
+    ({int occurrence, int copies}) at,
+  ) {
     final downloadedOnly = ref.read(downloadedOnlyFilterProvider);
     final downloadedSongIds = downloadedOnly
         ? ref.read(downloadedSongIdsProvider).asData?.value ?? const <String>{}
         : const <String>{};
     final songs = _shownSongs();
-    final playableEntries = songs.indexed
+    final copies = [
+      for (final (index, row) in songs.indexed)
+        if (row.id == song.id) index,
+    ];
+    final playable = songs.indexed
         .where(
           (entry) =>
               (!downloadedOnly || downloadedSongIds.contains(entry.$2.id)) &&
               _matchesFilter(entry.$2),
         )
         .toList(growable: false);
-    final playableSongs = playableEntries
-        .map((entry) => entry.$2)
-        .toList(growable: false);
-    final visibleIndex = playableEntries.indexWhere(
-      (entry) => entry.$1 == songIndex,
-    );
-    if (visibleIndex >= 0) {
-      _playNow(playableSongs, visibleIndex);
+    final index = copies.isEmpty
+        ? -1
+        : playable.indexWhere(
+            (entry) =>
+                entry.$1 == copies[min(at.occurrence, copies.length - 1)],
+          );
+    if (index < 0) {
+      _playNow([song], 0);
+    } else {
+      _playNow([for (final entry in playable) entry.$2], index);
     }
   }
 

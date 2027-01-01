@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1315,6 +1316,7 @@ void main() {
     late List<String> server;
     late Completer<void> gate;
     late AppNoticeController notices;
+    late NavisDatabase db;
 
     Future<void> frames(WidgetTester tester) async {
       for (var i = 0; i < 40; i++) {
@@ -1322,11 +1324,16 @@ void main() {
       }
     }
 
-    Future<void> pumpPage(WidgetTester tester, List<String> ids) async {
+    Future<void> pumpPage(
+      WidgetTester tester,
+      List<String> ids, {
+      bool desktop = false,
+      List<Override> extra = const <Override>[],
+    }) async {
       api = _MockApi();
       server = ids.toList();
       gate = Completer<void>();
-      final db = createTestDatabase();
+      db = createTestDatabase();
       addTearDown(db.close);
       await db.libraryDao.upsertSongs([
         for (final id in ids.toSet())
@@ -1375,7 +1382,9 @@ void main() {
         viewer: 'Navis',
         actions: null,
         stored: db,
+        desktop: desktop,
         overrides: [
+          ...extra,
           subsonicApiProvider.overrideWithValue(api),
           playlistSyncProvider.overrideWith((ref) async {}),
           librarySyncControllerProvider.overrideWith(_RecordingSync.new),
@@ -1576,6 +1585,110 @@ void main() {
         expect(server.join(), end);
         expect(shown(tester), end);
         expect(seen, isEmpty);
+      });
+    }
+
+    /// Opens the menu of the [nth] shown row of song [id].
+    Future<void> openMenu(
+      WidgetTester tester,
+      String id, {
+      int nth = 0,
+      bool desktop = false,
+    }) async {
+      final row = find.text('Song $id').at(nth);
+      if (desktop) {
+        await tester.tap(row, buttons: kSecondaryButton);
+      } else {
+        await tester.longPress(row);
+      }
+      await frames(tester);
+    }
+
+    for (final desktop in [false, true]) {
+      testWidgets(
+        'remove from a menu opened before a refused move removes nothing, '
+        'desktop=$desktop',
+        (tester) async {
+          await pumpPage(tester, ['a', 'x', 'a', 'y'], desktop: desktop);
+          await drag(tester, 0, 3);
+          expect(shown(tester), 'xaya');
+          await openMenu(tester, 'a', desktop: desktop);
+          final seen = seenNotices();
+          gate.completeError(StateError('refused'));
+          await frames(tester);
+          await tester.tap(find.text('Remove from Playlist'));
+          await frames(tester);
+          expect(server.join(), 'axay');
+          expect(shown(tester), 'axay');
+          expect(seen, contains('Failed to remove track'));
+          await tester.pump(const Duration(seconds: 10));
+        },
+      );
+    }
+
+    testWidgets('remove from a menu opened before a cancelled move', (
+      tester,
+    ) async {
+      await pumpPage(tester, ['a', 'x', 'a', 'y']);
+      var hidden = 1;
+      when(() => api.getPlaylists()).thenAnswer((_) async {
+        await gate.future;
+        return [
+          Playlist(
+            id: _playlistId,
+            name: 'Mix',
+            songCount: server.length + hidden,
+          ),
+        ];
+      });
+      await drag(tester, 0, 3);
+      await openMenu(tester, 'a');
+      gate.complete();
+      await frames(tester);
+      await tester.tap(find.text('Cancel'));
+      await frames(tester);
+      hidden = 0;
+      await tester.tap(find.text('Remove from Playlist'));
+      await frames(tester);
+      expect(server.join(), 'axay');
+      expect(shown(tester), 'axay');
+      expect(notices.notice?.message, 'Failed to remove track');
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    for (final change in ['refused move', 'accepted move', 'sync']) {
+      testWidgets('menu Play Now keeps the chosen song: $change', (
+        tester,
+      ) async {
+        final spy = QueueReplaceSpy();
+        await pumpPage(
+          tester,
+          ['a', 'x', 'a', 'y'],
+          extra: [queueProvider.overrideWith(() => spy)],
+        );
+        if (change != 'sync') await drag(tester, 0, 3);
+        // The second copy: index 2 in a,x,a,y and index 3 in x,a,y,a.
+        await openMenu(tester, 'a', nth: 1);
+        if (change == 'refused move') gate.completeError(StateError('no'));
+        if (change == 'accepted move') gate.complete();
+        if (change == 'sync') {
+          await db.playlistDao.replacePlaylistSongs(_playlistId, [
+            for (final (index, id) in ['y', 'a', 'x', 'a'].indexed)
+              PlaylistSongsTableCompanion.insert(
+                playlistId: _playlistId,
+                songId: id,
+                sortOrder: index,
+              ),
+          ]);
+        }
+        await frames(tester);
+        await tester.tap(find.text('Play Now'));
+        await frames(tester);
+        final ids = spy.lastReplaceIds!;
+        final start = spy.lastStartIndex!;
+        expect(ids[start], 'a');
+        expect(ids.take(start).where((id) => id == 'a'), hasLength(1));
+        await tester.pump(const Duration(seconds: 10));
       });
     }
   });
