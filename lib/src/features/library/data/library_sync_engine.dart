@@ -4838,6 +4838,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
       // Ids only: rows are re-read in chunks after the late identity pass.
       final retainedForReview = <String>[];
+      var keptDownloadCount = 0;
       await for (final staleSongs in _keysetPages(
         fetch: (afterId) => _database.librarySyncCandidateDao.getStaleSongsPage(
           serverId: serverId,
@@ -4867,6 +4868,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         deferredCacheFiles.addAll(removal.deferredCacheFiles);
         retainedUnavailableCount += removal.retainedUnavailableIds.length;
         retainedForReview.addAll(removal.retainedUnavailableIds);
+        keptDownloadCount += removal.keptDownloadCount;
       }
 
       // Rows this promotion just kept as provisional (downloads of rebuilt
@@ -4875,7 +4877,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // then. Only promotions that kept rows pay for this pass.
       SongIdentityReconciliationSession? lateIdentitySession;
       var lateProvisionalSongs = const <SongsTableData>[];
-      if (preserved.songIds.isNotEmpty || retainedUnavailableCount > 0) {
+      if (preserved.songIds.isNotEmpty ||
+          retainedUnavailableCount > 0 ||
+          keptDownloadCount > 0) {
         final knownProvisionalIds = <String>{
           for (final song in provisionalSongs) song.id,
         };

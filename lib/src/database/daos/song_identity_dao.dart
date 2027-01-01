@@ -1091,8 +1091,8 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         updates: <TableInfo<Table, Object?>>{songsTable},
       );
       // A permanent download keeps its lyrics while the library is being
-      // rebuilt: clearLibraryData removes the songs row until the catalog
-      // re-inserts it, and cached_tracks still references the download.
+      // rebuilt: a songs row can be missing while cached_tracks still
+      // references the download (a reset before #1833, an external copy).
       await customUpdate(
         '''
         DELETE FROM external_lyrics_cache

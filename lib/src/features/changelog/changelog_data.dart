@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Downloaded songs stay downloaded when your server gives them new IDs, from the first sync on.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Removing a song from a playlist no longer takes its other copy when a move fails while the song menu is open.',
         type: ChangelogEntryType.fix,
       ),

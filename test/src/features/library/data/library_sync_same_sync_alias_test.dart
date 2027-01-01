@@ -6,8 +6,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import '../../../../helpers/library_sync_fakes.dart';
 import '../../../../helpers/library_sync_plan.dart';
@@ -97,5 +100,321 @@ void main() {
     expect(cached?.filePath, download.path);
     expect(cached?.cacheType, CacheType.permanent);
     expect(download.existsSync(), isTrue);
+  }, skip: !sqliteAvailable);
+
+  downloadRelinkTests();
+}
+
+class _SupportPath extends PathProviderPlatform {
+  new(this.path);
+
+  final String path;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
+}
+
+Song _song(
+  String id, {
+  String album = 'album',
+  String title = 'Track',
+  String? mbid,
+  bool liked = false,
+}) => Song(
+  id: id,
+  title: title,
+  album: 'Name $album',
+  albumId: album,
+  artist: 'Artist',
+  artistId: 'artist',
+  track: 1,
+  duration: 100,
+  musicBrainzId: mbid,
+  starred: liked ? DateTime.utc(2026) : null,
+);
+
+/// #1833: a finished download follows its song's new id at the first sync.
+void downloadRelinkTests() {
+  late NavisDatabase database;
+  late FakeLibrarySyncApi api;
+  late DriftLibrarySyncEngine engine;
+  late Directory folder;
+
+  setUp(() async {
+    database = createTestDatabase();
+    api = FakeLibrarySyncApi();
+    engine = serialDriftEngine(
+      api: api,
+      database: database,
+      repository: await seedSyncSession(database),
+    );
+    folder = await Directory.systemTemp.createTemp('navis_relink_');
+    // A download under `audio` is app-owned: a missing one may be forgotten.
+    final original = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _SupportPath(folder.path);
+    addTearDown(() => PathProviderPlatform.instance = original);
+  });
+  tearDown(() async {
+    await database.close();
+    await folder.delete(recursive: true);
+  });
+
+  void serve(List<Song> songs) {
+    final albums = <Album>[
+      for (final id in {for (final song in songs) song.albumId!})
+        Album(
+          id: id,
+          name: 'Name $id',
+          artistId: 'artist',
+          artist: 'Artist',
+          songCount: songs.where((song) => song.albumId == id).length,
+          songs: songs.where((song) => song.albumId == id).toList(),
+        ),
+    ];
+    api.artists
+      ..clear()
+      ..add(Artist(id: 'artist', name: 'Artist', albumCount: albums.length));
+    api.fastPathPages[0] = albums;
+    api.albumDetails
+      ..clear()
+      ..addAll({for (final album in albums) album.id: album});
+    api.starredContent = StarredContent(
+      songs: [
+        for (final song in songs)
+          if (song.starred != null) song,
+      ],
+    );
+  }
+
+  Future<void> sync() async {
+    final state = await engine.executeSyncPlan(
+      syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+    );
+    expect(
+      state.status,
+      LibrarySyncStatus.succeeded,
+      reason: state.errorMessage,
+    );
+  }
+
+  Future<File> download(String songId, {bool onDisk = true}) async {
+    final file = File('${folder.path}/audio/$songId.mp3');
+    if (onDisk) {
+      await file.create(recursive: true);
+      await file.writeAsString('audio');
+    }
+    await database.cacheDao.upsertCachedTrack(
+      CachedTracksTableCompanion.insert(
+        songId: songId,
+        filePath: file.path,
+        fileSize: 5,
+        format: 'mp3',
+        cacheType: CacheType.permanent,
+        downloadStatus: DownloadStatus.complete,
+        lastAccessedAt: DateTime.utc(2026),
+      ),
+    );
+    return file;
+  }
+
+  Future<Map<String, String>> downloads() async => {
+    for (final row in await database.select(database.cachedTracksTable).get())
+      row.songId: row.filePath,
+  };
+  Future<Map<String, String>> aliases() async => {
+    for (final alias in await database.songIdentityDao.getAliases())
+      alias.oldSongId: alias.canonicalSongId,
+  };
+  Future<List<String>> songIds() async => [
+    for (final row in await database.select(database.songsTable).get()) row.id,
+  ]..sort();
+  Future<List<String>> entries() async => [
+    for (final row
+        in await database.select(database.libraryRecoveryReviewTable).get())
+      '${row.entityType} ${row.oldId} ${row.reason}',
+  ];
+  Future<void> reset() => database.libraryDao.clearLibraryData();
+
+  for (final resetFirst in [false, true]) {
+    for (final liked in [false, true]) {
+      test('a downloaded song follows its new id, reset=$resetFirst, '
+          'liked=$liked', () async {
+        serve([_song('p', liked: liked)]);
+        await sync();
+        final file = await download('p');
+        serve([_song('n1', liked: liked)]);
+        if (resetFirst) await reset();
+        await sync();
+
+        expect(await downloads(), {'n1': file.path});
+        expect(file.existsSync(), isTrue);
+        expect(await songIds(), ['n1']);
+        expect(await entries(), isEmpty);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('two old downloads for one new song are both left alone, '
+        'reset=$resetFirst', () async {
+      serve([_song('p'), _song('p2')]);
+      await sync();
+      final first = await download('p');
+      final second = await download('p2');
+      serve([_song('n1')]);
+      if (resetFirst) await reset();
+      await sync();
+
+      expect(await aliases(), isEmpty);
+      expect(await downloads(), {'p': first.path, 'p2': second.path});
+      expect(first.existsSync() && second.existsSync(), isTrue);
+      expect(await entries(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    // The new id's row is what a reset before this fix left behind.
+    for (final newOnDisk in [true, false]) {
+      test('the new id has its own download, reset=$resetFirst, '
+          'its file there=$newOnDisk', () async {
+        serve([_song('p')]);
+        await sync();
+        final old = await download('p');
+        final own = await download('n1', onDisk: newOnDisk);
+        serve([_song('n1')]);
+        if (resetFirst) await reset();
+        await sync();
+
+        final rows = await downloads();
+        expect(rows.keys, ['n1']);
+        expect(File(rows['n1']!).existsSync(), isTrue);
+        expect(rows['n1'], newOnDisk ? own.path : old.path);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a downloaded song that left the server keeps its file and is not '
+        'listed, reset=$resetFirst', () async {
+      serve([_song('p', liked: true), _song('q', title: 'Other')]);
+      await sync();
+      final file = await download('p');
+      serve([_song('q', title: 'Other')]);
+      if (resetFirst) await reset();
+      await sync();
+
+      expect(await downloads(), {'p': file.path});
+      final row = await database.libraryDao.getSongById('p');
+      expect(row?.serverDeletedAt, isNotNull);
+      expect(file.existsSync(), isTrue);
+      expect(await entries(), isEmpty);
+
+      // A finished download is still not listed at the next comparison.
+      await sync();
+      expect(await entries(), isEmpty);
+    }, skip: !sqliteAvailable);
+  }
+
+  test('after a reset a download with the same id is only a kept reference '
+      'until the sync', () async {
+    serve([_song('p'), _song('q', title: 'Other')]);
+    await sync();
+    final file = await download('p');
+    await reset();
+
+    final dao = database.libraryDao;
+    expect(await songIds(), ['p']);
+    expect(await dao.getSongsSorted(SongSortOrder.name), isEmpty);
+    expect(await dao.getRandomSongs(10), isEmpty);
+    expect(await dao.watchAllAlbums().first, isEmpty);
+    expect(await dao.watchArtists().first, isEmpty);
+    expect(await dao.watchAlbumCount().first, 0);
+    expect(await dao.watchSongsByAlbum('album').first, isEmpty);
+    expect(await dao.watchSongsByArtist('artist').first, isEmpty);
+    expect(await dao.searchSongsLocal('Track'), isEmpty);
+    expect(await dao.searchAlbumsLocal('Name'), isEmpty);
+    expect(await dao.searchArtistsLocal('Artist'), isEmpty);
+    expect(await entries(), isEmpty);
+
+    await sync();
+
+    final row = (await dao.getSongById('p'))!;
+    expect(row.isProvisional, isFalse);
+    expect(row.catalogAvailability, isNull);
+    expect(row.serverDeletedAt, isNull);
+    expect(await songIds(), ['p', 'q']);
+    expect(await downloads(), {'p': file.path});
+    expect(await entries(), isEmpty);
+  }, skip: !sqliteAvailable);
+
+  test('a second copy does not take the download of a live id', () async {
+    serve([_song('p', mbid: 'm')]);
+    await sync();
+    final file = await download('p');
+    serve([_song('p', mbid: 'm'), _song('n1', album: 'best', mbid: 'm')]);
+    await reset();
+    await sync();
+
+    expect(await aliases(), isEmpty);
+    expect(await downloads(), {'p': file.path});
+    expect(await entries(), isEmpty);
+  }, skip: !sqliteAvailable);
+
+  test(
+    'a download whose file is gone goes with its song after a reset',
+    () async {
+      serve([_song('p'), _song('q', title: 'Other')]);
+      await sync();
+      await download('p', onDisk: false);
+      serve([_song('q', title: 'Other')]);
+      await reset();
+      await sync();
+
+      expect(await songIds(), ['q']);
+      expect(await downloads(), isEmpty);
+      expect(await entries(), isEmpty);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  // As for an unchanged or a liked song: the row follows the song, and the
+  // download integrity pass deals with the missing file.
+  test(
+    'a download whose file is gone follows a new id after a reset',
+    () async {
+      serve([_song('p')]);
+      await sync();
+      final file = await download('p', onDisk: false);
+      serve([_song('n1')]);
+      await reset();
+      await sync();
+
+      expect(await songIds(), ['n1']);
+      expect(await downloads(), {'n1': file.path});
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test('only a finished download counts as kept for the late pass', () async {
+    serve([_song('p'), _song('q', title: 'Other')]);
+    await sync();
+    await download('p');
+    final dao = database.libraryDao;
+
+    final without = await dao.retainOrRemoveServerSongs(
+      await dao.getSongsByIds(['q']),
+    );
+    final kept = await dao.retainOrRemoveServerSongs(
+      await dao.getSongsByIds(['p']),
+    );
+
+    expect(without.keptDownloadCount, 0);
+    expect(kept.keptDownloadCount, 1);
+    expect(kept.retainedUnavailableIds, isEmpty);
+  }, skip: !sqliteAvailable);
+
+  test('signing out still removes a downloaded song', () async {
+    serve([_song('p')]);
+    await sync();
+    await download('p');
+    await reset();
+
+    await database.serverDao.clearServer(emptyLibrary: true);
+
+    expect(await songIds(), isEmpty);
   }, skip: !sqliteAvailable);
 }

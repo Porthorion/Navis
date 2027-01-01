@@ -173,6 +173,47 @@ void main() {
     }
   });
 
+  test(
+    'a finished download keeps its song until the rebuild (#1833)',
+    () async {
+      final downloads = {
+        'complete': (CacheType.permanent, DownloadStatus.complete),
+        'failed': (CacheType.permanent, DownloadStatus.failed),
+        'downloading': (CacheType.permanent, DownloadStatus.downloading),
+        'rolling': (CacheType.rolling, DownloadStatus.complete),
+        'ext-copy': (CacheType.permanent, DownloadStatus.complete),
+      };
+      for (final MapEntry(key: id, value: (type, status))
+          in downloads.entries) {
+        await database.libraryDao.upsertSongs([
+          SongsTableCompanion.insert(
+            id: id,
+            title: id,
+            isExternal: Value(id.startsWith('ext-')),
+          ),
+        ]);
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: id,
+            filePath: '/nowhere/$id.mp3',
+            fileSize: 1,
+            format: 'mp3',
+            cacheType: type,
+            downloadStatus: status,
+            lastAccessedAt: liked,
+          ),
+        );
+      }
+
+      await database.libraryDao.clearLibraryData();
+
+      final left = await database.select(database.songsTable).get();
+      expect([for (final row in left) row.id], ['complete']);
+      expect(left.single.isProvisional, isTrue);
+      expect(left.single.catalogAvailability, 'pendingRebuild');
+    },
+  );
+
   test('the erase records the catalog generation it starts from', () async {
     final server = (await database.serverDao.getRetainedServer())!;
     await database.librarySyncDao.writeState(

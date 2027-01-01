@@ -11816,6 +11816,9 @@ download naming throws when all 100 collision candidates are occupied.
    issued anew. Song rows named by `download_queue` are kept too
    (no cascade): a waiting download is dropped when its row is missing, and one
    the server no longer has is hidden by the rebuild like any deleted song.
+   Library songs with a finished permanent download are kept the same way, so
+   the download follows a new server id at the first sync; that sync also
+   matches a download it keeps because the old id left the catalog.
    It also keeps every hidden song the user chose
    (see Hidden songs are listed). Retained songs and parents become provisional,
    hidden songs excepted.

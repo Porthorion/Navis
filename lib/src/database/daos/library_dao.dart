@@ -152,6 +152,7 @@ class RetainedServerSongsResult {
   const new({
     this.deferredCacheFiles = const <String>[],
     this.retainedUnavailableIds = const <String>[],
+    this.keptDownloadCount = 0,
   });
 
   final List<String> deferredCacheFiles;
@@ -159,6 +160,9 @@ class RetainedServerSongsResult {
   /// Rows kept because they own user state or references; candidates for
   /// recovery review rather than silent deletion.
   final List<String> retainedUnavailableIds;
+
+  /// Rows kept only for their finished download; not listed for review.
+  final int keptDownloadCount;
 }
 
 class LibraryCatalogCounts {
@@ -3578,6 +3582,11 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         // song_id is nullable: one NULL would make NOT IN delete nothing.
         'AND id NOT IN (SELECT song_id FROM download_queue '
         'WHERE song_id IS NOT NULL) '
+        // A finished download follows a new server id through this row
+        // (#1833).
+        'AND NOT (is_external = 0 AND id IN (SELECT song_id '
+        "FROM cached_tracks WHERE cache_type = 'permanent' "
+        "AND download_status = 'complete')) "
         'AND id NOT IN (${_openReviewIdsSql('song')}) '
         // A held album or artist may be listed for what a song carries. A
         // live song may be gone without Navis having noticed (#1501).
@@ -4044,6 +4053,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     final now = DateTime.now();
     final deferredCacheFiles = <String>[];
     final retainedUnavailableIds = <String>[];
+    var keptDownloadCount = 0;
     const chunkSize = 500;
     for (final chunk in chunked(ids, chunkSize)) {
       await attachedDatabase.songIdentityDao.recordLeavingSongs(chunk);
@@ -4065,6 +4075,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           preservedIds.add(cache.songId);
         }
       }
+      keptDownloadCount += preservedIds.length;
       final ownedIds = await _ownedSongIds(
         chunk.where((id) => !preservedIds.contains(id)).toList(),
       );
@@ -4137,6 +4148,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     return RetainedServerSongsResult(
       deferredCacheFiles: deferredCacheFiles,
       retainedUnavailableIds: retainedUnavailableIds,
+      keptDownloadCount: keptDownloadCount,
     );
   }
 
