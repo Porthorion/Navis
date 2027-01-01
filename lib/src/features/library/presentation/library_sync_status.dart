@@ -573,9 +573,10 @@ typedef LibrarySyncAction = ({
 /// One button takes the full width; two share it equally, and stack when a
 /// label does not fit its half.
 ///
-/// When the buttons change (by key), presses are ignored for a moment: the
-/// second press of a double tap would land on what took the button's place,
-/// such as Sign Out where Retry was. Nothing looks disabled.
+/// After a press, and when the buttons change (by key), presses are ignored for
+/// a moment: the second press of a double tap would land on what took the
+/// button's place, such as Sign Out where Retry was. The place can move with
+/// the same buttons, when the page above them shrinks. Nothing looks disabled.
 class LibrarySyncActions extends StatefulWidget {
   const new(this.actions, {super.key});
 
@@ -590,8 +591,8 @@ class _LibrarySyncActionsState extends State<LibrarySyncActions> {
   static const double _padding = 12;
   static const Duration _settle = Duration(milliseconds: 500);
 
-  /// When the buttons last changed; null while they are the first ones.
-  DateTime? _changedAt;
+  /// The last accepted press or change of buttons; null before the first.
+  DateTime? _armedAt;
 
   @override
   void didUpdateWidget(LibrarySyncActions old) {
@@ -600,15 +601,19 @@ class _LibrarySyncActionsState extends State<LibrarySyncActions> {
       <Key?>[for (final action in old.actions) action.key],
       <Key?>[for (final action in widget.actions) action.key],
     )) {
-      _changedAt = clock.now();
+      _armedAt = clock.now();
     }
   }
 
   void _press(VoidCallback onPressed) {
-    final changedAt = _changedAt;
-    if (changedAt != null && clock.now().difference(changedAt) < _settle) {
-      return;
+    final now = clock.now();
+    final armedAt = _armedAt;
+    if (armedAt != null) {
+      // A clock set back gives a negative time, which must not block.
+      final since = now.difference(armedAt);
+      if (!since.isNegative && since < _settle) return;
     }
+    _armedAt = now;
     onPressed();
   }
 

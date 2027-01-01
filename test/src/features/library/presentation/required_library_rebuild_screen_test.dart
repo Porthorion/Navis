@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -53,22 +54,25 @@ class _StaticRequiredRebuildController
 
 /// Leaves its state on the first press, as the real controller does.
 class _MovingRebuildController extends _StaticRequiredRebuildController {
-  new(super.initial);
+  new(
+    super.initial, {
+    this.next = const RequiredLibraryRebuildState(
+      status: RequiredLibraryRebuildStatus.checkingNetwork,
+    ),
+  });
 
-  static const _checking = RequiredLibraryRebuildState(
-    status: RequiredLibraryRebuildStatus.checkingNetwork,
-  );
+  final RequiredLibraryRebuildState next;
 
   @override
   Future<void> retry() async {
     retryCalls += 1;
-    state = _checking;
+    state = next;
   }
 
   @override
   Future<void> startUsingMobileData() async {
     mobileCalls += 1;
-    state = _checking;
+    state = next;
   }
 }
 
@@ -568,7 +572,7 @@ void main() {
     expect(find.byKey(const ValueKey('requiredSyncSignOut')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('requiredSyncRetry')));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     expect(setup.retryCalls, 1);
     await tester.tap(find.byKey(const ValueKey('requiredSyncSignOut')));
     await tester.pump();
@@ -965,6 +969,7 @@ void main() {
           await tester.ensureVisible(find.byKey(key));
           await tester.pump();
           await tester.tap(find.byKey(key));
+          await tester.pump(const Duration(milliseconds: 600));
         }
         expect(setup.retryCalls, failed ? 1 : 0);
         expect(setup.cancelCalls, 1);
@@ -1018,4 +1023,59 @@ void main() {
       });
     }
   }
+
+  // Offline, Retry goes from failed straight to waiting: the same buttons,
+  // but the error goes and the page shrinks under the finger.
+  for (final size in const [Size(390, 844), Size(320, 640), Size(1280, 800)]) {
+    testWidgets('${size.width}x${size.height}, a double tap on Retry that '
+        'only moves the buttons does not sign out', (tester) async {
+      setAdaptiveTestViewport(tester, size);
+      final setup = _MovingRebuildController(
+        const RequiredLibraryRebuildState(
+          status: RequiredLibraryRebuildStatus.failed,
+          errorMessage:
+              'Could not reach the server. Check the address and your '
+              'connection, then try again.',
+        ),
+        next: const RequiredLibraryRebuildState(
+          status: RequiredLibraryRebuildStatus.waitingForNetwork,
+        ),
+      );
+      await tester.pumpWidget(_testApp(setup: setup, overrides: [_signedOut]));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(retryKey));
+      await tester.pump();
+      final spot = tester.getCenter(find.byKey(retryKey));
+
+      await tester.tapAt(spot);
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.tapAt(spot);
+      // Wherever the layout puts Sign Out, it does not take this press.
+      await tester.ensureVisible(find.byKey(signOutKey));
+      await tester.pump();
+      await tester.tap(find.byKey(signOutKey));
+      expect(setup.retryCalls, 1);
+      expect(setup.cancelCalls, 0);
+    });
+  }
+
+  testWidgets('a clock set back does not leave the buttons dead', (
+    tester,
+  ) async {
+    final setup = _MovingRebuildController(
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.waitingForMobileConsent,
+      ),
+    );
+    await tester.pumpWidget(_testApp(setup: setup));
+    await tester.pump();
+    await tester.tap(find.byKey(mobileKey));
+    await tester.pump();
+
+    await withClock(
+      Clock.fixed(clock.now().subtract(const Duration(hours: 1))),
+      () => tester.tap(find.byKey(signOutKey)),
+    );
+    expect(setup.cancelCalls, 1);
+  });
 }
