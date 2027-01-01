@@ -89,7 +89,15 @@ Flat Surfaces keeps its master switch and gains three area switches (Panels
 and Shadows, Now Playing, Text Over Artwork), all on by default so existing
 Flat users see no change. Turning every area off is valid and has no effect.
 Text Over Artwork covers album-card captions and the phone album and weekly
-playlist headers, which show the art unobstructed with the title below it.
+playlist headers, which show the art unobstructed with the title below it,
+the desktop Home random album (caption below, the pager grows by its height)
+and the artist hero's text shadows.
+
+Since 2027-01 (#1880) a selected area leaves no decorative shadow, glow or
+gradient; a source guard enforces it (see `docs/architecture.md`). What stays
+has a function: the shimmer, scroll-edge fades (lyrics, quick panels, the
+equaliser bands), colour pickers, the artist hero scrim, the Cover First fade
+under the overlapping title with its status bar scrim, and the system switch.
 
 ### Cover tint refresh and local cache coverage
 
