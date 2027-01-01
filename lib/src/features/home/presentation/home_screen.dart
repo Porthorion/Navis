@@ -1386,7 +1386,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ),
             ),
           // One notice at a time: the Integrations (privacy) notice first, then
-          // the setup invitation, then the What's New row.
+          // the setup invitation, then the What's New row. The Integrations
+          // notice itself waits while a release has unseen notes.
           if (ref.watch(integrationsNoticeVisibleProvider))
             const IntegrationsNoticeCard()
           else if (ref.watch(setupHighlightsCardVisibleProvider))

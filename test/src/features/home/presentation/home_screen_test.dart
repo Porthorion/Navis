@@ -1736,12 +1736,15 @@ void main() {
         featured: _majorRelease,
       ),
     );
+    final noReleaseNotes = changelogToShowProvider.overrideWith(
+      (ref) async => null,
+    );
 
     await _pumpHomeWithAppSettings(
       tester,
       database: database,
       overrides: <Override>[
-        changelog,
+        noReleaseNotes,
         onboardingRequiredProvider.overrideWithValue(false),
       ],
     );
@@ -1758,7 +1761,25 @@ void main() {
       matchesGoldenFile('goldens/home_integrations_notice_card.png'),
     );
 
-    // Seen, or before setup is complete: the release notes row is back.
+    // Unseen release notes, setup not complete, or the notice seen: the
+    // release notes row takes the place.
+    await tester.pumpWidget(const SizedBox.shrink()); // drop the old answer
+    await _pumpHomeWithAppSettings(
+      tester,
+      database: database,
+      overrides: <Override>[
+        changelog,
+        onboardingRequiredProvider.overrideWithValue(false),
+      ],
+    );
+    expect(
+      find.byKey(const ValueKey<String>('integrationsNoticeOpen')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('changelogDiscoveryOpen')),
+      findsOneWidget,
+    );
     await _pumpHomeWithAppSettings(
       tester,
       database: database,
@@ -1793,7 +1814,7 @@ void main() {
   });
 
   testWidgets(
-    'the Integrations notice comes first, then the setup invitation, then the release notes',
+    'the Integrations notice waits for unseen release notes, then comes first',
     (tester) async {
       final view = tester.view;
       view.devicePixelRatio = 1;
@@ -1807,6 +1828,9 @@ void main() {
           current: _majorRelease,
           featured: _majorRelease,
         ),
+      );
+      final noReleaseNotes = changelogToShowProvider.overrideWith(
+        (ref) async => null,
       );
       final info = packageInfoProvider.overrideWith(
         (ref) async => PackageInfo(
@@ -1828,7 +1852,7 @@ void main() {
         tester,
         database: database,
         overrides: <Override>[
-          changelog,
+          noReleaseNotes,
           info,
           onboardingRequiredProvider.overrideWithValue(false),
         ],
@@ -1881,7 +1905,8 @@ void main() {
         expect(whatsNew, findsOneWidget);
       }
 
-      // Integrations still unread with the setup invitation dismissed.
+      // Integrations still unread with the setup invitation dismissed:
+      // the unseen release notes go first.
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
@@ -1895,8 +1920,8 @@ void main() {
         ],
       );
       expect(setup, findsNothing);
-      expect(integrations, findsOneWidget);
-      expect(whatsNew, findsNothing);
+      expect(integrations, findsNothing);
+      expect(whatsNew, findsOneWidget);
 
       // Everything seen: the release notes row returns.
       await _pumpHomeWithAppSettings(

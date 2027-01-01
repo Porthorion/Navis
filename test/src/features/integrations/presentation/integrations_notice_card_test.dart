@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/changelog/changelog_data.dart';
+import 'package:navis/src/features/changelog/changelog_provider.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
@@ -13,6 +17,8 @@ import 'package:navis/src/routing/app_routes.dart';
 
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
+
+Future<ChangelogDiscovery?> _noReleaseNotes() async => null;
 
 void main() {
   late NavisDatabase database;
@@ -24,6 +30,7 @@ void main() {
     WidgetTester tester, {
     bool dismissed = false,
     bool? onboardingRequired = false,
+    Future<ChangelogDiscovery?> Function() releaseNotes = _noReleaseNotes,
   }) async {
     await tester.runAsync(database.appSettingsDao.getSettings);
     final router = GoRouter(
@@ -55,6 +62,7 @@ void main() {
               ),
             ),
             onboardingRequiredProvider.overrideWithValue(onboardingRequired),
+            changelogToShowProvider.overrideWith((ref) => releaseNotes()),
           ],
         ),
         child: MaterialApp.router(
@@ -97,6 +105,28 @@ void main() {
     expect(open, findsNothing);
     await pump(tester, dismissed: true);
     expect(open, findsNothing);
+  });
+
+  testWidgets('waits while a release has unseen notes or they still load', (
+    tester,
+  ) async {
+    const release = ChangelogVersion(version: '2.0.0', entries: []);
+    await pump(
+      tester,
+      releaseNotes: () async =>
+          const ChangelogDiscovery(current: release, featured: release),
+    );
+    expect(open, findsNothing);
+    await pump(
+      tester,
+      releaseNotes: () => Completer<ChangelogDiscovery?>().future,
+    );
+    expect(open, findsNothing);
+  });
+
+  testWidgets('a failed release notes lookup does not hide it', (tester) async {
+    await pump(tester, releaseNotes: () async => throw StateError('no info'));
+    expect(open, findsOneWidget);
   });
 
   testWidgets('closing it records it as seen', (tester) async {

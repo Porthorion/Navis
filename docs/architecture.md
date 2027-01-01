@@ -4384,8 +4384,9 @@ label exists only then; `PlaybackSettingsScreen` wraps its form in an
 tags Run Quick Customization ("Has new options"). OLED does not count while it is hidden. Home shows `SetupHighlightsCard` ("New appearance options")
 while `setupHighlightsCardVisibleProvider` is true. Tapping it opens the
 onboarding review without acknowledging anything; its close button only calls
-`dismissCard`. Home shows one notice: the Integrations notice, else the setup
-card, else the What's New row.
+`dismissCard`. Home shows one notice: the Integrations notice (which waits
+while a release has unseen notes), else the setup card, else the What's New
+row.
 
 When a successful required initial-library build or cache renewal immediately
 leads to onboarding, the rebuild route carries only an internal eligibility
@@ -6612,11 +6613,12 @@ one-time row in the What's New row's place: "New in 1.5.0" and "Navis can now
 use Deezer for top songs, artist photos and new releases. Review
 integrations." `integrationsNoticeVisibleProvider` shows it once settings have
 loaded, `integrations_notice_dismissed` is false and onboarding is complete
-(`onboardingRequiredProvider == false`); Home then shows it instead of
-`ChangelogDiscoveryCard`, so the two never stack. Tapping it opens Settings ›
-Integrations; tapping it or its close button writes
-`updateIntegrationsNoticeDismissed(dismissed: true)`, after which the What's
-New row returns if the release is unseen. Finishing onboarding (not skipping
+(`onboardingRequiredProvider == false`). While a release has unseen notes
+(`changelogToShowProvider`) it waits, at the latest for the next launch after
+they are closed, so a new release shows its own news first and the rows never
+stack. Tapping it opens Settings › Integrations; tapping it or its
+close button writes `updateIntegrationsNoticeDismissed(dismissed: true)`.
+Finishing onboarding (not skipping
 it) also marks it seen, from the onboarding Integrations step. The notice and
 the What's New row draw the same frame, `HomeNoticeCard`
 (`common_widgets/home_notice_card.dart`), the shared notice tile: a
