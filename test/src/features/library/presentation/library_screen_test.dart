@@ -779,6 +779,50 @@ void main() {
     registerFallbackValue(_roadTrip);
   });
 
+  for (final action in <String>['tap', 'Play']) {
+    _testWidgetsWithCleanup(
+      'Liked $action leaves out the songs of a liked album',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(1280, 1200));
+        final shared = _testDatabase;
+        final seeded = createTestDatabase();
+        _testDatabase = seeded;
+        addTearDown(() async {
+          _testDatabase = shared;
+          await seeded.close();
+        });
+        await seedLikedSongsAndLikedAlbum(seeded);
+        await _pumpLibraryScreen(
+          tester,
+          overrides: [
+            showLikedPageProvider.overrideWithValue(true),
+            albumQueueEnabledProvider.overrideWithValue(true),
+            likedQueueEnabledProvider.overrideWithValue(true),
+            queueProvider.overrideWith(_QueueSpyController.new),
+            librarySyncControllerProvider.overrideWith(
+              () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
+            ),
+          ],
+        );
+        await _goToPage(tester, 'Liked');
+        await tester.pumpAndSettle();
+        expect(find.text('Liked Album'), findsOneWidget);
+        final queueSpy = ProviderScope.containerOf(
+          tester.element(find.byType(LibraryScreen)),
+        ).read(queueProvider.notifier) as _QueueSpyController;
+
+        await tester.tap(
+          action == 'tap'
+              ? find.text('Second liked')
+              : find.widgetWithText(FilledButton, 'Play'),
+        );
+        await tester.pumpAndSettle();
+        expect(queueSpy.lastReplaceIds, <String>['liked-1', 'liked-2']);
+        expect(queueSpy.lastStartIndex, action == 'tap' ? 1 : 0);
+      },
+    );
+  }
+
   _testWidgetsWithCleanup(
     'artist view toggle describes the view it will switch to',
     (tester) async {
@@ -1687,9 +1731,6 @@ void main() {
               likedSongsProvider.overrideWithValue(
                 const AsyncData(<SongsTableData>[]),
               ),
-              likedAlbumSongsProvider.overrideWithValue(
-                const AsyncData(<SongsTableData>[]),
-              ),
               librarySyncControllerProvider.overrideWith(
                 () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
               ),
@@ -1742,9 +1783,6 @@ void main() {
             likedSongsProvider.overrideWithValue(
               const AsyncData(<SongsTableData>[]),
             ),
-            likedAlbumSongsProvider.overrideWithValue(
-              const AsyncData(<SongsTableData>[]),
-            ),
             librarySyncControllerProvider.overrideWith(
               () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
             ),
@@ -1782,9 +1820,6 @@ void main() {
               AsyncData([
                 _likedSong(id: 'liked-1', title: 'Liked one', albumId: 'al-1'),
               ]),
-            ),
-            likedAlbumSongsProvider.overrideWithValue(
-              const AsyncData(<SongsTableData>[]),
             ),
             librarySyncControllerProvider.overrideWith(
               () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
@@ -1881,9 +1916,6 @@ void main() {
             likedAlbumsRecentProvider.overrideWithValue(AsyncData(albums)),
             likedArtistsProvider.overrideWithValue(AsyncData(artists)),
             likedSongsProvider.overrideWithValue(AsyncData([song])),
-            likedAlbumSongsProvider.overrideWithValue(
-              const AsyncData(<SongsTableData>[]),
-            ),
           ],
         );
         await _goToPage(tester, 'Liked');
@@ -1956,9 +1988,6 @@ void main() {
                   albumId: 'liked-0',
                 ),
               ]),
-            ),
-            likedAlbumSongsProvider.overrideWithValue(
-              const AsyncData(<SongsTableData>[]),
             ),
             songDownloadStateProvider.overrideWith(
               (ref, songId) => const SongDownloadState(
@@ -2362,9 +2391,6 @@ void main() {
                     const AsyncData(<ArtistsTableData>[]),
                   ),
                   likedSongsProvider.overrideWithValue(AsyncData(songs)),
-                  likedAlbumSongsProvider.overrideWithValue(
-                    const AsyncData(<SongsTableData>[]),
-                  ),
                 ],
               ),
             );
@@ -4648,9 +4674,6 @@ void main() {
               _likedSong(id: 's2', title: 'Umbrella', albumId: 'a1'),
             ]),
           ),
-          likedAlbumSongsProvider.overrideWithValue(
-            const AsyncData(<SongsTableData>[]),
-          ),
         ],
       );
       await _goToPage(tester, 'Liked');
@@ -6756,7 +6779,7 @@ void main() {
     );
 
     _testWidgetsWithCleanup(
-      'liked tab play renders and queues songs from liked albums only',
+      'Liked with only liked albums shows no liked songs to play',
       (tester) async {
         await _pumpLibraryScreen(
           tester,
@@ -6789,52 +6812,23 @@ void main() {
             likedSongsProvider.overrideWithValue(
               const AsyncData(<SongsTableData>[]),
             ),
-            likedAlbumSongsProvider.overrideWithValue(
-              AsyncData(<SongsTableData>[
-                _likedSong(
-                  id: 'album-song-1',
-                  title: 'Album Song 1',
-                  albumId: 'liked-album-1',
-                  albumName: 'Liked Album 1',
-                  track: 1,
-                ),
-                _likedSong(
-                  id: 'album-song-2',
-                  title: 'Album Song 2',
-                  albumId: 'liked-album-1',
-                  albumName: 'Liked Album 1',
-                  track: 2,
-                ),
-              ]),
-            ),
           ],
         );
 
         await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
 
-        expect(find.widgetWithText(FilledButton, 'Play'), findsOneWidget);
-        expect(find.widgetWithText(FilledButton, 'Shuffle'), findsOneWidget);
-
-        await tester.tap(find.widgetWithText(FilledButton, 'Play'));
-        await tester.pumpAndSettle();
-
-        final container = ProviderScope.containerOf(
-          tester.element(find.byType(LibraryScreen)),
-        );
-        final queueSpy =
-            container.read(queueProvider.notifier) as _QueueSpyController;
-        expect(queueSpy.lastReplaceIds, <String>[
-          'album-song-1',
-          'album-song-2',
-        ]);
-        expect(queueSpy.lastStartIndex, 0);
-        expect(queueSpy.lastAutoPlay, isTrue);
+        expect(find.text('Liked Album 1'), findsOneWidget);
+        expect(find.text('Liked Songs'), findsNothing);
+        expect(find.widgetWithText(FilledButton, 'Play'), findsNothing);
+        expect(find.widgetWithText(FilledButton, 'Shuffle'), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(tester.takeException(), isNull);
       },
     );
 
     _testWidgetsWithCleanup(
-      'liked song tap queues combined deduplicated liked playback list',
+      'liked song tap, Play and Shuffle queue only the liked songs',
       (tester) async {
         await _pumpLibraryScreen(
           tester,
@@ -6884,24 +6878,6 @@ void main() {
                 ),
               ]),
             ),
-            likedAlbumSongsProvider.overrideWithValue(
-              AsyncData(<SongsTableData>[
-                _likedSong(
-                  id: 'shared-song',
-                  title: 'Shared Song',
-                  albumId: 'liked-album-overlap',
-                  albumName: 'Overlap Album',
-                  track: 2,
-                ),
-                _likedSong(
-                  id: 'album-only-song',
-                  title: 'Album Only Song',
-                  albumId: 'liked-album-overlap',
-                  albumName: 'Overlap Album',
-                  track: 3,
-                ),
-              ]),
-            ),
           ],
         );
 
@@ -6915,18 +6891,24 @@ void main() {
         );
         final queueSpy =
             container.read(queueProvider.notifier) as _QueueSpyController;
-        expect(queueSpy.lastReplaceIds, <String>[
-          'liked-song-1',
-          'shared-song',
-          'album-only-song',
-        ]);
+        const liked = <String>['liked-song-1', 'shared-song'];
+        expect(queueSpy.lastReplaceIds, liked);
         expect(queueSpy.lastStartIndex, 1);
         expect(queueSpy.lastAutoPlay, isTrue);
+
+        await tester.tap(find.widgetWithText(FilledButton, 'Play'));
+        await tester.pumpAndSettle();
+        expect(queueSpy.lastReplaceIds, liked);
+        expect(queueSpy.lastStartIndex, 0);
+
+        await tester.tap(find.widgetWithText(FilledButton, 'Shuffle'));
+        await tester.pumpAndSettle();
+        expect(queueSpy.lastReplaceIds, unorderedEquals(liked));
       },
     );
 
     _testWidgetsWithCleanup(
-      'liked shuffle respects downloaded-only filtering for liked album tracks',
+      'liked shuffle with downloaded only queues downloaded liked songs',
       (tester) async {
         await _pumpLibraryScreen(
           tester,
@@ -6950,7 +6932,10 @@ void main() {
               const AsyncData(<ArtistsTableData>[]),
             ),
             downloadedSongIdsProvider.overrideWithValue(
-              const AsyncData(<String>{'downloaded-album-song'}),
+              const AsyncData(<String>{
+                'downloaded-liked-song',
+                'downloaded-album-song',
+              }),
             ),
             downloadedContentIdsProvider.overrideWithValue(
               const AsyncData((
@@ -6969,23 +6954,16 @@ void main() {
               ]),
             ),
             likedSongsProvider.overrideWithValue(
-              const AsyncData(<SongsTableData>[]),
-            ),
-            likedAlbumSongsProvider.overrideWithValue(
               AsyncData(<SongsTableData>[
                 _likedSong(
-                  id: 'downloaded-album-song',
-                  title: 'Downloaded Album Song',
+                  id: 'downloaded-liked-song',
+                  title: 'Downloaded Liked Song',
                   albumId: 'liked-album-filter',
-                  albumName: 'Filtered Album',
-                  track: 1,
                 ),
                 _likedSong(
-                  id: 'stream-only-song',
-                  title: 'Stream Only Song',
+                  id: 'stream-only-liked-song',
+                  title: 'Stream Only Liked Song',
                   albumId: 'liked-album-filter',
-                  albumName: 'Filtered Album',
-                  track: 2,
                 ),
               ]),
             ),
@@ -7002,7 +6980,7 @@ void main() {
         );
         final queueSpy =
             container.read(queueProvider.notifier) as _QueueSpyController;
-        expect(queueSpy.lastReplaceIds, <String>['downloaded-album-song']);
+        expect(queueSpy.lastReplaceIds, <String>['downloaded-liked-song']);
       },
     );
 

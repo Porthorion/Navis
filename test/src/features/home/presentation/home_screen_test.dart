@@ -287,6 +287,11 @@ final _showcaseFixture =
       _ShowcaseFixture.new,
     );
 
+class _DownloadedOnlyOn extends DownloadedOnlyFilterController {
+  @override
+  bool build() => true;
+}
+
 class _QueueSpyController extends QueueController {
   List<String>? lastReplaceIds;
   int? lastStartIndex;
@@ -974,6 +979,9 @@ Future<void> _pumpHomeWithAppSettings(
   List<Override>? shelfOverrides,
   List<Override> overrides = const <Override>[],
   Override? homeLikedSongsOverride,
+  Override? likedSongsOverride,
+  bool likedSongsFromDatabase = false,
+  List<SongsTableData> homeDownloadedLikedSongs = const <SongsTableData>[],
   // False when a spinner runs for ever: pump a fixed span instead.
   bool settle = true,
   TextScaler? textScaler,
@@ -996,11 +1004,14 @@ Future<void> _pumpHomeWithAppSettings(
           librarySyncControllerProvider.overrideWith(
             _StaticLibrarySyncController.new,
           ),
-          homeLikedSongsOverride ??
-              homeLikedSongsProvider.overrideWithValue(
-                AsyncData(homeLikedSongs),
-              ),
-          likedSongsProvider.overrideWithValue(AsyncData(likedSongs)),
+          if (!likedSongsFromDatabase) ...<Override>[
+            homeLikedSongsOverride ??
+                homeLikedSongsProvider.overrideWithValue(
+                  AsyncData(homeLikedSongs),
+                ),
+            likedSongsOverride ??
+                likedSongsProvider.overrideWithValue(AsyncData(likedSongs)),
+          ],
           downloadedSongIdsProvider.overrideWithValue(
             AsyncData(downloadedSongIds),
           ),
@@ -1028,7 +1039,7 @@ Future<void> _pumpHomeWithAppSettings(
             AsyncData(mostPlayedSongs),
           ),
           homeDownloadedLikedSongsProvider.overrideWithValue(
-            const AsyncData(<SongsTableData>[]),
+            AsyncData(homeDownloadedLikedSongs),
           ),
           homeDownloadedMostPlayedSongsProvider.overrideWithValue(
             const AsyncData(<SongsTableData>[]),
@@ -3192,46 +3203,46 @@ void main() {
     },
   );
 
-  testWidgets(
-    'liked track tap queues the full deduplicated liked playback list',
-    (tester) async {
-      final directSongs = <SongsTableData>[
-        _songRow(id: 'liked-direct', title: 'Direct song', albumId: 'liked'),
-        _songRow(id: 'liked-shared', title: 'Shared song', albumId: 'liked'),
+  for (final downloadedOnly in <bool>[false, true]) {
+    testWidgets('first liked track tap queues every liked song'
+        '${downloadedOnly ? ' with downloaded only on' : ''}', (tester) async {
+      final liked = <SongsTableData>[
+        _songRow(id: 'liked-1', title: 'First song', albumId: 'other'),
+        _songRow(id: 'liked-2', title: 'Second song', albumId: 'other'),
+        _songRow(id: 'liked-3', title: 'Third song', albumId: 'other'),
       ];
       final settings = const AppSettingsModel.defaults().copyWith(
         homeSectionOrder: <String>[HomeSectionIds.likedTracks],
         homeSectionsHidden: _hiddenExcept(<String>[HomeSectionIds.likedTracks]),
       );
 
+      final likedStream = StreamController<List<SongsTableData>>();
+      // Not awaited: close() never completes if nothing listened.
+      addTearDown(() => unawaited(likedStream.close()));
+
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
         appSettings: settings,
-        homeLikedSongs: directSongs,
-        likedSongs: directSongs,
+        homeLikedSongs: liked.sublist(0, 2),
+        // Nothing loaded yet: the liked songs arrive after the tap.
+        likedSongsOverride: likedSongsProvider.overrideWith(
+          (ref) => likedStream.stream,
+        ),
+        homeDownloadedLikedSongs: liked.sublist(0, 2),
+        downloadedSongIds: <String>{'liked-1', 'liked-2'},
         overrides: <Override>[
           albumQueueEnabledProvider.overrideWithValue(true),
           likedQueueEnabledProvider.overrideWithValue(true),
           queueProvider.overrideWith(_QueueSpyController.new),
-          likedAlbumSongsProvider.overrideWithValue(
-            AsyncData(<SongsTableData>[
-              _songRow(
-                id: 'liked-shared',
-                title: 'Shared song',
-                albumId: 'liked',
-              ),
-              _songRow(
-                id: 'liked-album-only',
-                title: 'Album-only song',
-                albumId: 'liked',
-              ),
-            ]),
-          ),
+          if (downloadedOnly) ...<Override>[
+            downloadedOnlyFilterProvider.overrideWith(_DownloadedOnlyOn.new),
+          ],
         ],
       );
 
-      await tester.tap(find.text('Shared song'));
+      await tester.tap(find.text('Second song'));
+      likedStream.add(liked);
       await tester.pumpAndSettle();
 
       final container = ProviderScope.containerOf(
@@ -3240,14 +3251,137 @@ void main() {
       final queueSpy =
           container.read(queueProvider.notifier) as _QueueSpyController;
       expect(queueSpy.lastReplaceIds, <String>[
-        'liked-direct',
-        'liked-shared',
-        'liked-album-only',
+        'liked-1',
+        'liked-2',
+        if (!downloadedOnly) 'liked-3',
       ]);
       expect(queueSpy.lastStartIndex, 1);
       expect(queueSpy.lastAutoPlay, isTrue);
-    },
-  );
+    });
+  }
+
+  testWidgets('liked track tap leaves out the songs of a liked album', (
+    tester,
+  ) async {
+    final seeded = createTestDatabase();
+    addTearDown(seeded.close);
+    await seedLikedSongsAndLikedAlbum(seeded);
+    final settings = const AppSettingsModel.defaults().copyWith(
+      homeSectionOrder: <String>[HomeSectionIds.likedTracks],
+      homeSectionsHidden: _hiddenExcept(<String>[HomeSectionIds.likedTracks]),
+    );
+    await _pumpHomeWithAppSettings(
+      tester,
+      database: seeded,
+      appSettings: settings,
+      likedSongsFromDatabase: true,
+      overrides: <Override>[
+        albumQueueEnabledProvider.overrideWithValue(true),
+        likedQueueEnabledProvider.overrideWithValue(true),
+        queueProvider.overrideWith(_QueueSpyController.new),
+      ],
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomeScreen, skipOffstage: false)),
+    );
+    // Loaded before the tap: this test is not about the cold load.
+    container.listen(likedSongsProvider, (_, _) {});
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Second liked'));
+    await tester.pumpAndSettle();
+
+    final queueSpy =
+        container.read(queueProvider.notifier) as _QueueSpyController;
+    expect(queueSpy.lastReplaceIds, <String>['liked-1', 'liked-2']);
+    expect(queueSpy.lastStartIndex, 1);
+  });
+
+  for (final (name, albumQueue, likedQueue) in <(String, bool, bool)>[
+    ('Album Queue', false, true),
+    ('Liked Queue', true, false),
+  ]) {
+    testWidgets(
+      'liked track tap with $name off plays at once, before the list loads',
+      (tester) async {
+        final song = _songRow(id: 'liked-1', title: 'Only song', albumId: 'a');
+        final likedStream = StreamController<List<SongsTableData>>();
+        addTearDown(() => unawaited(likedStream.close()));
+        final settings = const AppSettingsModel.defaults().copyWith(
+          homeSectionOrder: <String>[HomeSectionIds.likedTracks],
+          homeSectionsHidden: _hiddenExcept(<String>[
+            HomeSectionIds.likedTracks,
+          ]),
+        );
+        await _pumpHomeWithAppSettings(
+          tester,
+          database: database,
+          appSettings: settings,
+          homeLikedSongs: <SongsTableData>[song],
+          likedSongsOverride: likedSongsProvider.overrideWith(
+            (ref) => likedStream.stream,
+          ),
+          overrides: <Override>[
+            albumQueueEnabledProvider.overrideWithValue(albumQueue),
+            likedQueueEnabledProvider.overrideWithValue(likedQueue),
+            queueProvider.overrideWith(_QueueSpyController.new),
+          ],
+        );
+
+        await tester.tap(find.text('Only song'));
+        await tester.pump();
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(HomeScreen, skipOffstage: false)),
+        );
+        final queueSpy =
+            container.read(queueProvider.notifier) as _QueueSpyController;
+        expect(queueSpy.lastReplaceIds, <String>['liked-1']);
+      },
+    );
+  }
+
+  testWidgets('a newer pick beats a liked track tap still loading the list', (
+    tester,
+  ) async {
+    final songs = <SongsTableData>[
+      _songRow(id: 'liked-1', title: 'First song', albumId: 'a'),
+      _songRow(id: 'liked-2', title: 'Second song', albumId: 'a'),
+    ];
+    final likedStream = StreamController<List<SongsTableData>>();
+    addTearDown(() => unawaited(likedStream.close()));
+    final settings = const AppSettingsModel.defaults().copyWith(
+      homeSectionOrder: <String>[HomeSectionIds.likedTracks],
+      homeSectionsHidden: _hiddenExcept(<String>[HomeSectionIds.likedTracks]),
+    );
+    await _pumpHomeWithAppSettings(
+      tester,
+      database: database,
+      appSettings: settings,
+      homeLikedSongs: songs,
+      likedSongsOverride: likedSongsProvider.overrideWith(
+        (ref) => likedStream.stream,
+      ),
+      overrides: <Override>[
+        albumQueueEnabledProvider.overrideWithValue(true),
+        likedQueueEnabledProvider.overrideWithValue(true),
+        queueProvider.overrideWith(_QueueSpyController.new),
+      ],
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomeScreen, skipOffstage: false)),
+    );
+    final queueSpy =
+        container.read(queueProvider.notifier) as _QueueSpyController;
+
+    await tester.tap(find.text('Second song'));
+    // What any later play action does first.
+    queueSpy.reserveSelection();
+    likedStream.add(songs);
+    await tester.pumpAndSettle();
+
+    expect(queueSpy.lastReplaceIds, isNull);
+  });
 
   testWidgets('Random Albums section renders its title and albums', (
     tester,

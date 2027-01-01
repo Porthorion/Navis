@@ -228,7 +228,6 @@ const _reasons = <String, String>{
   'LibraryDao.watchSongStarred': 'display',
   'LibraryDao.watchSongsByAlbum': 'byId',
   'LibraryDao.watchSongsByArtist': 'display',
-  'LibraryDao.watchSongsFromLikedAlbums': 'display',
   'LibraryDao.watchStarredSongs': 'display',
   'LibrarySyncDao.pruneCompletedBefore': 'global',
   'LibrarySyncDao.userChosenIds': 'byId',
