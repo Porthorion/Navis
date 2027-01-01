@@ -1,0 +1,256 @@
+[
+  {
+    "path": "lib/src/common_widgets/album_card.dart",
+    "kind": "ArtworkScrim",
+    "name": "_DarkShadeLabel.build",
+    "reason": "gated by flatArtworkText in AlbumCard, which builds the caption below the cover instead"
+  },
+  {
+    "path": "lib/src/common_widgets/album_card.dart",
+    "kind": "LinearGradient",
+    "name": "_OverlayFadeLabel.build",
+    "reason": "gated by flatArtworkText in AlbumCard, which builds the caption below the cover instead"
+  },
+  {
+    "path": "lib/src/common_widgets/artwork_scrim.dart",
+    "kind": "LinearGradient",
+    "name": "ArtworkScrim.build",
+    "reason": "definition of the helper; its callers are checked"
+  },
+  {
+    "path": "lib/src/common_widgets/dock_inset.dart",
+    "kind": "dockHaloShadow",
+    "name": "DockFieldCard.build",
+    "reason": "pending: fixed later in phase 1 of #1880"
+  },
+  {
+    "path": "lib/src/common_widgets/dock_inset.dart",
+    "kind": "BoxShadow",
+    "name": "dockHaloShadow",
+    "reason": "definition of the helper; its callers are checked"
+  },
+  {
+    "path": "lib/src/common_widgets/lyrics_display_widget.dart",
+    "kind": "lyricsFadeGradient",
+    "name": "_LyricsDisplayWidgetState._stageFade",
+    "reason": "stays: scroll-edge fade mask of the lyrics, not decoration"
+  },
+  {
+    "path": "lib/src/common_widgets/lyrics_display_widget.dart",
+    "kind": "LinearGradient",
+    "name": "lyricsFadeGradient",
+    "reason": "definition of the helper; its callers are checked"
+  },
+  {
+    "path": "lib/src/common_widgets/onboarding_backdrop.dart",
+    "kind": "LinearGradient",
+    "name": "OnboardingBackdrop.build",
+    "reason": "pending: fixed later in phase 1 of #1880"
+  },
+  {
+    "path": "lib/src/common_widgets/quick_panel.dart",
+    "kind": "LinearGradient",
+    "name": "ScrollEdgeFadeState.build",
+    "reason": "stays: scroll-edge fade mask, not decoration"
+  },
+  {
+    "path": "lib/src/common_widgets/shimmer_placeholder.dart",
+    "kind": "LinearGradient",
+    "name": "_ShimmerPlaceholderState.build",
+    "reason": "stays: the loading shimmer is the gradient"
+  },
+  {
+    "path": "lib/src/features/casting/presentation/cast_button.dart",
+    "kind": "Shadow",
+    "name": "_CastButtonState.build",
+    "reason": "pending: fixed later in phase 1 of #1880",
+    "count": 2
+  },
+  {
+    "path": "lib/src/features/equalizer/presentation/eq_band_inspector.dart",
+    "kind": "LinearGradient",
+    "name": "_EqBandStripState.build",
+    "reason": "stays: scroll-edge fade mask, not decoration"
+  },
+  {
+    "path": "lib/src/features/home/presentation/home_mix_card.dart",
+    "kind": "ArtworkScrim",
+    "name": "HomeMixCard.build",
+    "reason": "gated by flatArtworkText in the same widget"
+  },
+  {
+    "path": "lib/src/features/home/presentation/home_screen.dart",
+    "kind": "ArtworkScrim",
+    "name": "_DesktopRandomAlbumVisual.build",
+    "reason": "phase 2 of #1880"
+  },
+  {
+    "path": "lib/src/features/home/presentation/home_screen.dart",
+    "kind": "Shadow",
+    "name": "_DesktopRandomAlbumVisual.build",
+    "reason": "phase 2 of #1880",
+    "count": 2
+  },
+  {
+    "path": "lib/src/features/home/presentation/home_screen.dart",
+    "kind": "LinearGradient",
+    "name": "_ListenBrainzWeeklyDetailContentState.build",
+    "reason": "gated by flatSurfaces and flatArtworkText in the same widget",
+    "count": 2
+  },
+  {
+    "path": "lib/src/features/home/presentation/home_screen.dart",
+    "kind": "Shadow",
+    "name": "_ListenBrainzWeeklyDetailContentState.build",
+    "reason": "gated by flatArtworkText in the same widget"
+  },
+  {
+    "path": "lib/src/features/home/presentation/home_screen.dart",
+    "kind": "ArtworkScrim",
+    "name": "_RandomAlbumsHeroCard._albumCard",
+    "reason": "phase 2 of #1880"
+  },
+  {
+    "path": "lib/src/features/home/presentation/home_shelves.dart",
+    "kind": "homeTileGradient",
+    "name": "_GenreTile.build",
+    "reason": "pending: fixed later in phase 1 of #1880"
+  },
+  {
+    "path": "lib/src/features/home/presentation/home_shelves.dart",
+    "kind": "homeTileGradient",
+    "name": "_RadioTile.build",
+    "reason": "pending: fixed later in phase 1 of #1880"
+  },
+  {
+    "path": "lib/src/features/home/presentation/home_shelves.dart",
+    "kind": "LinearGradient",
+    "name": "homeTileGradient",
+    "reason": "definition of the helper; its callers are checked"
+  },
+  {
+    "path": "lib/src/features/home/presentation/you_might_like_widgets.dart",
+    "kind": "easedFadeGradient",
+    "name": "_ShowcaseColourWash._sideFade",
+    "reason": "gated by flatSurfaces in the caller, which does not build the wash"
+  },
+  {
+    "path": "lib/src/features/home/presentation/you_might_like_widgets.dart",
+    "kind": "easedFadeGradient",
+    "name": "_ShowcaseColourWash.build",
+    "reason": "gated by flatSurfaces in the caller, which does not build the wash"
+  },
+  {
+    "path": "lib/src/features/library/presentation/album_detail_screen.dart",
+    "kind": "LinearGradient",
+    "name": "_AlbumDetailScreenState._buildPage",
+    "reason": "gated by flatArtworkText in the same widget"
+  },
+  {
+    "path": "lib/src/features/library/presentation/album_detail_screen.dart",
+    "kind": "Shadow",
+    "name": "_AlbumDetailScreenState._buildPage",
+    "reason": "gated by flatArtworkText in the same widget"
+  },
+  {
+    "path": "lib/src/features/library/presentation/artist_detail_screen.dart",
+    "kind": "ArtworkScrim",
+    "name": "_ArtistImageHeader.build",
+    "reason": "stays: the scrim keeps white text readable over the portrait"
+  },
+  {
+    "path": "lib/src/features/library/presentation/artist_detail_screen.dart",
+    "kind": "Shadow",
+    "name": "_ArtistImageHeader.build",
+    "reason": "phase 2 of #1880",
+    "count": 3
+  },
+  {
+    "path": "lib/src/features/library/presentation/ranked_virtual_playlist_content.dart",
+    "kind": "LinearGradient",
+    "name": "RankedVirtualPlaylistContent.build",
+    "reason": "gated by flatSurfaces in the same widget"
+  },
+  {
+    "path": "lib/src/features/player/presentation/adjustment_ruler.dart",
+    "kind": "LinearGradient",
+    "name": "_RulerPainter._paintBand",
+    "reason": "stays: the colour scale being picked and its end fade mask",
+    "count": 2
+  },
+  {
+    "path": "lib/src/features/player/presentation/now_playing_artwork_background.dart",
+    "kind": "LinearGradient",
+    "name": "_NowPlayingArtworkBackgroundState.build",
+    "reason": "gated by flatNowPlaying in nowPlayingShowsArtworkLayer, which drops the whole layer"
+  },
+  {
+    "path": "lib/src/features/player/presentation/now_playing_artwork_background.dart",
+    "kind": "LinearGradient",
+    "name": "nowPlayingSurfaceDecoration",
+    "reason": "gated by flatNowPlaying in the same function"
+  },
+  {
+    "path": "lib/src/features/player/presentation/now_playing_cover_first.dart",
+    "kind": "LinearGradient",
+    "name": "_CoverFirstBand.build",
+    "reason": "phase 2 of #1880",
+    "count": 2
+  },
+  {
+    "path": "lib/src/features/player/presentation/now_playing_cover_first.dart",
+    "kind": "BoxShadow",
+    "name": "_FullCoverCard.build",
+    "reason": "phase 2 of #1880",
+    "count": 2
+  },
+  {
+    "path": "lib/src/features/settings/presentation/appearance_preset_pickers.dart",
+    "kind": "LinearGradient",
+    "name": "_LookDot.build",
+    "reason": "stays: two-tone swatch with a hard stop, not a fade"
+  },
+  {
+    "path": "lib/src/features/settings/presentation/appearance_preview_stages.dart",
+    "kind": "BoxShadow",
+    "name": "NowPlayingLayoutPreviewStage._modernCover",
+    "reason": "phase 2 of #1880",
+    "count": 2
+  },
+  {
+    "path": "lib/src/features/settings/presentation/appearance_preview_stages.dart",
+    "kind": "homeTileGradient",
+    "name": "_SampleCover.build",
+    "reason": "stays: stand-in artwork in the previews"
+  },
+  {
+    "path": "lib/src/features/settings/presentation/appearance_settings_screen.dart",
+    "kind": "LinearGradient",
+    "name": "_HueSlider.build",
+    "reason": "stays: the hue track is the colour being picked"
+  },
+  {
+    "path": "lib/src/features/settings/presentation/appearance_settings_screen.dart",
+    "kind": "SweepGradient",
+    "name": "_RainbowChip.build",
+    "reason": "stays: the colour wheel of the custom swatch"
+  },
+  {
+    "path": "lib/src/routing/app_shell_desktop_workspace.dart",
+    "kind": "BoxShadow",
+    "name": "_DesktopWorkspaceState.build",
+    "reason": "pending: fixed later in phase 1 of #1880"
+  },
+  {
+    "path": "lib/src/routing/app_shell_support_widgets.dart",
+    "kind": "dockHaloShadow",
+    "name": "_DockVeil._placed",
+    "reason": "pending: fixed later in phase 1 of #1880"
+  },
+  {
+    "path": "lib/src/theme/eased_fade.dart",
+    "kind": "LinearGradient",
+    "name": "easedFadeGradient",
+    "reason": "definition of the helper; its callers are checked"
+  }
+]

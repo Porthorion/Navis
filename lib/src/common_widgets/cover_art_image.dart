@@ -807,16 +807,17 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
         color: NavisColorStyleData.of(context).flatSurfaces
             ? colors.surfaceContainerHighest
             : null,
-        gradient: NavisColorStyleData.of(context).flatSurfaces
-            ? null
-            : LinearGradient(
-                begin: AlignmentDirectional.topStart,
-                end: AlignmentDirectional.bottomEnd,
-                colors: <Color>[
-                  colors.surfaceContainerHigh,
-                  colors.surfaceContainerHighest,
-                ],
-              ),
+        gradient: NavisColorStyleData.of(context).gradient(
+          FlatArea.surfaces,
+          LinearGradient(
+            begin: AlignmentDirectional.topStart,
+            end: AlignmentDirectional.bottomEnd,
+            colors: <Color>[
+              colors.surfaceContainerHigh,
+              colors.surfaceContainerHighest,
+            ],
+          ),
+        ),
         borderRadius: _isCircular ? null : _borderRadius,
         shape: _isCircular ? BoxShape.circle : BoxShape.rectangle,
       ),

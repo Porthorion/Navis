@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 
+/// One of the areas of [FlatAreas], in mask-bit order.
+enum FlatArea { surfaces, nowPlaying, artworkText }
+
 /// Areas affected by the Flat Surfaces switch.
 @immutable
 class FlatAreas {

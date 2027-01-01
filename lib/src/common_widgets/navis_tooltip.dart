@@ -217,15 +217,14 @@ class _NavisTooltipBubble extends StatelessWidget {
           decoration: BoxDecoration(
             color: colors.inverseSurface,
             borderRadius: NavisShapeData.of(context).xsAll,
-            boxShadow: NavisColorStyleData.of(context).flatSurfaces
-                ? null
-                : const <BoxShadow>[
-                    BoxShadow(
-                      color: Color(0x33000000),
-                      blurRadius: 4,
-                      offset: Offset(0, 2),
-                    ),
-                  ],
+            boxShadow: NavisColorStyleData.of(context)
+                .shadows(FlatArea.surfaces, const <BoxShadow>[
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 4,
+                    offset: Offset(0, 2),
+                  ),
+                ]),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

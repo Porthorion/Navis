@@ -945,17 +945,18 @@ class _ArtistDetailLoadingState extends StatelessWidget {
                         color: NavisColorStyleData.of(context).flatSurfaces
                             ? colorScheme.surface
                             : null,
-                        gradient: NavisColorStyleData.of(context).flatSurfaces
-                            ? null
-                            : LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: <Color>[
-                                  colorScheme.surfaceContainerHighest,
-                                  colorScheme.surfaceContainerHigh,
-                                  colorScheme.surface,
-                                ],
-                              ),
+                        gradient: NavisColorStyleData.of(context).gradient(
+                          FlatArea.surfaces,
+                          LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: <Color>[
+                              colorScheme.surfaceContainerHighest,
+                              colorScheme.surfaceContainerHigh,
+                              colorScheme.surface,
+                            ],
+                          ),
+                        ),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),

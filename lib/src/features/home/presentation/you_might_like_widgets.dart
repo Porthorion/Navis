@@ -95,15 +95,14 @@ class _ShowcaseCoverCard extends ConsumerWidget {
         decoration: BoxDecoration(
           borderRadius: radius,
           // Flat: no drop shadow under the showcase artwork.
-          boxShadow: NavisColorStyleData.of(context).flatSurfaces
-              ? null
-              : <BoxShadow>[
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.28),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
+          boxShadow: NavisColorStyleData.of(context)
+              .shadows(FlatArea.surfaces, <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ]),
         ),
         child: Material(
           color: Theme.of(context).colorScheme.surfaceContainerHigh,
