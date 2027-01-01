@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/song_sheet_header.dart';
@@ -95,6 +96,35 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
   bool get _canEdit => _editable != null;
 
+  /// The song order the page shows while moves wait for the server, and after
+  /// them until the stored rows catch up.
+  List<String>? _pendingOrder;
+  int _movesRunning = 0;
+
+  /// The last move sent or waiting; false when it, or one before it, failed.
+  /// What the user does next is built on its order, so it waits for it.
+  Future<bool>? _lastMove;
+
+  /// [stored] in [_pendingOrder], while both hold exactly the same songs.
+  List<SongsTableData> _inPendingOrder(List<SongsTableData> stored) {
+    final order = _pendingOrder;
+    if (order == null ||
+        !listEquals(
+          [...order]..sort(),
+          [for (final song in stored) song.id]..sort(),
+        )) {
+      return stored;
+    }
+    final rows = {for (final song in stored) song.id: song};
+    return [for (final id in order) rows[id]!];
+  }
+
+  /// The rows the page shows now.
+  List<SongsTableData> _shownSongs() => _inPendingOrder(
+    ref.read(playlistSongsProvider(widget.playlistId)).asData?.value ??
+        const <SongsTableData>[],
+  );
+
   /// The first hydration has not answered within [kDetailHydrationTimeout]
   /// (a late answer still fills the page, as on the album page).
   bool _hydrationTimedOut = false;
@@ -153,6 +183,11 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
       },
     );
 
+    // The stored rows have caught up with the last move.
+    ref.listen(playlistSongsProvider(widget.playlistId), (_, _) {
+      if (_movesRunning == 0) _pendingOrder = null;
+    });
+
     // Deleted or synced away while open: ask the server again. The answer
     // from before says nothing about that.
     ref.listen(
@@ -204,7 +239,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         }
 
         return songsAsync.when(
-          data: (songs) {
+          data: (stored) {
+            final songs = _inPendingOrder(stored);
             // The stored rows are empty until the server answers: not "No
             // Tracks" yet. Only the first run counts (a refresh of a loaded
             // playlist keeps what it shows); device playlists have no server.
@@ -730,7 +766,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         );
   }
 
-  /// How many rows with [song]'s id precede [songIndex] in the stored list
+  /// How many rows with [song]'s id precede [songIndex] in the shown list
   /// the row was built from, and how many it holds in all. Read when a menu
   /// opens and captured, so removal names the chosen occurrence even if the
   /// list changes before the tap (and refuses if it did).
@@ -738,9 +774,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     SongsTableData song,
     int songIndex,
   ) {
-    final songs =
-        ref.read(playlistSongsProvider(widget.playlistId)).asData?.value ??
-        const <SongsTableData>[];
+    final songs = _shownSongs();
     return (
       occurrence: songs.take(songIndex).where((s) => s.id == song.id).length,
       copies: songs.where((s) => s.id == song.id).length,
@@ -749,23 +783,26 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
   Future<void> _removeTrack(
     String songId,
-    ({int occurrence, int copies}) at, {
+    ({int occurrence, int copies}) at,
+    // The move pending when the menu opened; [_lastMove] may be gone by now.
+    Future<bool>? after, {
     bool dropUnavailable = false,
   }) async {
     final playlist = _editable;
     if (playlist == null) return;
     final l10n = AppLocalizations.of(context)!;
     final notices = AppNoticeScope.maybeOf(context);
+    final actions = ref.read(playlistActionsProvider);
     try {
-      await ref
-          .read(playlistActionsProvider)
-          .removeAt(
-            playlist,
-            songId: songId,
-            occurrence: at.occurrence,
-            copies: at.copies,
-            dropUnavailable: dropUnavailable,
-          );
+      // [at] counts copies in the order that move makes.
+      if (!(await after ?? true)) throw const PlaylistChangedException();
+      await actions.removeAt(
+        playlist,
+        songId: songId,
+        occurrence: at.occurrence,
+        copies: at.copies,
+        dropUnavailable: dropUnavailable,
+      );
       notices?.show(
         message: l10n.playlistDetailTrackRemoved,
         level: AppNoticeLevel.success,
@@ -782,7 +819,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
           !mounted) {
         return;
       }
-      await _removeTrack(songId, at, dropUnavailable: true);
+      await _removeTrack(songId, at, after, dropUnavailable: true);
     } on Object {
       // The page may be gone: a long list takes many requests.
       notices?.show(
@@ -792,42 +829,88 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     }
   }
 
-  /// Moves a track; [PlaylistActions] refreshes the list afterwards, which
-  /// also reverts the optimistic order when the server refuses.
+  /// Moves a track of [songs], the list shown before the drop. The page keeps
+  /// the new order while [PlaylistActions] sends it: the stored rows change
+  /// only once the server has answered. A refused or cancelled move puts the
+  /// rows back.
   Future<void> _reorderTrack(
     PlaylistsTableData playlist,
     List<SongsTableData> songs,
     int oldIndex,
+    int newIndex,
+  ) async {
+    final shown = songs.map((song) => song.id).toList(growable: false);
+    final moved = shown.toList()
+      ..removeAt(oldIndex)
+      ..insert(newIndex, shown[oldIndex]);
+    // Before any await: the reorderable list needs the new order at the drop.
+    setState(() {
+      _pendingOrder = moved;
+      _movesRunning++;
+    });
+    final sent = await (_lastMove = _sendMove(
+      playlist,
+      shown,
+      oldIndex,
+      newIndex,
+      after: _lastMove,
+    ));
+    if (!mounted) return;
+    setState(() {
+      if (--_movesRunning > 0) return;
+      _lastMove = null;
+      final stored =
+          ref.read(playlistSongsProvider(widget.playlistId)).asData?.value ??
+          const <SongsTableData>[];
+      final ids = [for (final song in stored) song.id];
+      // Else the stored rows still hold the old order: wait for the next ones.
+      if (!sent ||
+          listEquals(ids, _pendingOrder) ||
+          identical(_inPendingOrder(stored), stored)) {
+        _pendingOrder = null;
+      }
+    });
+  }
+
+  /// Sends one move once [after] has arrived; false when it failed, the user
+  /// cancelled it, or [after] did not arrive (which has told the user).
+  Future<bool> _sendMove(
+    PlaylistsTableData playlist,
+    List<String> currentIds,
+    int oldIndex,
     int newIndex, {
+    Future<bool>? after,
     bool dropUnavailable = false,
   }) async {
     final l10n = AppLocalizations.of(context)!;
     final notices = AppNoticeScope.maybeOf(context);
+    // Read now: the page may be gone when it is this move's turn.
+    final actions = ref.read(playlistActionsProvider);
+    if (after != null && !await after) return false;
     try {
-      await ref
-          .read(playlistActionsProvider)
-          .reorder(
-            playlist,
-            songs.map((song) => song.id).toList(growable: false),
-            oldIndex,
-            newIndex,
-            dropUnavailable: dropUnavailable,
-          );
+      await actions.reorder(
+        playlist,
+        currentIds,
+        oldIndex,
+        newIndex,
+        dropUnavailable: dropUnavailable,
+      );
+      return true;
     } on PlaylistUnavailableSongsException catch (error) {
       if (!mounted) {
         notices?.show(
           message: l10n.playlistDetailReorderFailed,
           level: AppNoticeLevel.error,
         );
-        return;
+        return false;
       }
       if (!await confirmRemoveUnavailableSongs(context, error.count) ||
           !mounted) {
-        return;
+        return false;
       }
-      await _reorderTrack(
+      return await _sendMove(
         playlist,
-        songs,
+        currentIds,
         oldIndex,
         newIndex,
         dropUnavailable: true,
@@ -837,6 +920,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         message: l10n.playlistDetailReorderFailed,
         level: AppNoticeLevel.error,
       );
+      return false;
     }
   }
 
@@ -885,6 +969,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     }
     final l10n = AppLocalizations.of(context)!;
     final at = _occurrenceAt(song, songIndex);
+    final after = _lastMove;
     showNavisModalSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -911,7 +996,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                   title: Text(l10n.librarySongMenuPlayNow),
                   onTap: () {
                     Navigator.of(sheetContext).pop();
-                    _playSongFromMenu(song, songIndex);
+                    _playSongFromMenu(song, at);
                   },
                 ),
                 ListTile(
@@ -1042,7 +1127,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                     ),
                     onTap: () {
                       Navigator.of(sheetContext).pop();
-                      unawaited(_removeTrack(song.id, at));
+                      unawaited(_removeTrack(song.id, at, after));
                     },
                   ),
                 ],
@@ -1061,6 +1146,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
   }) async {
     final l10n = AppLocalizations.of(context)!;
     final at = _occurrenceAt(song, songIndex);
+    final after = _lastMove;
     final downloadState = ref.read(songDownloadStateProvider(song.id));
     final isDownloaded = downloadState.status == SongDownloadStatus.downloaded;
     final colors = Theme.of(context).colorScheme;
@@ -1118,7 +1204,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
     switch (action) {
       case _PlaylistSongContextAction.playNow:
-        _playSongFromMenu(song, songIndex);
+        _playSongFromMenu(song, at);
         return;
       case _PlaylistSongContextAction.addToQueue:
         ref
@@ -1177,34 +1263,44 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         unawaited(_deleteDownload(song));
         return;
       case _PlaylistSongContextAction.removeFromPlaylist:
-        unawaited(_removeTrack(song.id, at));
+        unawaited(_removeTrack(song.id, at, after));
         return;
     }
   }
 
-  void _playSongFromMenu(SongsTableData song, int songIndex) {
+  /// Plays the list from the chosen row, found again by song and occurrence
+  /// [at]: the rows may have changed while the menu was open. A song that is
+  /// no longer shown plays alone.
+  void _playSongFromMenu(
+    SongsTableData song,
+    ({int occurrence, int copies}) at,
+  ) {
     final downloadedOnly = ref.read(downloadedOnlyFilterProvider);
     final downloadedSongIds = downloadedOnly
         ? ref.read(downloadedSongIdsProvider).asData?.value ?? const <String>{}
         : const <String>{};
-    final songs =
-        ref.read(playlistSongsProvider(widget.playlistId)).asData?.value ??
-        const <SongsTableData>[];
-    final playableEntries = songs.indexed
+    final songs = _shownSongs();
+    final copies = [
+      for (final (index, row) in songs.indexed)
+        if (row.id == song.id) index,
+    ];
+    final playable = songs.indexed
         .where(
           (entry) =>
               (!downloadedOnly || downloadedSongIds.contains(entry.$2.id)) &&
               _matchesFilter(entry.$2),
         )
         .toList(growable: false);
-    final playableSongs = playableEntries
-        .map((entry) => entry.$2)
-        .toList(growable: false);
-    final visibleIndex = playableEntries.indexWhere(
-      (entry) => entry.$1 == songIndex,
-    );
-    if (visibleIndex >= 0) {
-      _playNow(playableSongs, visibleIndex);
+    final index = copies.isEmpty
+        ? -1
+        : playable.indexWhere(
+            (entry) =>
+                entry.$1 == copies[min(at.occurrence, copies.length - 1)],
+          );
+    if (index < 0) {
+      _playNow([song], 0);
+    } else {
+      _playNow([for (final entry in playable) entry.$2], index);
     }
   }
 

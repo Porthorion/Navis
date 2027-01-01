@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -15,6 +17,9 @@ import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/library/presentation/detail_load_states.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
+import 'package:navis/src/common_widgets/track_list_tile.dart';
+import 'package:navis/src/api/models/playlist.dart';
+import 'package:navis/src/api/models/song.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
@@ -101,14 +106,16 @@ Future<AppNoticeController> _pumpEditableDetail(
   WidgetTester tester,
   PlaylistsTableData playlist, {
   String? viewer,
-  required PlaylistActions actions,
+  required PlaylistActions? actions,
+  NavisDatabase? stored,
+  List<Override> overrides = const <Override>[],
   bool desktop = false,
   List<SongsTableData> songs = _twoSongs,
 }) async {
   final size = desktop ? const Size(1280, 800) : const Size(390, 844);
   setAdaptiveTestViewport(tester, size);
-  final database = createTestDatabase();
-  addTearDown(database.close);
+  final database = stored ?? createTestDatabase();
+  if (stored == null) addTearDown(database.close);
   final notices = AppNoticeController();
   addTearDown(notices.dispose);
   await tester.pumpWidget(
@@ -117,11 +124,15 @@ Future<AppNoticeController> _pumpEditableDetail(
         database,
         overrides: [
           playlistViewerProvider.overrideWithValue(viewer),
-          playlistActionsProvider.overrideWithValue(actions),
+          if (actions != null)
+            playlistActionsProvider.overrideWithValue(actions),
           playlistByIdProvider(_playlistId)
               .overrideWith((ref) => Stream.value(playlist)),
-          playlistSongsProvider(_playlistId)
-              .overrideWith((ref) => Stream.value(songs)),
+          playlistSongsProvider(_playlistId).overrideWith(
+            (ref) =>
+                stored?.playlistDao.watchPlaylistSongs(_playlistId) ??
+                Stream.value(songs),
+          ),
           playlistDetailSyncProvider(_playlistId).overrideWith((ref) async {}),
           appSettingsProvider.overrideWithValue(
             const AsyncData(AppSettingsModel.defaults()),
@@ -129,6 +140,7 @@ Future<AppNoticeController> _pumpEditableDetail(
           songDownloadStateProvider.overrideWith(
             (ref, songId) => SongDownloadState.none,
           ),
+          ...overrides,
         ],
       ),
       child: MaterialApp(
@@ -1098,6 +1110,8 @@ void main() {
         desktop: true,
       );
 
+      double secondAt() => tester.getTopLeft(find.text('Second song')).dy;
+      final before = secondAt();
       for (final answer in ['Cancel', 'Remove and Save']) {
         final gesture = await tester.startGesture(
           tester.getCenter(find.byIcon(Icons.drag_handle).first),
@@ -1110,8 +1124,11 @@ void main() {
         await gesture.up();
         await tester.pumpAndSettle();
         expect(find.textContaining('1 song in this playlist'), findsOneWidget);
+        // The dropped row stays while asked, and goes back on Cancel.
+        expect(secondAt(), lessThan(before));
         await tester.tap(find.text(answer));
         await tester.pumpAndSettle();
+        if (answer == 'Cancel') expect(secondAt(), before);
       }
 
       expect(dropped, [false, false, true]);
@@ -1290,5 +1307,389 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(router.state.pathParameters['id'], 'srv1');
+  });
+
+  group('a move the server has not answered yet', () {
+    // Real page, actions and database; the server is silent until a gate
+    // completes.
+    late _MockApi api;
+    late List<String> server;
+    late Completer<void> gate;
+    late AppNoticeController notices;
+    late NavisDatabase db;
+
+    Future<void> frames(WidgetTester tester) async {
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    Future<void> pumpPage(
+      WidgetTester tester,
+      List<String> ids, {
+      bool desktop = false,
+      List<Override> extra = const <Override>[],
+    }) async {
+      api = _MockApi();
+      server = ids.toList();
+      gate = Completer<void>();
+      db = createTestDatabase();
+      addTearDown(db.close);
+      await db.libraryDao.upsertSongs([
+        for (final id in ids.toSet())
+          SongsTableCompanion.insert(id: id, title: 'Song $id'),
+      ]);
+      await db.into(db.playlistsTable).insert(_playlist);
+      await db.playlistDao.replacePlaylistSongs(_playlistId, [
+        for (final (index, id) in ids.indexed)
+          PlaylistSongsTableCompanion.insert(
+            playlistId: _playlistId,
+            songId: id,
+            sortOrder: index,
+          ),
+      ]);
+      when(() => api.getPlaylist(_playlistId)).thenAnswer(
+        (_) async => Playlist(
+          id: _playlistId,
+          name: 'Mix',
+          songCount: server.length,
+          entries: [for (final id in server) Song(id: id, title: id)],
+        ),
+      );
+      when(() => api.getPlaylists()).thenAnswer((_) async => []);
+      when(
+        () => api.replacePlaylistSongs(
+          playlistId: _playlistId,
+          songIds: any(named: 'songIds'),
+        ),
+      ).thenAnswer((call) async {
+        await gate.future;
+        server = [...call.namedArguments[#songIds] as List<String>];
+      });
+      when(
+        () => api.updatePlaylist(
+          id: _playlistId,
+          songIndexesToRemove: any(named: 'songIndexesToRemove'),
+        ),
+      ).thenAnswer((call) async {
+        final at = call.namedArguments[#songIndexesToRemove] as List<int>;
+        server.removeAt(at.single);
+        return const Playlist(id: _playlistId, name: 'Mix');
+      });
+      notices = await _pumpEditableDetail(
+        tester,
+        _playlist,
+        viewer: 'Navis',
+        actions: null,
+        stored: db,
+        desktop: desktop,
+        overrides: [
+          ...extra,
+          subsonicApiProvider.overrideWithValue(api),
+          playlistSyncProvider.overrideWith((ref) async {}),
+          librarySyncControllerProvider.overrideWith(_RecordingSync.new),
+        ],
+      );
+    }
+
+    /// The ids of the rows, top to bottom.
+    String shown(WidgetTester tester) {
+      final rows = [
+        for (final element in find.byType(TrackListTile).evaluate())
+          (
+            y: tester.getTopLeft(find.byWidget(element.widget)).dy,
+            id: (element.widget as TrackListTile).song.id,
+          ),
+      ]..sort((a, b) => a.y.compareTo(b.y));
+      return rows.map((row) => row.id).join();
+    }
+
+    Future<void> drag(WidgetTester tester, int from, int to) async {
+      final icons = find.byIcon(Icons.drag_handle);
+      final handles = [
+        for (var i = 0; i < icons.evaluate().length; i++)
+          tester.getCenter(icons.at(i)),
+      ]..sort((a, b) => a.dy.compareTo(b.dy));
+      final distance = handles[to].dy - handles[from].dy + (to > from ? 8 : -8);
+      final gesture = await tester.startGesture(handles[from]);
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(Offset(0, distance / 10));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await frames(tester);
+    }
+
+    testWidgets('the dropped row stays, before and after the answer', (
+      tester,
+    ) async {
+      await pumpPage(tester, ['a', 'b', 'c']);
+      await drag(tester, 0, 2);
+      expect(shown(tester), 'bca');
+      expect(server, ['a', 'b', 'c']);
+
+      gate.complete();
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(shown(tester), 'bca', reason: 'frame $i');
+      }
+      expect(server, ['b', 'c', 'a']);
+      expect(notices.notice, isNull);
+    });
+
+    testWidgets('a refused move goes back with one notice', (tester) async {
+      await pumpPage(tester, ['a', 'b', 'c']);
+      await drag(tester, 0, 2);
+      expect(shown(tester), 'bca');
+
+      gate.completeError(StateError('boom'));
+      await frames(tester);
+      expect(shown(tester), 'abc');
+      expect(notices.notice?.message, 'Failed to reorder tracks');
+    });
+
+    testWidgets('a second move during the first also arrives', (tester) async {
+      await pumpPage(tester, ['a', 'b', 'c']);
+      await drag(tester, 0, 2);
+      await drag(tester, 0, 1);
+      expect(shown(tester), 'cba');
+
+      gate.complete();
+      await frames(tester);
+      expect(server, ['c', 'b', 'a']);
+      expect(shown(tester), 'cba');
+      expect(notices.notice, isNull);
+    });
+
+    testWidgets('remove during a move takes the chosen copy', (tester) async {
+      await pumpPage(tester, ['a', 'x', 'a', 'y']);
+      await drag(tester, 0, 3);
+      expect(shown(tester), 'xaya');
+
+      await tester.longPress(find.text('Song a').first);
+      await frames(tester);
+      await tester.tap(find.text('Remove from Playlist'));
+      await frames(tester);
+      gate.complete();
+      await frames(tester);
+      expect(server, ['x', 'y', 'a']);
+      expect(shown(tester), 'xya');
+      expect(notices.notice?.message, 'Track removed');
+      await tester.pump(const Duration(seconds: 10)); // The notice leaves.
+    });
+
+    /// The answers to the moves, in the order they reach the server.
+    void answerMoves(List<bool> accepted) {
+      var move = 0;
+      when(
+        () => api.replacePlaylistSongs(
+          playlistId: _playlistId,
+          songIds: any(named: 'songIds'),
+        ),
+      ).thenAnswer((call) async {
+        await gate.future;
+        if (!accepted[move++]) throw StateError('refused');
+        server = [...call.namedArguments[#songIds] as List<String>];
+      });
+    }
+
+    List<String> seenNotices() {
+      final seen = <String>[];
+      notices.addListener(() {
+        if (notices.notice case final notice?) seen.add(notice.message);
+      });
+      return seen;
+    }
+
+    testWidgets('a refused move takes the next one back, one notice', (
+      tester,
+    ) async {
+      await pumpPage(tester, ['a', 'b', 'c']);
+      answerMoves([false, true]);
+      final seen = seenNotices();
+      await drag(tester, 0, 2);
+      await drag(tester, 0, 1);
+      gate.complete();
+      await frames(tester);
+      expect(server, ['a', 'b', 'c']);
+      expect(shown(tester), 'abc');
+      expect(seen, ['Failed to reorder tracks']);
+
+      // The page is not stuck: the next move arrives.
+      answerMoves([true]);
+      await drag(tester, 0, 1);
+      expect(server, ['b', 'a', 'c']);
+      expect(shown(tester), 'bac');
+    });
+
+    testWidgets('remove behind a refused move removes nothing', (tester) async {
+      await pumpPage(tester, ['a', 'x', 'a', 'y']);
+      await drag(tester, 0, 3);
+      await tester.longPress(find.text('Song a').first);
+      await frames(tester);
+      await tester.tap(find.text('Remove from Playlist'));
+      await frames(tester);
+      final seen = seenNotices();
+      gate.completeError(StateError('refused'));
+      await frames(tester);
+      expect(server, ['a', 'x', 'a', 'y']);
+      expect(shown(tester), 'axay');
+      expect(seen, contains('Failed to remove track'));
+    });
+
+    testWidgets('a waiting move still arrives after the page closed', (
+      tester,
+    ) async {
+      await pumpPage(tester, ['a', 'b', 'c']);
+      await drag(tester, 0, 2);
+      await drag(tester, 0, 1);
+      final page = tester.element(find.byType(PlaylistDetailScreen));
+
+      Navigator.of(page).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+      );
+      await frames(tester);
+      expect(find.byType(PlaylistDetailScreen), findsNothing);
+      gate.complete();
+      await frames(tester);
+      expect(server, ['c', 'b', 'a']);
+    });
+
+    for (final answer in ['Cancel', 'Remove and Save']) {
+      testWidgets('a move behind the unavailable question: $answer', (
+        tester,
+      ) async {
+        await pumpPage(tester, ['a', 'b', 'c']);
+        answerMoves([true, true]);
+        when(() => api.getPlaylists()).thenAnswer((_) async {
+          await gate.future;
+          return [
+            Playlist(
+              id: _playlistId,
+              name: 'Mix',
+              // One song the server does not list, until a move is saved.
+              songCount: server.length + (server.first == 'a' ? 1 : 0),
+            ),
+          ];
+        });
+        final seen = seenNotices();
+        await drag(tester, 0, 2);
+        await drag(tester, 0, 1);
+        gate.complete();
+        await frames(tester);
+        expect(shown(tester), 'cba');
+        await tester.tap(find.text(answer));
+        await frames(tester);
+        final end = answer == 'Cancel' ? 'abc' : 'cba';
+        expect(server.join(), end);
+        expect(shown(tester), end);
+        expect(seen, isEmpty);
+      });
+    }
+
+    /// Opens the menu of the [nth] shown row of song [id].
+    Future<void> openMenu(
+      WidgetTester tester,
+      String id, {
+      int nth = 0,
+      bool desktop = false,
+    }) async {
+      final row = find.text('Song $id').at(nth);
+      if (desktop) {
+        await tester.tap(row, buttons: kSecondaryButton);
+      } else {
+        await tester.longPress(row);
+      }
+      await frames(tester);
+    }
+
+    for (final desktop in [false, true]) {
+      testWidgets(
+        'remove from a menu opened before a refused move removes nothing, '
+        'desktop=$desktop',
+        (tester) async {
+          await pumpPage(tester, ['a', 'x', 'a', 'y'], desktop: desktop);
+          await drag(tester, 0, 3);
+          expect(shown(tester), 'xaya');
+          await openMenu(tester, 'a', desktop: desktop);
+          final seen = seenNotices();
+          gate.completeError(StateError('refused'));
+          await frames(tester);
+          await tester.tap(find.text('Remove from Playlist'));
+          await frames(tester);
+          expect(server.join(), 'axay');
+          expect(shown(tester), 'axay');
+          expect(seen, contains('Failed to remove track'));
+          await tester.pump(const Duration(seconds: 10));
+        },
+      );
+    }
+
+    testWidgets('remove from a menu opened before a cancelled move', (
+      tester,
+    ) async {
+      await pumpPage(tester, ['a', 'x', 'a', 'y']);
+      var hidden = 1;
+      when(() => api.getPlaylists()).thenAnswer((_) async {
+        await gate.future;
+        return [
+          Playlist(
+            id: _playlistId,
+            name: 'Mix',
+            songCount: server.length + hidden,
+          ),
+        ];
+      });
+      await drag(tester, 0, 3);
+      await openMenu(tester, 'a');
+      gate.complete();
+      await frames(tester);
+      await tester.tap(find.text('Cancel'));
+      await frames(tester);
+      hidden = 0;
+      await tester.tap(find.text('Remove from Playlist'));
+      await frames(tester);
+      expect(server.join(), 'axay');
+      expect(shown(tester), 'axay');
+      expect(notices.notice?.message, 'Failed to remove track');
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    for (final change in ['refused move', 'accepted move', 'sync']) {
+      testWidgets('menu Play Now keeps the chosen song: $change', (
+        tester,
+      ) async {
+        final spy = QueueReplaceSpy();
+        await pumpPage(
+          tester,
+          ['a', 'x', 'a', 'y'],
+          extra: [queueProvider.overrideWith(() => spy)],
+        );
+        if (change != 'sync') await drag(tester, 0, 3);
+        // The second copy: index 2 in a,x,a,y and index 3 in x,a,y,a.
+        await openMenu(tester, 'a', nth: 1);
+        if (change == 'refused move') gate.completeError(StateError('no'));
+        if (change == 'accepted move') gate.complete();
+        if (change == 'sync') {
+          await db.playlistDao.replacePlaylistSongs(_playlistId, [
+            for (final (index, id) in ['y', 'a', 'x', 'a'].indexed)
+              PlaylistSongsTableCompanion.insert(
+                playlistId: _playlistId,
+                songId: id,
+                sortOrder: index,
+              ),
+          ]);
+        }
+        await frames(tester);
+        await tester.tap(find.text('Play Now'));
+        await frames(tester);
+        final ids = spy.lastReplaceIds!;
+        final start = spy.lastStartIndex!;
+        expect(ids[start], 'a');
+        expect(ids.take(start).where((id) => id == 'a'), hasLength(1));
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
   });
 }
