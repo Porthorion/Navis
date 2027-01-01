@@ -444,16 +444,24 @@ void downloadRelinkTests() {
   }
 
   for (final entry in ['playlist', 'album', 'pending hydration']) {
-    for (final liked in [false, true]) {
+    // [starMoved]: whether the server itself stars the new id. Never assumed.
+    for (final (mbid, liked, starMoved) in [
+      ('m', false, false),
+      ('m', true, true),
+      ('m', true, false),
+      (null, false, false),
+    ]) {
       test('a new id opened by $entry after a reset gets the download at the '
-          'sync, liked=$liked', () async {
-        serve([_song('p', mbid: 'm', liked: liked)]);
+          'sync, mbid=$mbid, liked=$liked, star moved=$starMoved', () async {
+        serve([_song('p', mbid: mbid, liked: liked)]);
         await sync();
         final file = await download('p');
-        final renamed = _song('n1', mbid: 'm', liked: liked);
+        final renamed = _song('n1', mbid: mbid, liked: starMoved);
         serve([renamed]);
         await reset();
         await open(entry, renamed);
+        expect(await downloads(), {'p': file.path});
+        expect(await songIds(), ['n1', 'p']);
         await sync();
 
         expect(await downloads(), {'n1': file.path});
@@ -464,6 +472,21 @@ void downloadRelinkTests() {
       }, skip: !sqliteAvailable);
     }
   }
+
+  // The control of the unstarred case above: nothing is opened first.
+  test('a liked download keeps its like at the sync after a reset when the '
+      'server did not move the star', () async {
+    serve([_song('p', mbid: 'm', liked: true)]);
+    await sync();
+    final file = await download('p');
+    serve([_song('n1', mbid: 'm')]);
+    await reset();
+    await sync();
+
+    expect(await downloads(), {'n1': file.path});
+    final row = await database.libraryDao.getSongById('n1');
+    expect(row?.starred, isNotNull);
+  }, skip: !sqliteAvailable);
 
   test('a second copy does not take the download of a live id', () async {
     serve([_song('p', mbid: 'm')]);
