@@ -1,4 +1,8 @@
 // Page content scrolls under the floating mini-player dock (S2d phase 1).
+import 'dart:math' as math;
+
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -1298,4 +1302,50 @@ void main() {
       expect(tester.getRect(pill).top, lessThan(100));
     });
   });
+
+  // #1880: the halo follows the surfaces area, the mini player's lift that or
+  // Now Playing. With no mini player the nav capsule only follows surfaces.
+  double lift(WidgetTester tester) => tester
+      .widgetList<Material>(
+        find.descendant(
+          of: find.byType(MiniDockCard),
+          matching: find.byType(Material),
+        ),
+      )
+      .map((m) => m.elevation)
+      .reduce(math.max);
+  for (final (name, flat, halo, mini, nav)
+      in <(String, FlatAreas?, bool, double, double)>[
+        ('off', null, true, 3, 3),
+        ('surfaces off', const FlatAreas(surfaces: false), true, 0, 3),
+        ('now playing off', const FlatAreas(nowPlaying: false), false, 0, 0),
+        (
+          'text only',
+          const FlatAreas(surfaces: false, nowPlaying: false),
+          true,
+          3,
+          3,
+        ),
+      ]) {
+    for (final playing in <bool>[true, false]) {
+      _testApp('Flat $name, playing=$playing: halo and lift', (tester) async {
+        await _pump(
+          tester,
+          const Size(390, 844),
+          padding: const EdgeInsets.only(bottom: 24),
+          playback: playing ? _playing : null,
+          flat: flat,
+        );
+        // The halo belongs to the mini player.
+        if (playing) {
+          final box = tester.widget<DecoratedBox>(
+            find.byKey(const ValueKey<String>('dockHalo')),
+          );
+          final shadows = (box.decoration as BoxDecoration).boxShadow!;
+          expect(shadows, halo ? hasLength(1) : isEmpty);
+        }
+        expect(lift(tester), playing ? mini : nav);
+      });
+    }
+  }
 }

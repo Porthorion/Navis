@@ -191,7 +191,11 @@ class MiniDockCard extends StatelessWidget {
       shadowColor: cs.shadow,
       shape: RoundedRectangleBorder(
         borderRadius: shape,
-        side: oled
+        // Flat: outlined like the other flat panels, so rows scrolling under
+        // the card stay apart from it without the halo and lift.
+        side: style.flatSurfaces
+            ? BorderSide(color: cs.outlineVariant)
+            : oled
             ? BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5))
             : BorderSide.none,
       ),

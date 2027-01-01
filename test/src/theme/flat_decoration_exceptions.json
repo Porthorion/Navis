@@ -19,12 +19,6 @@
   },
   {
     "path": "lib/src/common_widgets/dock_inset.dart",
-    "kind": "dockHaloShadow",
-    "name": "DockFieldCard.build",
-    "reason": "pending: fixed later in phase 1 of #1880"
-  },
-  {
-    "path": "lib/src/common_widgets/dock_inset.dart",
     "kind": "BoxShadow",
     "name": "dockHaloShadow",
     "reason": "definition of the helper; its callers are checked"
@@ -42,12 +36,6 @@
     "reason": "definition of the helper; its callers are checked"
   },
   {
-    "path": "lib/src/common_widgets/onboarding_backdrop.dart",
-    "kind": "LinearGradient",
-    "name": "OnboardingBackdrop.build",
-    "reason": "pending: fixed later in phase 1 of #1880"
-  },
-  {
     "path": "lib/src/common_widgets/quick_panel.dart",
     "kind": "LinearGradient",
     "name": "ScrollEdgeFadeState.build",
@@ -58,13 +46,6 @@
     "kind": "LinearGradient",
     "name": "_ShimmerPlaceholderState.build",
     "reason": "stays: the loading shimmer is the gradient"
-  },
-  {
-    "path": "lib/src/features/casting/presentation/cast_button.dart",
-    "kind": "Shadow",
-    "name": "_CastButtonState.build",
-    "reason": "pending: fixed later in phase 1 of #1880",
-    "count": 2
   },
   {
     "path": "lib/src/features/equalizer/presentation/eq_band_inspector.dart",
@@ -109,18 +90,6 @@
     "kind": "ArtworkScrim",
     "name": "_RandomAlbumsHeroCard._albumCard",
     "reason": "phase 2 of #1880"
-  },
-  {
-    "path": "lib/src/features/home/presentation/home_shelves.dart",
-    "kind": "homeTileGradient",
-    "name": "_GenreTile.build",
-    "reason": "pending: fixed later in phase 1 of #1880"
-  },
-  {
-    "path": "lib/src/features/home/presentation/home_shelves.dart",
-    "kind": "homeTileGradient",
-    "name": "_RadioTile.build",
-    "reason": "pending: fixed later in phase 1 of #1880"
   },
   {
     "path": "lib/src/features/home/presentation/home_shelves.dart",
@@ -234,18 +203,6 @@
     "kind": "SweepGradient",
     "name": "_RainbowChip.build",
     "reason": "stays: the colour wheel of the custom swatch"
-  },
-  {
-    "path": "lib/src/routing/app_shell_desktop_workspace.dart",
-    "kind": "BoxShadow",
-    "name": "_DesktopWorkspaceState.build",
-    "reason": "pending: fixed later in phase 1 of #1880"
-  },
-  {
-    "path": "lib/src/routing/app_shell_support_widgets.dart",
-    "kind": "dockHaloShadow",
-    "name": "_DockVeil._placed",
-    "reason": "pending: fixed later in phase 1 of #1880"
   },
   {
     "path": "lib/src/theme/eased_fade.dart",

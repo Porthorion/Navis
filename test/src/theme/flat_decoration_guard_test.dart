@@ -10,9 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 const _exceptionsPath = 'test/src/theme/flat_decoration_exceptions.json';
 
 const _help =
-    'Wrap the shadow or gradient in NavisColorStyleData.of(context).shadows('
-    'FlatArea.x, ...) or .gradient(FlatArea.x, ...) so Flat Surfaces removes '
-    'it. If it must stay, add it to $_exceptionsPath with the reason.';
+    'Wrap the shadow or gradient in the shadows or gradient helper of '
+    'NavisColorStyleData, with its FlatArea, so Flat Surfaces removes it. '
+    'If it must stay, add it to $_exceptionsPath with the reason.';
 
 /// Constructions and decoration helpers that need the gate.
 const _decorations = <String>{

@@ -2074,6 +2074,16 @@ target-selection rules.
     `surface` (black), never the solid tint (`NavisColorStyleData.oled`, set by `buildOledTheme`); the legibility
     gradients behind white text over artwork stay under Flat (see
     `NavisColorStyleData.artworkScrim` below).
+    Widgets gate their own shadows and gradients through
+    `NavisColorStyleData.shadows` and `.gradient` with a `FlatArea`, decided by
+    the area and never by `colorScheme.shadow` (`.withValues(alpha:)` would turn
+    the transparent colour black again). A source guard
+    (`test/src/theme/flat_decoration_guard_test.dart`) fails on an ungated one
+    that is not listed with a reason. Under the surfaces area slider thumbs cast
+    no shadow, Genre and Radio tiles take the darker colour of their pair, and
+    the dock card loses its halo and lift and is outlined with `outlineVariant`.
+    The mini player also loses its lift under the Now Playing area. The Apple
+    adaptive switch is a system control and keeps its own thumb shadow.
     Kept deliberately: the shimmer animation, the scroll-edge fade mask
     (`quick_panel.dart`; it signals scrollable overflow) and focus/selection
     styling.

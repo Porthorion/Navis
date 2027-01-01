@@ -1,3 +1,6 @@
+import 'package:navis/src/theme/color_adjustment.dart';
+import 'package:navis/src/theme/navis_theme.dart';
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -171,4 +174,52 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+
+  // #1880: slider thumbs cast no shadow under Flat panels.
+  for (final (name, flat, areas) in <(String, bool, FlatAreas)>[
+    ('off', false, const FlatAreas()),
+    ('surfaces off', true, const FlatAreas(surfaces: false)),
+    ('all', true, const FlatAreas()),
+  ]) {
+    for (final controls in NavisControlColor.values) {
+      for (final own in [false, true]) {
+        testWidgets('Flat $name, ${controls.name}, own=$own: thumb shadow', (
+          tester,
+        ) async {
+          final slider = NavisSlider(value: 0.5, onChanged: (_) {});
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildDarkTheme(
+                Colors.blue,
+                flat: flat,
+                flatAreas: areas,
+                adjustment: ColorAdjustment(controls: controls),
+              ),
+              home: Scaffold(
+                body: own
+                    ? Builder(
+                        builder: (context) => SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 7,
+                            ),
+                          ),
+                          child: slider,
+                        ),
+                      )
+                    : slider,
+              ),
+            ),
+          );
+          final thumb =
+              SliderTheme.of(tester.element(find.byType(Slider))).thumbShape
+                  as RoundSliderThumbShape?;
+          final gone = flat && areas.surfaces;
+          expect(thumb?.elevation ?? 1, gone ? 0 : 1);
+          expect(thumb?.pressedElevation ?? 6, gone ? 0 : 6);
+          if (own) expect(thumb!.enabledThumbRadius, 7);
+        });
+      }
+    }
+  }
 }

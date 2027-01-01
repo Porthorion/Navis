@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
@@ -492,6 +493,7 @@ class _MiniPlayerSample extends StatelessWidget {
     return SizedBox(
       width: width,
       child: MiniDockCard(
+        shadow: !NavisColorStyleData.of(context).flatNowPlaying,
         radius: miniDockCardRadius(shape, slot),
         flat: style.isDocked,
         child: body,
@@ -617,6 +619,7 @@ class _PhoneBottom extends StatelessWidget {
             bottom: bar.bottomClear,
             height: objectHeight,
             child: MiniDockCard(
+              shadow: !NavisColorStyleData.of(context).flatNowPlaying,
               radius: math.min(
                 miniDockCardRadius(shape, player.coverExtent),
                 objectHeight / 2,
