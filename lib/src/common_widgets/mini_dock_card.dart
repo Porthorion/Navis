@@ -138,10 +138,10 @@ class MiniDockSeam extends InheritedWidget {
 }
 
 /// The surface of the floating and compact mini player: raised on the page
-/// colour, a hairline ring on OLED, no shadow on OLED or Flat Surfaces. It
-/// clips its child so ripples and the progress bar follow the corners. Under a
-/// merged [MiniDockSeam] it is transparent (shape and clip unchanged). [flat] is
-/// the Docked page block.
+/// colour, with a hairline ring on OLED and an outline on Flat Surfaces, which
+/// both drop the shadow. It clips its child so ripples and the progress bar
+/// follow the corners. Under a merged [MiniDockSeam] it is transparent (shape
+/// and clip unchanged). [flat] is the Docked page block.
 class MiniDockCard extends StatelessWidget {
   const new({
     required this.radius,

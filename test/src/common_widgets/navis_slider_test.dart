@@ -222,4 +222,24 @@ void main() {
       }
     }
   }
+
+  // The seek bar swaps its thumb when the waveform arrives: a new Slider then
+  // would drop a drag in progress.
+  testWidgets('Flat: another thumb shape keeps the Slider state', (
+    tester,
+  ) async {
+    Widget app(SliderComponentShape thumb) => MaterialApp(
+      theme: buildDarkTheme(Colors.blue, flat: true),
+      home: Scaffold(
+        body: SliderTheme(
+          data: SliderThemeData(thumbShape: thumb),
+          child: NavisSlider(value: 0.5, onChanged: (_) {}),
+        ),
+      ),
+    );
+    await tester.pumpWidget(app(const RoundSliderThumbShape()));
+    final state = tester.state(find.byType(Slider));
+    await tester.pumpWidget(app(SliderComponentShape.noThumb));
+    expect(tester.state(find.byType(Slider)), same(state));
+  });
 }

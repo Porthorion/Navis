@@ -76,17 +76,20 @@ class NavisSlider extends StatelessWidget {
     // the theme's shape and every screen's own.
     final data = SliderTheme.of(context);
     final thumb = data.thumbShape ?? const RoundSliderThumbShape();
-    // The theme's accent-ring thumb already comes without a shadow.
-    if (thumb is! RoundSliderThumbShape || thumb.elevation == 0) return slider;
+    // Wrapped even when nothing changes (the theme's accent-ring thumb comes
+    // without a shadow already): a seek bar swaps thumb shapes while playing,
+    // and the Slider must keep its state through that.
     return SliderTheme(
-      data: data.copyWith(
-        thumbShape: RoundSliderThumbShape(
-          enabledThumbRadius: thumb.enabledThumbRadius,
-          disabledThumbRadius: thumb.disabledThumbRadius,
-          elevation: 0,
-          pressedElevation: 0,
-        ),
-      ),
+      data: thumb is RoundSliderThumbShape && thumb.elevation != 0
+          ? data.copyWith(
+              thumbShape: RoundSliderThumbShape(
+                enabledThumbRadius: thumb.enabledThumbRadius,
+                disabledThumbRadius: thumb.disabledThumbRadius,
+                elevation: 0,
+                pressedElevation: 0,
+              ),
+            )
+          : data,
       child: slider,
     );
   }
