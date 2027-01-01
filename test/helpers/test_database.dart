@@ -80,3 +80,33 @@ Future<List<LibraryRecoveryReviewTableData>> pendingRecoveryReviews(
               table.disposition.equals('pending'),
         ))
         .get();
+
+/// Two liked songs (`liked-1`, newest, then `liked-2`) and a liked album whose
+/// two songs are not liked.
+Future<void> seedLikedSongsAndLikedAlbum(NavisDatabase database) async {
+  await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
+    AlbumsTableCompanion.insert(
+      id: 'liked-album',
+      name: 'Liked Album',
+      starred: Value(DateTime.utc(2026, 1, 3)),
+    ),
+  ]);
+  await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+    SongsTableCompanion.insert(
+      id: 'liked-1',
+      title: 'First liked',
+      starred: Value(DateTime.utc(2026, 1, 2)),
+    ),
+    SongsTableCompanion.insert(
+      id: 'liked-2',
+      title: 'Second liked',
+      starred: Value(DateTime.utc(2026, 1, 1)),
+    ),
+    for (final id in <String>['album-only-1', 'album-only-2'])
+      SongsTableCompanion.insert(
+        id: id,
+        title: id,
+        albumId: const Value('liked-album'),
+      ),
+  ]);
+}

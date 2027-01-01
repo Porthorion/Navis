@@ -1759,10 +1759,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     // Filter the full recent order before deriving a pane-sized preview.
     final likedAlbumsRecentAsync = ref.watch(likedAlbumsRecentProvider);
 
-    final likedAlbumSongsAsync = ref.watch(likedAlbumSongsProvider);
     final likedArtistsAsync = ref.watch(likedArtistsProvider);
     final likedSongsAsync = ref.watch(likedSongsProvider);
-    final likedPlaybackSongs = ref.watch(likedPlaybackSongsProvider);
     final downloadedContentIds = _downloadedOnly
         ? ref.watch(downloadedContentIdsProvider).asData?.value
         : null;
@@ -1772,7 +1770,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     final isLoading =
         likedAlbumsRecentAsync.isLoading ||
-        likedAlbumSongsAsync.isLoading ||
         likedArtistsAsync.isLoading ||
         likedSongsAsync.isLoading;
     final albums = _downloadedOnly
@@ -1786,11 +1783,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     final songs = _filterLikedSongs(
       likedSongsAsync.asData?.value ?? const <SongsTableData>[],
       downloadedSongIds: _downloadedOnly ? downloadedSongIds : null,
-    );
-    final filteredPlaybackSongs = _filterLikedSongs(
-      likedPlaybackSongs,
-      downloadedSongIds: _downloadedOnly ? downloadedSongIds : null,
-      typeFilterQuery: likedQuery,
     );
     final artists = _downloadedOnly
         ? (likedArtistsAsync.asData?.value ?? const <ArtistsTableData>[])
@@ -1835,7 +1827,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     }
     final error =
         likedAlbumsRecentAsync.error ??
-        likedAlbumSongsAsync.error ??
         likedArtistsAsync.error ??
         likedSongsAsync.error;
 
@@ -1909,8 +1900,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             slivers: <Widget>[
               if (filteredAlbums.isEmpty &&
                   filteredArtists.isEmpty &&
-                  filteredSongs.isEmpty &&
-                  filteredPlaybackSongs.isEmpty)
+                  filteredSongs.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: likedQuery.isNotEmpty
@@ -2044,8 +2034,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       ),
                     ),
                   ),
-                if (filteredSongs.isNotEmpty ||
-                    filteredPlaybackSongs.isNotEmpty)
+                if (filteredSongs.isNotEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsetsDirectional.fromSTEB(
@@ -2066,19 +2055,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                               style: titleStyle,
                             ),
                           ),
-                          if (filteredPlaybackSongs.isNotEmpty)
-                            EntityActionBar(
-                              compact: width < kAdaptiveMediumWidth,
-                              onPlay: () => unawaited(
-                                _queueLikedSongs(filteredPlaybackSongs),
-                              ),
-                              onShuffle: () => unawaited(
-                                _queueLikedSongs(
-                                  filteredPlaybackSongs,
-                                  shuffle: true,
-                                ),
-                              ),
+                          EntityActionBar(
+                            compact: width < kAdaptiveMediumWidth,
+                            onPlay: () =>
+                                unawaited(_queueLikedSongs(filteredSongs)),
+                            onShuffle: () => unawaited(
+                              _queueLikedSongs(filteredSongs, shuffle: true),
                             ),
+                          ),
                         ],
                       ),
                     ),
@@ -2117,7 +2101,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                         onTap: () {
                           _handleLikedSongTap(
                             song,
-                            playbackSongs: filteredPlaybackSongs,
+                            playbackSongs: filteredSongs,
                           );
                         },
                         onLongPress: () =>
