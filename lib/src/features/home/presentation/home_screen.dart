@@ -1480,19 +1480,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             const <String>{},
                       )
                     : allLikedSongs;
-                if (shouldQueueLikedPlayback(
-                  albumQueueEnabled: albumQueueEnabled,
-                  likedQueueEnabled: likedQueueEnabled,
-                  eligibleSongCount: eligibleSongs.length,
-                )) {
-                  final startIndex = eligibleSongs.indexWhere(
-                    (candidate) => candidate.id == song.id,
-                  );
+                final startIndex = eligibleSongs.indexWhere(
+                  (candidate) => candidate.id == song.id,
+                );
+                // A song that has left the list plays on its own.
+                if (startIndex >= 0 &&
+                    shouldQueueLikedPlayback(
+                      albumQueueEnabled: albumQueueEnabled,
+                      likedQueueEnabled: likedQueueEnabled,
+                      eligibleSongCount: eligibleSongs.length,
+                    )) {
                   ref
                       .read(queueProvider.notifier)
                       .replaceWithTableData(
                         eligibleSongs,
-                        startIndex: startIndex < 0 ? 0 : startIndex,
+                        startIndex: startIndex,
                         autoPlay: true,
                       )
                       .ignore();

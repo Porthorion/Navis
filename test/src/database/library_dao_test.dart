@@ -13,6 +13,34 @@ import '../../helpers/test_database.dart';
 
 void main() {
   group('LibraryDao', () {
+    test('songs liked in the same second keep one order', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      // Inserted out of id order, so neither insert order nor index order
+      // happens to be the expected one.
+      final tied = <String>[for (var i = 0; i < 12; i++) 'id${(i * 5) % 12}'];
+      await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+        for (final id in tied)
+          SongsTableCompanion.insert(
+            id: id,
+            title: id,
+            starred: Value(DateTime.utc(2026, 9, 1)),
+          ),
+        SongsTableCompanion.insert(
+          id: 'z-newer',
+          title: 'Newer',
+          starred: Value(DateTime.utc(2026, 9, 2)),
+        ),
+      ]);
+      final expected = <String>['z-newer', ...tied..sort()];
+
+      final all = await database.libraryDao.watchAllStarredSongs().first;
+      final rows = await database.libraryDao.watchStarredSongs(limit: 5).first;
+
+      expect(all.map((song) => song.id), expected);
+      expect(rows.map((song) => song.id), expected.take(5));
+    });
+
     late NavisDatabase database;
 
     setUp(() {

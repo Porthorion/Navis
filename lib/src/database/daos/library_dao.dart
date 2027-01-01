@@ -2709,7 +2709,11 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Stream<List<SongsTableData>> watchStarredSongs({int limit = 5}) {
     final query = select(songsTable)
       ..where((t) => t.starred.isNotNull() & t.serverDeletedAt.isNull())
-      ..orderBy([(t) => OrderingTerm.desc(t.starred)])
+      // The same tiebreak as watchAllStarredSongs: star times are whole seconds.
+      ..orderBy([
+        (t) => OrderingTerm.desc(t.starred),
+        (t) => OrderingTerm.asc(t.id),
+      ])
       ..limit(limit);
     return query.watch();
   }
@@ -2718,7 +2722,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Stream<List<SongsTableData>> watchAllStarredSongs() {
     final query = select(songsTable)
       ..where((t) => t.starred.isNotNull() & selectableForBulkUse)
-      ..orderBy([(t) => OrderingTerm.desc(t.starred)]);
+      ..orderBy([
+        (t) => OrderingTerm.desc(t.starred),
+        (t) => OrderingTerm.asc(t.id),
+      ]);
     return query.watch();
   }
 
