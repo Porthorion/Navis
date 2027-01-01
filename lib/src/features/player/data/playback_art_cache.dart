@@ -115,6 +115,47 @@ class PlaybackArtCache {
   /// connection instead of paying a TCP and TLS handshake each time.
   final CoverArtHttpFileService _fileService;
 
+  /// Bumped by [clear], for every instance: what an instance remembered or
+  /// was fetching before it belongs to nobody.
+  static int _generation = 0;
+  int _seenGeneration = _generation;
+
+  /// Every file this cache, or an older build of it, has written.
+  static final RegExp _ownFile = RegExp(
+    r'^navis_art_[A-Za-z0-9_-]+\.jpg(\.\d+)?(\.part)?$',
+  );
+
+  /// Deletes the cached covers, which another server may name the same. Never
+  /// throws: a file that cannot be deleted stays.
+  static Future<void> clear() async {
+    // Before the first await, so no running fetch stores after this.
+    _generation++;
+    try {
+      final directory = await getTemporaryDirectory();
+      await for (final entry in directory.list(followLinks: false)) {
+        if (!_ownFile.hasMatch(p.basename(entry.path))) continue;
+        try {
+          await entry.delete();
+        } on FileSystemException catch (error) {
+          AppLogger.warning(
+            'PlaybackArtCache: a cover was not deleted: ${error.osError}',
+          );
+        }
+      }
+    } on Object catch (error) {
+      AppLogger.warning(
+        'PlaybackArtCache: clear failed: ${error.runtimeType}.',
+      );
+    }
+  }
+
+  void _forgetCleared() {
+    if (_seenGeneration == _generation) return;
+    _seenGeneration = _generation;
+    _mem.clear();
+    _pending.clear();
+  }
+
   /// In-memory map: coverArtId → absolute file path of the cached file.
   ///
   /// Keyed by Subsonic cover-art ID rather than URL so all tracks in the same
@@ -132,6 +173,7 @@ class PlaybackArtCache {
   /// An entry whose file has gone (Android may clear the cache directory) is
   /// dropped, so the next fetch rewrites it and is a fresh update.
   String? cachedPath(String coverArtId) {
+    _forgetCleared();
     final path = _mem[coverArtId];
     if (path != null && !File(path).existsSync()) {
       _mem.remove(coverArtId);
@@ -182,17 +224,30 @@ class PlaybackArtCache {
     final completer = Completer<String?>();
     _pending[coverArtId] = completer;
 
+    final generation = _generation;
+    void finish(String? path) {
+      // After a clear, the entry under this id may be a newer fetch's.
+      if (identical(_pending[coverArtId], completer)) {
+        _pending.remove(coverArtId);
+      }
+      completer.complete(generation == _generation ? path : null);
+    }
+
     unawaited(
-      _fetch(coverArtId, artUri).then(
-        completer.complete,
-        onError: (Object error, StackTrace st) => completer.complete(null),
-      ),
+      _fetch(
+        coverArtId,
+        artUri,
+        generation,
+      ).then(finish, onError: (Object error, StackTrace st) => finish(null)),
     );
 
     return completer.future;
   }
 
-  Future<String?> _fetch(String coverArtId, Uri artUri) async {
+  Future<String?> _fetch(String coverArtId, Uri artUri, int generation) async {
+    // Checked after each wait: a cleared fetch must not touch the final name,
+    // which a newer one may own. The renames are synchronous for that reason.
+    bool cleared() => generation != _generation;
     try {
       await initializeKey();
       final cacheDir = await getTemporaryDirectory();
@@ -209,6 +264,7 @@ class PlaybackArtCache {
       // ignore: avoid_slow_async_io
       if (await file.exists()) {
         final length = await file.length();
+        if (cleared()) return null;
         // A non-image file (a captive-portal page saved by an older build)
         // is replaced, never reused.
         if (length > 0 && _isUsableCover(file.path)) {
@@ -222,13 +278,19 @@ class PlaybackArtCache {
       }
 
       final permanent = await _readPermanentArtwork?.call(coverArtId);
+      if (cleared()) return null;
+      // One partial file per generation: a cleared fetch may still write its.
+      final partial = File('${file.path}.$generation.part');
       if (permanent != null) {
         // Copied beside the final name and renamed, like a download, so the
         // provider never serves a half-copied cover.
-        final partial = File('${file.path}.part');
         try {
           await permanent.copy(partial.path);
-          await partial.rename(file.path);
+          if (cleared()) {
+            await partial.delete();
+            return null;
+          }
+          partial.renameSync(file.path);
           _mem[coverArtId] = file.path;
           AppLogger.debug(
             'PlaybackArtCache: art for $coverArtId → ${file.path} '
@@ -246,7 +308,7 @@ class PlaybackArtCache {
       }
 
       final response = await _fileService.get(artUri.toString());
-      if (response.statusCode != HttpStatus.ok) {
+      if (cleared() || response.statusCode != HttpStatus.ok) {
         await response.content.drain<void>();
         return null;
       }
@@ -254,7 +316,6 @@ class PlaybackArtCache {
       // Write beside the final name and rename once complete: Android's
       // NavisArtworkProvider serves the final name to other apps, and a
       // later launch reuses any non-empty file there as the cover.
-      final partial = File('${file.path}.part');
       final int written;
       try {
         final sink = partial.openWrite();
@@ -266,13 +327,14 @@ class PlaybackArtCache {
         }
         written = await partial.length();
         // The transport rejects non-image bodies before they reach here.
-        if (written > 0) await partial.rename(file.path);
+        if (written > 0 && !cleared()) partial.renameSync(file.path);
       } finally {
         // Keep metadata access asynchronous so storage latency cannot stall UI.
         // ignore: avoid_slow_async_io
         if (await partial.exists()) await partial.delete();
       }
 
+      if (cleared()) return null;
       if (written == 0) {
         AppLogger.warning(
           'PlaybackArtCache: zero bytes written for $coverArtId',
@@ -291,8 +353,6 @@ class PlaybackArtCache {
         '$error\n$stackTrace',
       );
       return null;
-    } finally {
-      _pending.remove(coverArtId);
     }
   }
 

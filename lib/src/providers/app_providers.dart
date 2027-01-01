@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart'
         mapEquals,
         setEquals,
         visibleForTesting;
+import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -79,6 +80,7 @@ import 'package:navis/src/features/player/data/guarded_system_artwork_loader.dar
 import 'package:navis/src/features/player/data/listenbrainz_feedback_service.dart';
 import 'package:navis/src/features/player/data/lyrics_resolver.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/playback_art_cache.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/features/player/data/playback_transport_trace.dart';
 import 'package:navis/src/features/player/data/scrobble_service.dart';
@@ -384,10 +386,24 @@ final systemArtworkCacheManagerProvider = Provider<CacheManager>((ref) {
 
 final clearCoverArtCachesProvider = Provider<Future<void> Function()>((ref) {
   return () async {
-    await Future.wait([
-      ref.read(coverArtCacheManagerProvider).emptyCache(),
-      ref.read(systemArtworkCacheManagerProvider).emptyCache(),
-    ]);
+    // First: it also stops a running fetch from storing afterwards.
+    final systemCovers = PlaybackArtCache.clear();
+    try {
+      await Future.wait([
+        systemCovers,
+        ref.read(coverArtCacheManagerProvider).emptyCache(),
+        ref.read(systemArtworkCacheManagerProvider).emptyCache(),
+      ]);
+    } finally {
+      // Last, so a visible cover cannot reload from a cache not yet emptied.
+      try {
+        PaintingBinding.instance.imageCache
+          ..clear()
+          ..clearLiveImages();
+      } on Object catch (error) {
+        AppLogger.warning('Image cache not cleared: ${error.runtimeType}.');
+      }
+    }
   };
 });
 

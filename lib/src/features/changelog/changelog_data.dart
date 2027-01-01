@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Covers from a former server no longer show after you sign in to another one.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'With two server addresses, a short connection blip no longer shows the app as offline.',
         type: ChangelogEntryType.fix,
       ),

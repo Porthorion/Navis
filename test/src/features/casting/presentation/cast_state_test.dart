@@ -264,6 +264,121 @@ void main() {
       expect(localChanges, 0);
     });
 
+    for (final releaseWhileDisabled in [true, false]) {
+      testWidgets('casting ending while the thumb is held shows the local '
+          'volume (released ${releaseWhileDisabled ? 'before' : 'after'} it '
+          'ended)', (tester) async {
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        fake.forceSession(_casting());
+        await tester.pumpWidget(_app(_container(fake), slider()));
+        double shown() => tester.widget<Slider>(find.byType(Slider)).value;
+        final hold = await tester.startGesture(
+          tester.getCenter(find.byType(Slider)),
+        );
+        await hold.moveBy(const Offset(40, 0));
+        await hold.moveBy(const Offset(20, 0));
+        await tester.pump();
+        expect(shown(), greaterThan(0.4));
+        fake.forceSession(_casting(status: CastStatus.handingBack));
+        await tester.pump();
+        expect(shown(), 0.9);
+        if (releaseWhileDisabled) {
+          await hold.up();
+          expect(fake.session.volume, 0.4);
+        }
+        fake.forceSession(const CastSessionState.idle());
+        await tester.pumpAndSettle();
+        if (!releaseWhileDisabled) {
+          await hold.moveBy(const Offset(20, 0));
+          await hold.up();
+          await tester.pumpAndSettle();
+        }
+        expect(shown(), 0.9);
+        expect(localChanges, 0);
+        // The next drag works as usual.
+        await tester.drag(find.byType(Slider), const Offset(-40, 0));
+        expect(localChanges, greaterThan(0));
+      });
+    }
+
+    testWidgets('volume support going away mid-drag drops the held value', (
+      tester,
+    ) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(_casting());
+      await tester.pumpWidget(_app(_container(fake), slider()));
+      final hold = await tester.startGesture(
+        tester.getCenter(find.byType(Slider)),
+      );
+      await hold.moveBy(const Offset(40, 0));
+      await hold.moveBy(const Offset(20, 0));
+      await tester.pump();
+      fake.forceSession(_casting(caps: const CastCapabilities(seek: true)));
+      await tester.pump();
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 0.4);
+      await hold.up();
+      expect(fake.session.volume, 0.4);
+    });
+
+    testWidgets('casting ending within one frame of a held thumb sends '
+        'nothing to the computer', (tester) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(_casting());
+      await tester.pumpWidget(_app(_container(fake), slider()));
+      final hold = await tester.startGesture(
+        tester.getCenter(find.byType(Slider)),
+      );
+      await hold.moveBy(const Offset(40, 0));
+      await hold.moveBy(const Offset(20, 0));
+      await tester.pump();
+      fake
+        ..forceSession(_casting(status: CastStatus.handingBack))
+        ..forceSession(const CastSessionState.idle());
+      await tester.pumpAndSettle();
+      await hold.moveBy(const Offset(20, 0));
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(localChanges, 0);
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 0.9);
+    });
+
+    for (final sameDevice in [false, true]) {
+      testWidgets(
+        'a held thumb ${sameDevice ? 'survives a rename' : 'does not follow '
+                  'the session to another device'}',
+        (tester) async {
+          final fake = FakeCastController();
+          addTearDown(fake.dispose);
+          fake.forceSession(_casting());
+          await tester.pumpWidget(_app(_container(fake), slider()));
+          double shown() => tester.widget<Slider>(find.byType(Slider)).value;
+          final hold = await tester.startGesture(
+            tester.getCenter(find.byType(Slider)),
+          );
+          await hold.moveBy(const Offset(40, 0));
+          await hold.moveBy(const Offset(20, 0));
+          await tester.pump();
+          final held = shown();
+          fake.forceSession(
+            _casting(
+              deviceId: sameDevice ? 'tv' : 'kitchen',
+              deviceName: 'Kitchen',
+              volume: 0.1,
+            ),
+          );
+          await tester.pump();
+          expect(shown(), sameDevice ? held : 0.1);
+          await hold.up();
+          await tester.pump();
+          expect(fake.session.volume, closeTo(sameDevice ? held : 0.1, 0.001));
+          expect(localChanges, 0);
+        },
+      );
+    }
+
     testWidgets('a receiver without volume disables it with the reason', (
       tester,
     ) async {

@@ -5742,7 +5742,11 @@ and Subsonic delivery continues independently.
   an evicted destination can record again. Own-server hosts and cache hits
   add no requests. The main cover-art cache, AudioService's dedicated art cache,
   Windows SMTC's guarded loader and `PlaybackArtCache` all use this transport;
-  `PlaybackArtCache` retains its durable/offline files and atomic writes. The
+  `PlaybackArtCache` retains its durable/offline files and atomic writes.
+  Servers can reuse a cover id, so `clearCoverArtCachesProvider` (sign-out,
+  library cache reset, Clear Cache) empties both cover caches, deletes the
+  `navis_art_*` temporary files, then clears Flutter's image cache; a playback
+  art fetch still running stores nothing. The
   integration recorder stores service, method, path (no host, query or headers),
   status, duration and `ok`/`error`/`serviceError`/`blocked`, plus per-service
   counters. User identifiers after `/user/` or `/users/` are replaced with `*` before path

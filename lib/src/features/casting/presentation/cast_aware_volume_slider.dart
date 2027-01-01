@@ -108,6 +108,9 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
   /// The thumb is being dragged: the receiver's reports must not move it.
   bool _dragging = false;
 
+  /// Whose volume the controls show: casting or not, and on which device.
+  (bool, String?)? _owner;
+
   void _hold(double volume, {bool expires = false}) {
     _timer?.cancel();
     _timer = expires ? Timer(_holdFor, _release) : null;
@@ -160,6 +163,27 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
   @override
   Widget build(BuildContext context) {
     final active = ref.watch(castActiveProvider);
+    // A new owner of the volume (this computer, or another device) gets new
+    // controls and no held value: a drag held across the change must not reach
+    // it.
+    final owner = (
+      active,
+      ref.watch(castSessionProvider.select((s) => s.device?.id)),
+    );
+    if (owner != _owner) {
+      _owner = owner;
+      _timer?.cancel();
+      _timer = null;
+      _pending = null;
+      _dragging = false;
+    }
+    return KeyedSubtree(
+      key: ValueKey<(bool, String?)>(owner),
+      child: _controls(context, active),
+    );
+  }
+
+  Widget _controls(BuildContext context, bool active) {
     final casting =
         active &&
         ref.watch(
@@ -205,6 +229,13 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
     final supported = id == null
         ? !ref.watch(castFeatureUnavailableProvider(CastFeature.volume))
         : !(member?.fixedVolume ?? true);
+    // A control that just lost its volume reports no end of the drag.
+    if (!supported) {
+      _timer?.cancel();
+      _timer = null;
+      _pending = null;
+      _dragging = false;
+    }
     final shown =
         _pending ?? (id == null ? session.volume : member?.volume ?? 0);
     return widget.builder(
