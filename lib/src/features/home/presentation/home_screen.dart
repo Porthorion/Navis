@@ -1583,6 +1583,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ];
 
       case HomeSectionIds.likedTracks:
+        // A row tap queues all liked songs, not just the rows shown. Listening
+        // loads them before the tap without rebuilding Home on every like.
+        ref.listen(likedSongsProvider, (_, _) {});
         return <Widget>[
           _HomeSection<List<SongsTableData>>(
             title: l10n.homeStarredTitle,
@@ -1605,8 +1608,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               adaptiveLayoutClass: adaptiveLayoutClass,
               compactWideLandscapeMode: compactWideLandscapeMode,
               wideHome: wideHome,
-              onTap: (song) {
-                final allLikedSongs = ref.read(likedPlaybackSongsProvider);
+              onTap: (song) async {
+                final queue = ref.read(queueProvider.notifier);
+                final albumQueueEnabled = ref.read(albumQueueEnabledProvider);
+                final likedQueueEnabled = ref.read(likedQueueEnabledProvider);
+                var allLikedSongs = const <SongsTableData>[];
+                // Only a queued tap needs the list.
+                if (albumQueueEnabled && likedQueueEnabled) {
+                  // It can still be loading; a newer pick wins over this one.
+                  final selection = queue.reserveSelection();
+                  allLikedSongs = await ref
+                      .read(likedSongsProvider.future)
+                      .onError((_, _) => const <SongsTableData>[]);
+                  if (!mounted || !queue.ownsSelection(selection)) return;
+                }
                 final eligibleSongs = downloadedOnly
                     ? filterLikedPlaybackToDownloads(
                         allLikedSongs,
@@ -1615,8 +1630,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       )
                     : allLikedSongs;
                 if (shouldQueueLikedPlayback(
-                  albumQueueEnabled: ref.read(albumQueueEnabledProvider),
-                  likedQueueEnabled: ref.read(likedQueueEnabledProvider),
+                  albumQueueEnabled: albumQueueEnabled,
+                  likedQueueEnabled: likedQueueEnabled,
                   eligibleSongCount: eligibleSongs.length,
                 )) {
                   final startIndex = eligibleSongs.indexWhere(

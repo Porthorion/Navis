@@ -2305,11 +2305,6 @@ final likedSongsProvider = StreamProvider<List<SongsTableData>>((ref) {
   return dao.watchAllStarredSongs();
 });
 
-final likedAlbumSongsProvider = StreamProvider<List<SongsTableData>>((ref) {
-  final dao = ref.watch(navisDatabaseProvider).libraryDao;
-  return dao.watchSongsFromLikedAlbums();
-});
-
 // Per-song and per-list families are auto-disposed: rows are created while
 // scrolling long lists, and each instance holds a live database watch.
 final songByIdProvider = StreamProvider.autoDispose
