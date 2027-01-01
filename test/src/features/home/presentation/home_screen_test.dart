@@ -1720,80 +1720,91 @@ void main() {
     );
   });
 
-  testWidgets('the 1.5.0 Integrations notice takes the release notes row', (
-    tester,
-  ) async {
-    final view = tester.view;
-    view.devicePixelRatio = 1;
-    view.physicalSize = const Size(390, 844);
-    addTearDown(() {
-      view.resetPhysicalSize();
-      view.resetDevicePixelRatio();
-    });
-    final changelog = changelogToShowProvider.overrideWith(
-      (ref) async => const ChangelogDiscovery(
-        current: _majorRelease,
-        featured: _majorRelease,
-      ),
-    );
+  testWidgets(
+    'the 1.5.0 Integrations notice sits below the release notes row',
+    (tester) async {
+      final view = tester.view;
+      view.devicePixelRatio = 1;
+      view.physicalSize = const Size(390, 844);
+      addTearDown(() {
+        view.resetPhysicalSize();
+        view.resetDevicePixelRatio();
+      });
+      final changelog = changelogToShowProvider.overrideWith(
+        (ref) async => const ChangelogDiscovery(
+          current: _majorRelease,
+          featured: _majorRelease,
+        ),
+      );
 
-    await _pumpHomeWithAppSettings(
-      tester,
-      database: database,
-      overrides: <Override>[
-        changelog,
-        onboardingRequiredProvider.overrideWithValue(false),
-      ],
-    );
-    expect(
-      find.byKey(const ValueKey<String>('integrationsNoticeOpen')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('changelogDiscoveryOpen')),
-      findsNothing,
-    );
-    await expectLater(
-      find.byType(HomeScreen),
-      matchesGoldenFile('goldens/home_integrations_notice_card.png'),
-    );
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        overrides: <Override>[
+          changelog,
+          onboardingRequiredProvider.overrideWithValue(false),
+        ],
+      );
+      expect(
+        find.byKey(const ValueKey<String>('integrationsNoticeOpen')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getBottomLeft(
+              find.byKey(const ValueKey<String>('changelogDiscoveryOpen')),
+            )
+            .dy,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey<String>('integrationsNoticeOpen')),
+              )
+              .dy,
+        ),
+      );
+      await expectLater(
+        find.byType(HomeScreen),
+        matchesGoldenFile('goldens/home_integrations_notice_card.png'),
+      );
 
-    // Seen, or before setup is complete: the release notes row is back.
-    await _pumpHomeWithAppSettings(
-      tester,
-      database: database,
-      overrides: <Override>[
-        changelog,
-        onboardingRequiredProvider.overrideWithValue(true),
-      ],
-    );
-    expect(
-      find.byKey(const ValueKey<String>('integrationsNoticeOpen')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('changelogDiscoveryOpen')),
-      findsOneWidget,
-    );
-    await _pumpHomeWithAppSettings(
-      tester,
-      database: database,
-      appSettings: const AppSettingsModel.defaults().copyWith(
-        integrationsNoticeDismissed: true,
-      ),
-      overrides: <Override>[
-        changelog,
-        onboardingRequiredProvider.overrideWithValue(false),
-      ],
-    );
-    expect(
-      find.byKey(const ValueKey<String>('changelogDiscoveryOpen')),
-      findsOneWidget,
-    );
-  });
+      // Seen, or before setup is complete: only the release notes row.
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        overrides: <Override>[
+          changelog,
+          onboardingRequiredProvider.overrideWithValue(true),
+        ],
+      );
+      expect(
+        find.byKey(const ValueKey<String>('integrationsNoticeOpen')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('changelogDiscoveryOpen')),
+        findsOneWidget,
+      );
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: const AppSettingsModel.defaults().copyWith(
+          integrationsNoticeDismissed: true,
+        ),
+        overrides: <Override>[
+          changelog,
+          onboardingRequiredProvider.overrideWithValue(false),
+        ],
+      );
+      expect(
+        find.byKey(const ValueKey<String>('changelogDiscoveryOpen')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
-    'the Integrations notice comes first, then the setup invitation, then the release notes',
+    'the setup invitation replaces the release notes; the Integrations notice sits below',
     (tester) async {
       final view = tester.view;
       view.devicePixelRatio = 1;
@@ -1834,10 +1845,10 @@ void main() {
         ],
       );
       expect(integrations, findsOneWidget);
-      expect(setup, findsNothing);
+      expect(setup, findsOneWidget);
       expect(whatsNew, findsNothing);
 
-      // The Integrations notice seen: the setup invitation follows.
+      // The Integrations notice seen: only the setup invitation.
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
@@ -1896,7 +1907,7 @@ void main() {
       );
       expect(setup, findsNothing);
       expect(integrations, findsOneWidget);
-      expect(whatsNew, findsNothing);
+      expect(whatsNew, findsOneWidget);
 
       // Everything seen: the release notes row returns.
       await _pumpHomeWithAppSettings(

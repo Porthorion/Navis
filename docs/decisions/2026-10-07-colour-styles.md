@@ -144,7 +144,8 @@ of the option has been visible (hidden options and a closed "More appearance
 options" group never count). The Settings home Appearance and Run Quick
 Customization rows show "Has new options" while anything visible is pending;
 Use OLED When Dark does not count outside Auto mode. The Home card is titled
-"New appearance options", and the Integrations notice takes priority over it.
+"New appearance options", and the Integrations notice sits below it (since
+2.0; before, it took priority).
 
 ### Corner Style
 
