@@ -9,6 +9,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 
 import '../../helpers/adaptive_test_harness.dart';
+import '../../helpers/golden_fonts.dart';
 
 // NT1 PR2 B: the desktop sync popover (Dark), opened from the sidebar row.
 
@@ -18,14 +19,19 @@ class _HydratingSync extends LibrarySyncController {
     status: LibrarySyncStatus.running,
     stage: LibrarySyncStage.fetchingSongs,
     metadataReady: true,
-    processed: 62,
-    total: 100,
+    mode: LibrarySyncMode.forceFull,
+    processed: 1240,
+    total: 2000,
+    pendingHydrationCount: 760,
+    hydrationThroughputAlbumsPerSecond: 5,
   );
 }
 
 void main() {
+  setUpAll(loadGoldenFonts);
+
   testWidgets('desktop sync popover, Dark', (tester) async {
-    const size = Size(900, 600);
+    const size = Size(1280, 800);
     setAdaptiveTestViewport(tester, size);
     await tester.pumpWidget(
       ProviderScope(
@@ -54,7 +60,9 @@ void main() {
       ),
     );
     await tester.tap(find.byKey(LibrarySyncSidebarRow.rowKey));
-    await tester.pumpAndSettle();
+    // The song details spinner never settles.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/library_sync_popover_desktop_dark.png'),

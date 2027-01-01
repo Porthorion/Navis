@@ -9,6 +9,7 @@ import 'package:navis/src/features/library/presentation/library_sync_status.dart
 import 'package:navis/src/theme/navis_theme.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/golden_fonts.dart';
 
 // NT1 PR2: phone sync details sheet (Dark running, OLED failed) and the
 // failed-sync card (Light).
@@ -25,9 +26,11 @@ const _running = LibrarySyncState(
   status: LibrarySyncStatus.running,
   stage: LibrarySyncStage.fetchingSongs,
   metadataReady: true,
-  processed: 62,
-  total: 100,
-  pendingHydrationCount: 38,
+  mode: LibrarySyncMode.forceFull,
+  processed: 1240,
+  total: 2000,
+  pendingHydrationCount: 760,
+  hydrationThroughputAlbumsPerSecond: 5,
 );
 
 const _failed = LibrarySyncState(
@@ -38,13 +41,15 @@ const _failed = LibrarySyncState(
 );
 
 void main() {
+  setUpAll(loadGoldenFonts);
+
   Future<void> pump(
     WidgetTester tester,
     LibrarySyncState state,
     ThemeData theme,
     Widget home,
   ) async {
-    setAdaptiveTestViewport(tester, const Size(390, 600));
+    setAdaptiveTestViewport(tester, const Size(390, 844));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -62,7 +67,9 @@ void main() {
 
   Future<void> openSheet(WidgetTester tester) async {
     await tester.tap(find.byKey(LibrarySyncRing.buttonKey));
-    await tester.pumpAndSettle();
+    // A running sync spins for ever, so it never settles.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
   }
 
   const ring = Scaffold(
@@ -84,6 +91,15 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/library_sync_sheet_failed_oled.png'),
+    );
+  });
+
+  testWidgets('phone sync sheet, failed, Light', (tester) async {
+    await pump(tester, _failed, buildLightTheme(Colors.deepPurple), ring);
+    await openSheet(tester);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/library_sync_sheet_failed_light.png'),
     );
   });
 

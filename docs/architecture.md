@@ -10358,9 +10358,14 @@ collaborators does not read locale settings or open the database for localizatio
    bars too; the desktop shell shows the same state as a sidebar row), visible
    only while a sync runs or after a failure. Tapping it opens
    `showLibrarySyncDetails`: a bottom sheet on phones and a window-centred
-   popover on wide windows, both on the mini-player fill, showing the live
-   label and Cancel while running, or the failure and Retry, plus a Sync
-   settings button. A failed sync also shows the dismissible
+   popover on wide windows, both on the mini-player fill, with one outer height
+   for every state. It shows a header (ring or glyph, title, one short line),
+   a note and the buttons; running, the line is the time left when a hydration
+   rate exists, else the stage. The step list appears only at the song details
+   stage of a full sync (`librarySyncShowsSteps`: other modes use that stage
+   for one playlist or album); liked items and playlists run afterwards in the
+   coordinator without progress, so their row only ever shows waiting. A failed
+   sync offers Retry. A failed sync also shows the dismissible
    `LibrarySyncFailedCard` above the Library tabs and the Liked pages; the
    dismissal (`librarySyncDismissedFailureProvider`, keyed by run attempt and
    completion time) is shared by every card, and a later failure shows again.

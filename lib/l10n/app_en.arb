@@ -1206,6 +1206,57 @@
       }
     }
   },
+  "librarySyncDetailsTitle": "Syncing Your Library",
+  "librarySyncMinutesLeft": "About {minutes} min left",
+  "@librarySyncMinutesLeft": {
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "librarySyncHoursLeft": "About {hours} hr left",
+  "@librarySyncHoursLeft": {
+    "placeholders": {
+      "hours": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "librarySyncStepArtists": "Artists",
+  "librarySyncStepAlbums": "Albums",
+  "librarySyncStepSongDetails": "Song Details",
+  "librarySyncStepLikedAndPlaylists": "Liked Items and Playlists",
+  "librarySyncStepAlbumsOf": "{total, plural, =1{{processed} of {total} album} other{{processed} of {total} albums}}",
+  "@librarySyncStepAlbumsOf": {
+    "placeholders": {
+      "processed": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "librarySyncStepSongsFound": "{count, plural, =1{1 song found} other{{count} songs found}}",
+  "@librarySyncStepSongsFound": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "librarySyncStepDone": "Done",
+  "librarySyncStepRunning": "Running",
+  "librarySyncStepWaiting": "Waiting",
+  "librarySyncUpToDate": "Your library is up to date.",
+  "librarySyncDownloadsStillPlay": "Your downloads still play.",
+  "librarySyncKeepOpen": "You can keep this open or close it.",
   "librarySyncStagePreparing": "Preparing",
   "librarySyncStageArtists": "Fetching artists",
   "librarySyncStageAlbums": "Fetching albums",

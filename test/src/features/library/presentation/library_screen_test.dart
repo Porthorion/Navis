@@ -2665,10 +2665,7 @@ void main() {
         );
 
         await _openSyncDetails(tester);
-        expect(
-          find.text('Metadata ready. Scanning song index (50,000 songs found)'),
-          findsOneWidget,
-        );
+        expect(find.text('Scanning songs'), findsOneWidget);
         expectSyncIndeterminate(tester);
         expect(find.textContaining('%'), findsNothing);
       },
@@ -2706,12 +2703,7 @@ void main() {
         expect(find.byKey(LibrarySyncRing.buttonKey), findsOneWidget);
         expect(_syncSpinner(tester).value, 0.5);
         await _openSyncDetails(tester);
-        expect(
-          find.text(
-            'Metadata ready. Fetching remaining album details (5/10, 5 remaining, 2.5 albums/s)',
-          ),
-          findsOneWidget,
-        );
+        expect(find.text('About 1 min left'), findsOneWidget);
         expect(find.text('50%'), findsOneWidget);
       },
     );

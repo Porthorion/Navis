@@ -10944,6 +10944,15 @@ void main() {
           onProgress: progress.add,
         );
 
+        // The sync window lists its steps off this mode (#1846).
+        expect(
+          progress
+              .where((s) => s.stage == LibrarySyncStage.fetchingSongs)
+              .map((s) => s.mode)
+              .toSet(),
+          {LibrarySyncMode.forceFull},
+        );
+
         final hydrationProgress = progress
             .where((state) => state.stage == LibrarySyncStage.fetchingSongs)
             .where((state) => state.processed != null)
