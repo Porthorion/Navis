@@ -1211,7 +1211,8 @@ class _ArtistImageHeader extends ConsumerWidget {
           // can start (a short one, which FittedBox does not shrink).
           // A tall name moves the rise up into the top vignette, which keeps
           // its own slope until the two meet: never weaker than above.
-          final nameTop = (1 - overlayExtent / totalHeight).clamp(0.1, 0.95);
+          final nameStart = 1 - overlayExtent / totalHeight;
+          final nameTop = nameStart.clamp(0.1, 0.95);
           final nameAlpha = math.max(
             0x80,
             (0xF2 * (nameTop - mid) / (1 - mid)).round(),
@@ -1227,6 +1228,10 @@ class _ArtistImageHeader extends ConsumerWidget {
             0xF2,
           ];
           stops = <double>[0, meet, nameTop, 1];
+          if (nameStart < nameTop) {
+            // The text fills the photo: half black from the very top.
+            alphas = <int>[for (final alpha in alphas) math.max(0x80, alpha)];
+          }
         }
 
         // Gradually shift the vertical anchor from top (portrait/narrow screens

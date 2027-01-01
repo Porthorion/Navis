@@ -448,14 +448,17 @@ void main() {
       expect(bar.systemOverlayStyle, isNull);
     });
 
-    for (final (size, textScale) in const <(Size, double)>[
-      (Size(390, 800), 1),
-      (Size(390, 800), 2),
-      (Size(1400, 900), 1),
-      (Size(1400, 900), 2),
+    for (final (size, textScale, desktop) in const <(Size, double, bool)>[
+      (Size(390, 800), 1, false),
+      (Size(390, 800), 2, false),
+      (Size(1400, 900), 1, false),
+      (Size(1400, 900), 2, false),
+      // The name fills the whole desktop photo.
+      (Size(1400, 700), 2, true),
+      (Size(900, 600), 2, true),
     ]) {
       testWidgets('Flat text over artwork drops the hero text shadows and '
-          'keeps the name readable at ${size.width}, text scale $textScale '
+          'keeps the name readable at ${size.width}x${size.height}, text scale $textScale '
           '(#1880)', (tester) async {
         const url = 'https://img.example/artist.jpg';
         final header = find.byKey(
@@ -472,6 +475,7 @@ void main() {
           await _pump(
             tester,
             size: size,
+            desktop: desktop,
             textScale: textScale,
             photoUrl: url,
             theme: areas == null
