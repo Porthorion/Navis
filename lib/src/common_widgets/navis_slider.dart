@@ -70,17 +70,16 @@ class NavisSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final slider = _slider();
-    if (!NavisColorStyleData.of(context).flatSurfaces) return slider;
     // Flat panels: no thumb shadow. The one Slider in the app, so this covers
     // the theme's shape and every screen's own.
+    final flat = NavisColorStyleData.of(context).flatSurfaces;
     final data = SliderTheme.of(context);
     final thumb = data.thumbShape ?? const RoundSliderThumbShape();
-    // Wrapped even when nothing changes (the theme's accent-ring thumb comes
-    // without a shadow already): a seek bar swaps thumb shapes while playing,
-    // and the Slider must keep its state through that.
+    // Wrapped even when nothing changes: Flat can be toggled and a seek bar
+    // swaps thumb shapes while playing, and the Slider must keep its state
+    // through that.
     return SliderTheme(
-      data: thumb is RoundSliderThumbShape && thumb.elevation != 0
+      data: flat && thumb is RoundSliderThumbShape && thumb.elevation != 0
           ? data.copyWith(
               thumbShape: RoundSliderThumbShape(
                 enabledThumbRadius: thumb.enabledThumbRadius,
@@ -90,7 +89,7 @@ class NavisSlider extends StatelessWidget {
               ),
             )
           : data,
-      child: slider,
+      child: _slider(),
     );
   }
 

@@ -1209,14 +1209,24 @@ class _ArtistImageHeader extends ConsumerWidget {
         if (NavisColorStyleData.of(context).flatArtworkText) {
           // No text shadows: the scrim alone gives half black where the name
           // can start (a short one, which FittedBox does not shrink).
+          // A tall name moves the rise up into the top vignette, which keeps
+          // its own slope until the two meet: never weaker than above.
           final nameTop = (1 - overlayExtent / totalHeight).clamp(0.1, 0.95);
+          final nameAlpha = math.max(
+            0x80,
+            (0xF2 * (nameTop - mid) / (1 - mid)).round(),
+          );
+          final riseStart = (nameTop - 0.2).clamp(0.0, mid);
+          final rise = nameAlpha / (nameTop - riseStart);
+          final fall = alphas.first / mid;
+          final meet = (alphas.first + rise * riseStart) / (rise + fall);
           alphas = <int>[
             alphas.first,
-            0x00,
-            math.max(0x80, (0xF2 * (nameTop - mid) / (1 - mid)).round()),
+            (alphas.first - fall * meet).round(),
+            nameAlpha,
             0xF2,
           ];
-          stops = <double>[0, (nameTop - 0.2).clamp(0.0, mid), nameTop, 1];
+          stops = <double>[0, meet, nameTop, 1];
         }
 
         // Gradually shift the vertical anchor from top (portrait/narrow screens

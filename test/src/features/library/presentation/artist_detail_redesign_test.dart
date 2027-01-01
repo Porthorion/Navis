@@ -507,6 +507,7 @@ void main() {
 
         await pumpWith(null);
         expectTodaysScrim();
+        final today = <double>[for (var i = 0; i <= 50; i++) alphaAt(i / 50)];
         final before = shadows();
         expect(before, hasLength(greaterThanOrEqualTo(2)));
         await pumpWith(const FlatAreas(artworkText: false));
@@ -514,6 +515,15 @@ void main() {
         expectTodaysScrim();
         await pumpWith(const FlatAreas());
         expect(shadows(), isEmpty);
+        // Never weaker than without Flat, or the light app bar icons and the
+        // name lose their ground on a white photo.
+        for (var i = 0; i <= 50; i++) {
+          expect(
+            alphaAt(i / 50),
+            greaterThanOrEqualTo(today[i] - 0.005),
+            reason: 'at ${i / 50}',
+          );
+        }
 
         // The scrim over a white photo where the name starts, and where a
         // short name, which FittedBox does not shrink, would: 3:1 for large

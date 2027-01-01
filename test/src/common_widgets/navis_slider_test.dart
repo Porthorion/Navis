@@ -242,4 +242,19 @@ void main() {
     await tester.pumpWidget(app(SliderComponentShape.noThumb));
     expect(tester.state(find.byType(Slider)), same(state));
   });
+
+  testWidgets('turning Flat on or off keeps the Slider state', (tester) async {
+    Widget app({required bool flat}) => MaterialApp(
+      theme: buildDarkTheme(Colors.blue, flat: flat),
+      home: Scaffold(body: NavisSlider(value: 0.5, onChanged: (_) {})),
+    );
+    await tester.pumpWidget(app(flat: false));
+    final state = tester.state(find.byType(Slider));
+    await tester.pumpWidget(app(flat: true));
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(Slider)), same(state));
+    await tester.pumpWidget(app(flat: false));
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(Slider)), same(state));
+  });
 }
