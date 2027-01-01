@@ -14,6 +14,7 @@ import 'package:navis/src/features/auth/presentation/server_reachability_provide
 import 'package:navis/src/features/auth/presentation/sign_out_phase_text.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/library_sync_status.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
@@ -115,9 +116,7 @@ class _RequiredLibraryRebuildScreenState
         rebuild.status == RequiredLibraryRebuildStatus.waitingForMobileConsent;
     final total = running ? sync.total : null;
     final processed = running ? sync.processed : null;
-    final progress = running && total != null && total > 0 && processed != null
-        ? (processed / total).clamp(0.0, 1.0)
-        : null;
+    final progress = running ? librarySyncProgress(sync) : null;
     // Watched only during the wait, the one state it rewords. A device that
     // went offline since waits for its network, not for a password.
     final passwordRefused =
@@ -135,6 +134,24 @@ class _RequiredLibraryRebuildScreenState
         : _statusText(l10n, rebuild, sync, transition);
     final isInitial =
         widget.reason == RequiredLibraryRebuildReason.initialLogin;
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    // The page's own state picks the lead: a cache reset or a sign-out can
+    // fail without a failed sync.
+    final failed = rebuild.status == RequiredLibraryRebuildStatus.failed;
+    final lead = waiting
+        ? null
+        : failed
+        ? librarySyncLeadBox(librarySyncErrorGlyph(context))
+        : librarySyncLeadBox(
+            librarySyncRing(context, progress, size: 52),
+            key: const ValueKey<String>('requiredSyncProgressRing'),
+          );
+    final timeLeft = running ? librarySyncTimeLeft(l10n, sync) : null;
+    final steps = running && librarySyncShowsSteps(sync);
+    final error = _failureDetail(l10n, rebuild);
 
     return PopScope<void>(
       canPop: false,
@@ -149,118 +166,107 @@ class _RequiredLibraryRebuildScreenState
                 SafeArea(
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 560),
+                      // 360 of content between the 24 dp side margins.
+                      constraints: const BoxConstraints(maxWidth: 408),
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(32),
+                        padding: const EdgeInsets.all(24),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
-                            Semantics(
-                              key: const ValueKey<String>(
-                                'requiredSyncProgressSemantics',
-                              ),
-                              liveRegion: true,
-                              label: status,
-                              value: total != null && processed != null
-                                  ? '$processed / $total'
-                                  : null,
-                              child: SizedBox.square(
-                                dimension: 144,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: <Widget>[
-                                    if (!waiting)
-                                      SizedBox.square(
-                                        key: const ValueKey<String>(
-                                          'requiredSyncProgressRing',
-                                        ),
-                                        dimension: 128,
-                                        child: CircularProgressIndicator(
-                                          value: progress,
-                                          strokeWidth: 7,
-                                        ),
-                                      ),
-                                    const NavisIcon(size: 132),
-                                  ],
+                            // The live region sits on the logo, the one part
+                            // every state has.
+                            Center(
+                              child: Semantics(
+                                key: const ValueKey<String>(
+                                  'requiredSyncProgressSemantics',
                                 ),
+                                liveRegion: true,
+                                label: status,
+                                value: total != null && processed != null
+                                    ? '$processed / $total'
+                                    : null,
+                                child: const NavisIcon(size: 72),
                               ),
                             ),
                             const SizedBox(height: 32),
-                            Text(
-                              isInitial
+                            LibrarySyncHeader(
+                              // The value above already says how far it is.
+                              lead: lead == null
+                                  ? null
+                                  : ExcludeSemantics(child: lead),
+                              title: isInitial
                                   ? l10n.requiredSyncInitialTitle
                                   : l10n.requiredSyncRebuildTitle,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.headlineSmall,
+                              detail: timeLeft ?? status,
+                              detailKey: const ValueKey<String>(
+                                'requiredSyncStatusText',
+                              ),
+                              detailStyle: muted,
                             ),
-                            const SizedBox(height: 12),
+                            if (steps) ...<Widget>[
+                              const SizedBox(height: 16),
+                              ...librarySyncSteps(context, l10n, sync),
+                            ],
+                            SizedBox(height: steps ? 8 : 20),
                             Text(
                               isInitial
                                   ? l10n.requiredSyncInitialBody
                                   : l10n.requiredSyncRebuildBody,
-                              textAlign: TextAlign.center,
+                              style: muted,
                             ),
-                            const SizedBox(height: 32),
-                            Text(
-                              status,
-                              key: const ValueKey<String>(
-                                'requiredSyncStatusText',
-                              ),
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            if (_failureDetail(l10n, rebuild)
-                                case final error?) ...<Widget>[
+                            if (error != null) ...<Widget>[
                               const SizedBox(height: 12),
                               Text(
                                 error,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
+                                style: muted?.copyWith(
+                                  color: theme.colorScheme.error,
                                 ),
                               ),
                             ],
-                            const SizedBox(height: 32),
-                            if (rebuild.status ==
-                                RequiredLibraryRebuildStatus
-                                    .waitingForMobileConsent)
-                              FilledButton(
-                                key: const ValueKey<String>(
-                                  'requiredSyncUseMobileData',
-                                ),
-                                onPressed: controller.startUsingMobileData,
-                                child: Text(l10n.initialSyncUseMobileData),
-                              )
-                            else if (rebuild.status ==
-                                    RequiredLibraryRebuildStatus.failed ||
-                                rebuild.status ==
-                                    RequiredLibraryRebuildStatus
-                                        .waitingForNetwork ||
-                                rebuild.retryPending)
-                              FilledButton(
-                                key: const ValueKey<String>(
-                                  'requiredSyncRetry',
-                                ),
-                                onPressed: controller.retry,
-                                child: Text(l10n.commonRetry),
-                              ),
-                            const SizedBox(height: 8),
-                            TextButton(
-                              key: const ValueKey<String>(
-                                'requiredSyncSignOut',
-                              ),
-                              onPressed:
+                            const SizedBox(height: 24),
+                            LibrarySyncActions(<LibrarySyncAction>[
+                              if (rebuild.status ==
+                                  RequiredLibraryRebuildStatus
+                                      .waitingForMobileConsent)
+                                (
+                                  key: const ValueKey<String>(
+                                    'requiredSyncUseMobileData',
+                                  ),
+                                  label: l10n.initialSyncUseMobileData,
+                                  filled: true,
+                                  onPressed: controller.startUsingMobileData,
+                                )
+                              else if (failed ||
                                   rebuild.status ==
-                                      RequiredLibraryRebuildStatus.cancelling
-                                  ? null
-                                  : controller.cancelAndSignOut,
-                              child: Text(
-                                isInitial
+                                      RequiredLibraryRebuildStatus
+                                          .waitingForNetwork ||
+                                  rebuild.retryPending)
+                                (
+                                  key: const ValueKey<String>(
+                                    'requiredSyncRetry',
+                                  ),
+                                  label: l10n.commonRetry,
+                                  filled: true,
+                                  onPressed: controller.retry,
+                                ),
+                              (
+                                key: const ValueKey<String>(
+                                  'requiredSyncSignOut',
+                                ),
+                                label: isInitial
                                     ? l10n.requiredSyncCancelAndSignOut
                                     : l10n.requiredSyncSignOut,
+                                filled: false,
+                                onPressed:
+                                    rebuild.status ==
+                                        RequiredLibraryRebuildStatus.cancelling
+                                    ? null
+                                    : controller.cancelAndSignOut,
                               ),
-                            ),
-                            const CheckForUpdatesButton(),
+                            ]),
+                            const SizedBox(height: 8),
+                            const Center(child: CheckForUpdatesButton()),
                           ],
                         ),
                       ),
@@ -277,7 +283,7 @@ class _RequiredLibraryRebuildScreenState
   }
 
   /// Wide windows show the quiet branded backdrop behind the page, with the
-  /// content in a card at most 560 wide.
+  /// content in one narrow box.
   Widget _wideBackdrop(Widget page) => LayoutBuilder(
     builder: (context, constraints) =>
         constraints.maxWidth >= kAdaptiveMediumWidth

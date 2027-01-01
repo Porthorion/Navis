@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/library_sync_status.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild_screen.dart';
@@ -24,6 +26,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
 
 class _StaticRequiredRebuildController
@@ -46,6 +49,27 @@ class _StaticRequiredRebuildController
 
   @override
   Future<void> cancelAndSignOut() async => cancelCalls += 1;
+}
+
+/// Leaves its state on the first press, as the real controller does.
+class _MovingRebuildController extends _StaticRequiredRebuildController {
+  new(super.initial);
+
+  static const _checking = RequiredLibraryRebuildState(
+    status: RequiredLibraryRebuildStatus.checkingNetwork,
+  );
+
+  @override
+  Future<void> retry() async {
+    retryCalls += 1;
+    state = _checking;
+  }
+
+  @override
+  Future<void> startUsingMobileData() async {
+    mobileCalls += 1;
+    state = _checking;
+  }
 }
 
 class _StaticLibrarySyncController extends LibrarySyncController {
@@ -633,6 +657,7 @@ void main() {
         sync: const LibrarySyncState(
           status: LibrarySyncStatus.running,
           stage: LibrarySyncStage.fetchingSongs,
+          metadataReady: true,
           processed: 2,
           total: 4,
         ),
@@ -648,9 +673,10 @@ void main() {
       tester.getSize(
         find.byKey(const ValueKey<String>('requiredSyncProgressRing')),
       ),
-      const Size.square(128),
+      const Size.square(56),
     );
-    // Wide windows also draw the backdrop's marks, so look inside the ring.
+    expect(find.text('50%'), findsOneWidget);
+    // Wide windows also draw the backdrop's marks, so look inside the region.
     expect(
       tester
           .widget<NavisIcon>(
@@ -660,7 +686,7 @@ void main() {
             ),
           )
           .size,
-      132,
+      72,
     );
     expect(find.text('Getting song index'), findsOneWidget);
     final semantics = tester.getSemantics(
@@ -695,4 +721,301 @@ void main() {
     expect(progress.value, isNull);
     expect(find.text('Syncing albums'), findsOneWidget);
   });
+
+  // #1846: the page in the look of the sync window.
+  const hydrating = LibrarySyncState(
+    status: LibrarySyncStatus.running,
+    stage: LibrarySyncStage.fetchingSongs,
+    metadataReady: true,
+    mode: LibrarySyncMode.forceFull,
+    processed: 1240,
+    total: 2000,
+    pendingHydrationCount: 760,
+    hydrationThroughputAlbumsPerSecond: 5,
+  );
+  const ringKey = ValueKey<String>('requiredSyncProgressRing');
+  const statusKey = ValueKey<String>('requiredSyncStatusText');
+  const regionKey = ValueKey<String>('requiredSyncProgressSemantics');
+  const mobileKey = ValueKey<String>('requiredSyncUseMobileData');
+  const retryKey = ValueKey<String>('requiredSyncRetry');
+  const signOutKey = ValueKey<String>('requiredSyncSignOut');
+
+  Future<_StaticRequiredRebuildController> pumpPage(
+    WidgetTester tester,
+    RequiredLibraryRebuildState state, {
+    LibrarySyncState sync = hydrating,
+    Size size = const Size(390, 844),
+  }) async {
+    setAdaptiveTestViewport(tester, size);
+    final setup = _StaticRequiredRebuildController(state);
+    await tester.pumpWidget(
+      _testApp(setup: setup, sync: sync, overrides: [_signedOut]),
+    );
+    await tester.pump();
+    return setup;
+  }
+
+  String statusText(WidgetTester tester) =>
+      tester.widget<Text>(find.byKey(statusKey)).data!;
+
+  testWidgets('a full sync shows the time left and the steps', (tester) async {
+    await pumpPage(
+      tester,
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.syncing,
+      ),
+    );
+
+    expect(find.text('62%'), findsOneWidget);
+    expect(statusText(tester), 'About 3 min left');
+    expect(find.text('Artists'), findsOneWidget);
+    expect(find.text('Song Details'), findsOneWidget);
+    final region = tester.widget<Semantics>(find.byKey(regionKey));
+    expect(region.properties.label, 'Getting song index');
+    expect(region.properties.value, '1240 / 2000');
+    expect(region.properties.liveRegion, isTrue);
+  });
+
+  testWidgets('before the song details there are no steps', (tester) async {
+    await pumpPage(
+      tester,
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.syncing,
+      ),
+      sync: const LibrarySyncState(
+        status: LibrarySyncStatus.running,
+        stage: LibrarySyncStage.fetchingAlbums,
+      ),
+    );
+
+    expect(find.byKey(ringKey), findsOneWidget);
+    expect(statusText(tester), 'Syncing albums');
+    expect(find.text('Song Details'), findsNothing);
+  });
+
+  for (final (stage, percent) in [
+    (LibrarySyncStage.fetchingAlbums, null),
+    (LibrarySyncStage.fetchingSongs, '75%'),
+  ]) {
+    testWidgets('${stage.name} with a total shows ${percent ?? 'no number'}', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        const RequiredLibraryRebuildState(
+          status: RequiredLibraryRebuildStatus.syncing,
+        ),
+        sync: LibrarySyncState(
+          status: LibrarySyncStatus.running,
+          stage: stage,
+          metadataReady: stage == LibrarySyncStage.fetchingSongs,
+          processed: 3,
+          total: 4,
+        ),
+      );
+
+      expect(
+        find.textContaining('%'),
+        percent == null ? findsNothing : findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<CircularProgressIndicator>(
+              find.byType(CircularProgressIndicator),
+            )
+            .value,
+        percent == null ? isNull : 0.75,
+      );
+      final region = tester.widget<Semantics>(find.byKey(regionKey));
+      expect(region.properties.value, '3 / 4');
+    });
+  }
+
+  for (final (name, state) in [
+    (
+      'a network wait',
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.waitingForNetwork,
+      ),
+    ),
+    (
+      'a pending retry',
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.syncing,
+        retryPending: true,
+      ),
+    ),
+    (
+      'mobile consent',
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.waitingForMobileConsent,
+      ),
+    ),
+  ]) {
+    testWidgets('$name has no ring, steps or time left', (tester) async {
+      await pumpPage(tester, state);
+
+      expect(find.byKey(ringKey), findsNothing);
+      expect(find.text('Song Details'), findsNothing);
+      expect(find.textContaining('min left'), findsNothing);
+      expect(find.byKey(regionKey), findsOneWidget);
+      expect(statusText(tester), isNotEmpty);
+      final mobile =
+          state.status == RequiredLibraryRebuildStatus.waitingForMobileConsent;
+      expect(find.byKey(mobileKey), mobile ? findsOneWidget : findsNothing);
+      expect(find.byKey(retryKey), mobile ? findsNothing : findsOneWidget);
+      expect(find.byKey(signOutKey), findsOneWidget);
+    });
+  }
+
+  testWidgets('a failure leads with the error glyph and shows its detail', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.failed,
+        failure: RequiredLibraryRebuildFailure.incomplete,
+        errorMessage: 'The server is rebuilding its index.',
+      ),
+    );
+
+    expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+    expect(find.byKey(ringKey), findsNothing);
+    expect(statusText(tester), 'Your library could not be set up.');
+    final detail = tester.widget<Text>(
+      find.text('The server is rebuilding its index.'),
+    );
+    final colors = Theme.of(tester.element(find.byKey(retryKey))).colorScheme;
+    expect(detail.style?.color, colors.error);
+  });
+
+  testWidgets('cancelling disables Sign Out and keeps nothing of the run', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.cancelling,
+      ),
+    );
+
+    expect(
+      tester.widget<FilledButton>(find.byKey(signOutKey)).onPressed,
+      isNull,
+    );
+    expect(find.text('Song Details'), findsNothing);
+    expect(find.textContaining('min left'), findsNothing);
+  });
+
+  for (final width in [320.0, 390.0, 1280.0]) {
+    testWidgets('one box at $width wide', (tester) async {
+      await pumpPage(
+        tester,
+        const RequiredLibraryRebuildState(
+          status: RequiredLibraryRebuildStatus.failed,
+          failure: RequiredLibraryRebuildFailure.signOutFailed,
+        ),
+        size: Size(width, 844),
+      );
+
+      final box = width - 48 < 360 ? width - 48 : 360.0;
+      final left = (width - box) / 2;
+      expect(tester.getRect(find.byType(LibrarySyncHeader)).left, left);
+      expect(tester.getRect(find.byType(LibrarySyncHeader)).right, left + box);
+      expect(
+        tester
+            .getRect(
+              find.text('Navis is preparing this server for the first time.'),
+            )
+            .left,
+        left,
+      );
+      expect(tester.getRect(find.byType(LibrarySyncActions)).left, left);
+      expect(tester.getRect(find.byType(LibrarySyncActions)).right, left + box);
+      expect(tester.getSize(find.byKey(retryKey)).height, 48);
+    });
+  }
+
+  for (final (name, size, scale) in [
+    ('large text', const Size(320, 640), 2.0),
+    ('a short landscape window', const Size(800, 360), 1.0),
+  ]) {
+    for (final status in [
+      RequiredLibraryRebuildStatus.syncing,
+      RequiredLibraryRebuildStatus.failed,
+    ]) {
+      testWidgets('$name, ${status.name}: the buttons stay reachable', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final failed = status == RequiredLibraryRebuildStatus.failed;
+        final setup = await pumpPage(
+          tester,
+          RequiredLibraryRebuildState(
+            status: status,
+            errorMessage: failed ? 'Could not reach the server.' : null,
+          ),
+          size: size,
+        );
+
+        expect(tester.takeException(), isNull);
+        for (final key in [if (failed) retryKey, signOutKey]) {
+          await tester.ensureVisible(find.byKey(key));
+          await tester.pump();
+          await tester.tap(find.byKey(key));
+        }
+        expect(setup.retryCalls, failed ? 1 : 0);
+        expect(setup.cancelCalls, 1);
+      });
+    }
+  }
+
+  // A double tap on the primary button lands on what took its place.
+  for (final size in const [Size(390, 844), Size(800, 360), Size(1280, 800)]) {
+    for (final (key, status) in [
+      (retryKey, RequiredLibraryRebuildStatus.failed),
+      (mobileKey, RequiredLibraryRebuildStatus.waitingForMobileConsent),
+    ]) {
+      testWidgets('${size.width}x${size.height}, a double tap on '
+          '${key.value} does not sign out', (tester) async {
+        setAdaptiveTestViewport(tester, size);
+        final setup = _MovingRebuildController(
+          RequiredLibraryRebuildState(status: status),
+        );
+        await tester.pumpWidget(_testApp(setup: setup));
+        await tester.pump();
+        await tester.ensureVisible(find.byKey(key));
+        await tester.pump();
+        final spot = tester.getCenter(find.byKey(key));
+
+        await tester.tapAt(spot);
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.tapAt(spot);
+        await tester.pump();
+        expect(setup.retryCalls + setup.mobileCalls, 1, reason: 'first press');
+        expect(setup.cancelCalls, 0, reason: 'second press');
+
+        // Enter on the focused button is a press like any other.
+        Focus.of(
+          tester.element(
+            find.descendant(
+              of: find.byKey(signOutKey),
+              matching: find.byType(Text),
+            ),
+          ),
+        ).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        expect(setup.cancelCalls, 0, reason: 'keyboard');
+
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.ensureVisible(find.byKey(signOutKey));
+        await tester.pump();
+        await tester.tap(find.byKey(signOutKey));
+        expect(setup.cancelCalls, 1, reason: '600 ms later');
+      });
+    }
+  }
 }
