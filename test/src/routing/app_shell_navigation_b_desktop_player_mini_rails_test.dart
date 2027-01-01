@@ -1852,7 +1852,7 @@ void main() {
       PlaybackSnapshot playback = snActivePlayback,
     }) async {
       setAdaptiveTestViewport(tester, size);
-      // Docked is no longer a stored choice (1.6); the strip is pinned
+      // Docked is no longer a stored choice (2.0); the strip is pinned
       // in memory. The Floating card has its own group below (S2c phase 2).
       final container = snCreateContainerWithDatabase(
         overrides: [

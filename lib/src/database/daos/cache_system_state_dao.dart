@@ -11,11 +11,11 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
 
   static const int singletonId = 1;
 
-  /// Row holding the one-time "1.6 Home defaults applied" marker (value 1006).
+  /// Row holding the one-time "2.0 Home defaults applied" marker (value 1006).
   /// Nothing clears it: cache resets never touch this table.
   static const int homeDefaultsId = 2;
 
-  /// Row holding the one-time "1.6 Now Playing defaults applied" marker
+  /// Row holding the one-time "2.0 Now Playing defaults applied" marker
   /// (value 1006). Same lifetime as [homeDefaultsId].
   static const int npDefaultsId = 3;
 

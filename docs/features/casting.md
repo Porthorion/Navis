@@ -1,4 +1,4 @@
-# Casting (1.6, in progress)
+# Casting (2.0, in progress)
 
 Casting is behind the compile-time flag `NAVIS_CASTING`
 (`--dart-define=NAVIS_CASTING=true`, `AppConstants.castingEnabled`). It

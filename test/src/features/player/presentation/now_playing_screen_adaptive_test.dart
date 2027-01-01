@@ -3798,7 +3798,7 @@ void main() {
       expect(find.byType(NowPlayingUpNextPeek), findsNothing);
     }, skip: !sqliteAvailable);
 
-    // An unknown stored value falls back to the 1.6 default, Cover First.
+    // An unknown stored value falls back to the 2.0 default, Cover First.
     testWidgets('(h) stored "garbage" renders Cover First', (tester) async {
       await pump(tester, const Size(390, 844), layout: 'garbage');
       expect(band, findsOneWidget);

@@ -95,14 +95,14 @@ Official downloads are served from Porthorion's Cloudflare R2 storage (`download
 
 ### macOS status
 
-Each release has a notarized DMG and zip for macOS, linked from [navis.porthorion.com](https://navis.porthorion.com) (the Mac App Store is planned for 1.6). It plays and caches like the other desktop builds, with Now Playing and media keys, a Dock menu and a Controls menu, a sign-in saved in the login keychain, and self-update that restores the previous app if the new one does not start. Release builds also have the equalizer and Fast Seeking. Known limits:
+Each release has a notarized DMG and zip for macOS, linked from [navis.porthorion.com](https://navis.porthorion.com) (the Mac App Store is planned for 2.0). It plays and caches like the other desktop builds, with Now Playing and media keys, a Dock menu and a Controls menu, a sign-in saved in the login keychain, and self-update that restores the previous app if the new one does not start. Release builds also have the equalizer and Fast Seeking. Known limits:
 
 - Streaming needs a server that allows TLS 1.2 or lower: the macOS player backend cannot connect to a TLS 1.3-only server (sign-in still works).
 - Now Playing and the media keys only include Navis after it has played audio once in a launch (a macOS rule).
 - It is a universal build, but Intel Macs are untested: no Intel hardware was available. Feedback is welcome through [GitHub issues](https://github.com/Porthorion/Navis/issues).
 - Debug builds use AVFoundation instead of libmpv (unless `NAVIS_ENABLE_MEDIA_KIT_DEBUG=true`), so they have no equalizer or Fast Seeking.
 
-Open work is tracked in the [1.6 milestone](https://github.com/Porthorion/Navis/milestone/1).
+Open work is tracked in the [2.0 milestone](https://github.com/Porthorion/Navis/milestone/1).
 
 ### iOS status
 
@@ -112,10 +112,10 @@ The iOS build is not on the App Store yet; App Store distribution is coming soon
 - A download deleted in the Files app is dropped from your downloads at the next launch rather than downloaded again; remove downloads inside Navis.
 - On the narrowest phones (iPhone SE and mini) the Now Playing transport buttons stay at 40 pt.
 - Fast Seeking, notifications and background library sync are not available.
-- CarPlay, widgets and Live Activities, an output device button and share links are planned for 1.6.
+- CarPlay, widgets and Live Activities, an output device button and share links are planned for 2.0.
 - Siri plays music from your library ("Play a song, album, artist or playlist in Navis") from 1.5.3.
 
-Open work is tracked in the [1.6 milestone](https://github.com/Porthorion/Navis/milestone/1).
+Open work is tracked in the [2.0 milestone](https://github.com/Porthorion/Navis/milestone/1).
 
 ### Linux install script
 

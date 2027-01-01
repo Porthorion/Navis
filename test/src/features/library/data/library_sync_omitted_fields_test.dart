@@ -197,7 +197,7 @@ void main() {
     expect((await albumRow()).userRating, 4);
   });
 
-  // Since 1.6 the app can be used offline between an update and its rebuild.
+  // Since 2.0 the app can be used offline between an update and its rebuild.
   test('likes and ratings set offline survive a reset and rebuild', () async {
     serve(
       album([

@@ -380,7 +380,7 @@ void main() {
 
     // N5b flipped the coverFirst / upNext cases to per-form tests in
     // now_playing_desktop_stage_forms_test.dart; a value no form knows falls
-    // back to the 1.6 default, Cover First (cover centred, as in (f1) there).
+    // back to the 2.0 default, Cover First (cover centred, as in (f1) there).
     testWidgets('(f) stored "garbage" renders Cover First', (tester) async {
       await pump(tester, stage, layout: 'garbage', cast: true);
       expect(tester.takeException(), isNull);

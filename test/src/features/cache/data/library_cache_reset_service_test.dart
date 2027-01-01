@@ -59,6 +59,9 @@ void main() {
     ('1.4.3', 1004),
     ('1.4.99+10499', 1004),
     ('1.5.0', 1005),
+    ('1.5.7+10507', 1005),
+    // A 1.6 dev build: its version name is 1.6.0.
+    ('1.6.0+41634265', 1006),
     ('2.0.0', 2000),
   ]) {
     test('cache epoch for $version is $epoch', () {
@@ -613,7 +616,7 @@ void main() {
     expect(await dao.getVersion(id: CacheSystemStateDao.performanceTierId), 11);
   }, skip: !sqliteAvailable);
 
-  group('1.6 Home defaults', () {
+  group('2.0 Home defaults', () {
     const customOrder = '["recently_added","jump_back_in"]';
     const customHidden = '["quick_picks"]';
     const otherOrder = '["albums","artists"]';
@@ -834,7 +837,7 @@ void main() {
     }
   });
 
-  group('1.6 Now Playing defaults', () {
+  group('2.0 Now Playing defaults', () {
     CacheSystemUpgradeService serviceFor(NavisDatabase database) =>
         CacheSystemUpgradeService(
           database: database,

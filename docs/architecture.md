@@ -890,7 +890,7 @@ the switch. `DownloadedTabContent` (`downloaded_tab.dart`) lists
 `permanentCachedTracksProvider` joined with `downloadRelatedSongsProvider`
 and the song menu (Delete Download lives there); a download whose song is
 retained after leaving the server (`serverDeletedAt`) shows and plays like any
-other. 1.6 chrome: the page builds its own toolbar, like `RadioTabContent`:
+other. 2.0 chrome: the page builds its own toolbar, like `RadioTabContent`:
 `LibraryToolbar` on touch (rows on the fixed 16 inset) and `LibraryDesktopPage`
 (list capped at 1200 px) on desktop, with the search field, Play and Shuffle
 (`EntityActionBar`, icon circles on touch) as its actions. The always-on filter
@@ -1764,7 +1764,7 @@ target-selection rules.
     setting never touches the queue that is playing.
   - Schema 117 (`from116To117`, guarded by `_columnExists`) adds
     `app_settings.tablet_medium_sidebar` (boolean, default false), once the
-    Sidebar on medium screens setting. Retired in 1.6 (S1a): column kept,
+    Sidebar on medium screens setting. Retired in 2.0 (S1a): column kept,
     unread; 600-839 dp is always bottom tabs.
   - Schema 115 (`from114To115`, guarded by `_columnExists`) adds
     `app_settings.keep_title_version_visible` (boolean, default true): Settings >
@@ -2713,7 +2713,7 @@ captions, veils and theme brand roles (the latter compare raw RGB as before).
 SQL literals. `NavisShapeData.xl` owns panel radii, including desktop panels and
 anchored popovers; `NavisTokens` no longer duplicates that shape value.
 
-### Home rhythm (1.6)
+### Home rhythm (2.0)
 
 - **Groups:** `HomeSectionIds.groupOf` puts each section in one of five
   groups (pick up, discover, yours, browse, lately). `_HomeScreenState`
@@ -2812,7 +2812,7 @@ the cover-art shape setting.
   their weekly playlist instead.
 - **Info panel:** `_ShowcaseInfoPanel` under the carousel crossfades the
   title (tap to open), the artist, and a line such as "2023 • 12 songs".
-  Albums carry no reason line (1.6); ListenBrainz and Deezer playlists keep
+  Albums carry no reason line (2.0); ListenBrainz and Deezer playlists keep
   their source credit.
 - **Height is script-independent:** the panel is always three
   `_ShowcaseLine`s (artist line reserved even when empty), each a one-line
@@ -3454,7 +3454,7 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   phone bottom-nav shell) with `navBarStyle` `floating`, a `docked` choice draws
   `floating` and the option is disabled with the reason. Tablets, desktop and
   the side-strip layout have no such bar and draw Docked; a foldable switches
-  as its layout changes. Docked Compact left the choice in 1.6 (schema 130,
+  as its layout changes. Docked Compact left the choice in 2.0 (schema 130,
   `from129To130`, also rewrote the then-retired `docked` to `floating`: that
   migration is history, users re-pick Docked; `AppSettingsModel.
   miniPlayerStyleFromStored` and the Look decoder map a stored `dockedCompact`
@@ -3621,9 +3621,9 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 `AppSettings.nowPlayingLayout` (`now_playing_layout`; Appearance › Layout ›
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
 in `now_playing_screen.dart` maps `coverFirst` to Modern (named Cover First
-before 1.6; the stored id is unchanged), `upNext` to Up Next,
+before 2.0; the stored id is unchanged), `upNext` to Up Next,
 `classic` to Classic and every other value (garbage) to Modern, the default.
-The retired Just the Music (`justTheMusic`, removed in 1.6) is not in
+The retired Just the Music (`justTheMusic`, removed in 2.0) is not in
 `AppSettingsModel.nowPlayingLayouts`, so `SettingsRepository` reads a stored
 one as Modern (the stored row is untouched until the user picks a layout); a
 Look saved with it applies Modern (`AppearanceSnapshot.fromJson`). The desktop stage renders
@@ -4111,7 +4111,7 @@ therefore persists even if server art is added later.
 Neither iOS nor macOS is released yet; iOS status is in the [iOS testing playbook](platforms/ios-testing-playbook.md).
 Their native configuration floors are iOS 16 and macOS 12; Linux validation does
 not certify either runner. macOS status and open work are in the
-[1.6 milestone](https://github.com/Porthorion/Navis/milestone/1).
+[2.0 milestone](https://github.com/Porthorion/Navis/milestone/1).
 
 ## UI libraries and localization
 
@@ -4252,7 +4252,7 @@ to versioned onboarding when it is required; otherwise it opens Home. Ordinary
 settings updates must not refresh the router.
 
 The same gate (`cacheSystemUpgradeNeededProvider`) first runs
-`applyHomeDefaultsOnce`: `cache_system_state` row 2 is the one-time "1.6 Home
+`applyHomeDefaultsOnce`: `cache_system_state` row 2 is the one-time "2.0 Home
 defaults applied" marker (value 1006), independent of the epoch row 1 and
 untouched by every cache reset. With the marker absent, an install that has
 completed onboarding gets `home_section_order` and `home_sections_hidden`
@@ -6191,7 +6191,7 @@ Albums, Liked Songs, Your Artists, Browse by Genre, By Decade, Radio, Recently
 Added, Most Played, Recently Played, On This Day, then the hidden-by-default
 Recently Played Tracks and Frequent Albums. The ids `jump_back_in`,
 `quick_picks`, `your_artists`, `browse_by_genre`, `made_for_you`, `by_decade`,
-`radio` and `on_this_day` are new in 1.6 and are not hidden by default;
+`radio` and `on_this_day` are new in 2.0 and are not hidden by default;
 upgraders get each one next to its default neighbour.
 - **Page gate.** `HomeSectionIds.requiredPage` names the Library page a section
   needs (Your Artists: Artists, Browse by Genre: Genres, Radio: Radio). While that page is

@@ -5582,7 +5582,7 @@ class AppSettingsTableData extends DataClass
   final String cornerStyle;
 
   /// Now Playing background: tinted, artwork or plain. Default 'artwork'
-  /// (1.6; before that 'tinted', moved once by `applyNowPlayingDefaultsOnce`).
+  /// (2.0; before that 'tinted', moved once by `applyNowPlayingDefaultsOnce`).
   final String nowPlayingBackground;
 
   /// Legacy: 1.5.2 dev builds only (match_now_playing, album_color or theme).
@@ -5733,7 +5733,7 @@ class AppSettingsTableData extends DataClass
   /// When true on desktop, the navigation sidebar hides automatically. Default false.
   final bool desktopNavbarAutohide;
 
-  /// Retired in 1.6 (S1a): nothing reads or writes it; never reuse. Kept as a
+  /// Retired in 2.0 (S1a): nothing reads or writes it; never reuse. Kept as a
   /// compatibility column so upgraded databases keep their schema.
   final bool tabletMediumSidebar;
 
@@ -5825,14 +5825,14 @@ class AppSettingsTableData extends DataClass
   final bool castKeyNoteShown;
 
   /// Now Playing layout: 'classic', 'coverFirst' (Modern) or 'upNext' (Cover
-  /// with What's Next); a stored 'justTheMusic' (retired in 1.6) reads as
-  /// 'coverFirst'. Default 'coverFirst' (1.6; before that 'classic').
+  /// with What's Next); a stored 'justTheMusic' (retired in 2.0) reads as
+  /// 'coverFirst'. Default 'coverFirst' (2.0; before that 'classic').
   /// `from123To124` pins 'classic' for upgraders, then
   /// `applyNowPlayingDefaultsOnce` decides.
   final String nowPlayingLayout;
 
   /// Mini player style: 'floating' or 'compact'. Docked and Docked Compact
-  /// left the choice in 1.6: `from129To130` rewrote them to 'floating' and
+  /// left the choice in 2.0: `from129To130` rewrote them to 'floating' and
   /// 'compact', and a stored legacy key still reads that way. Default
   /// 'floating', for upgraders too.
   final String miniPlayerStyle;

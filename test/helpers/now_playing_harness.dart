@@ -40,7 +40,7 @@ ProviderContainer createNowPlayingContainer({
   bool plainSeekLine = true,
 }) {
   final database = createTestDatabase();
-  // These suites predate the 1.6 Cover First + Artwork defaults (TI1-a): pin
+  // These suites predate the 2.0 Cover First + Artwork defaults (TI1-a): pin
   // the old Classic + Tinted look and set the one-time mover's marker so the
   // shell cannot undo it. Drift runs queries in order, so this lands before
   // any query a test makes.

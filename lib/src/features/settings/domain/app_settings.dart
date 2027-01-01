@@ -486,13 +486,13 @@ class AppSettingsModel {
   final bool desktopNavbarAutohide;
 
   /// Now Playing layouts, default first: Modern (stored as `coverFirst`, its
-  /// name before 1.6), Classic, Cover with What's Next. Strings, not an enum,
+  /// name before 2.0), Classic, Cover with What's Next. Strings, not an enum,
   /// until a screen switches on them. The retired Just the Music
   /// (`justTheMusic`) is not listed, so a stored one reads as the default.
   static const nowPlayingLayouts = ['coverFirst', 'classic', 'upNext'];
 
   /// Mini player styles, default first. Docked Compact left the choice in
-  /// 1.6; [miniPlayerStyleFromStored] maps it.
+  /// 2.0; [miniPlayerStyleFromStored] maps it.
   static const miniPlayerStyles = ['floating', 'compact', 'docked'];
 
   /// A stored or Look mini player style: the retired `dockedCompact` reads as

@@ -1,6 +1,6 @@
 # iOS Testing Playbook
 
-This guide defines how to validate Navis on iOS. Testing is simulator-first; a physical iPhone is used only for what the simulator cannot answer (section 3), and the owner is told beforehand because the phone is borrowed. Open work is in the [1.6 milestone](https://github.com/Porthorion/Navis/milestone/1).
+This guide defines how to validate Navis on iOS. Testing is simulator-first; a physical iPhone is used only for what the simulator cannot answer (section 3), and the owner is told beforehand because the phone is borrowed. Open work is in the [2.0 milestone](https://github.com/Porthorion/Navis/milestone/1).
 
 ## 1) Host setup
 

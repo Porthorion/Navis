@@ -58,7 +58,7 @@ DART_DEFINE_ARGS=(
   "--dart-define=NAVIS_UPDATE_CHANNEL=dev"
   "--dart-define=NAVIS_SELF_UPDATE=true"
   "--dart-define=NAVIS_AGENT_DEBUG=true"
-  # Casting (#2) ships dark in stable until 1.6; dev builds carry it for testing.
+  # Casting (#2) ships dark in stable until 2.0; dev builds carry it for testing.
   "--dart-define=NAVIS_CASTING=true"
 )
 export NAVIS_SELF_UPDATE=true

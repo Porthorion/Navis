@@ -238,7 +238,7 @@ ProviderContainer snCreateContainerWithDatabase({
   return container;
 }
 
-/// Pins the pre-1.6 Now Playing look (Classic, Tinted) for fixtures and
+/// Pins the pre-2.0 Now Playing look (Classic, Tinted) for fixtures and
 /// goldens that predate the Cover First + Artwork defaults (TI1-a).
 Future<void> snPinClassicNowPlaying(ProviderContainer container) async {
   final dao = container.read(navisDatabaseProvider).appSettingsDao;

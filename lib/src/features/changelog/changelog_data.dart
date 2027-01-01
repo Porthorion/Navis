@@ -198,7 +198,7 @@ enum ChangelogHighlightIcon {
 /// All changelogs, newest first.
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
-    version: '1.6.0',
+    version: '2.0.0',
     highlights: [
       ChangelogHighlight(
         icon: ChangelogHighlightIcon.headphones,
@@ -708,7 +708,7 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Home sections return to the new default order once after updating '
-        'to 1.6; rearrange or hide them again in Settings, Home & Library.',
+        'to 2.0; rearrange or hide them again in Settings, Home & Library.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
