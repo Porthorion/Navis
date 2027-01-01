@@ -3463,6 +3463,7 @@ void main() {
       String? artist = longArtist,
       bool loading = false,
       bool desktop = true,
+      int albums = 1,
     }) async {
       await tester.pumpWidget(const SizedBox.shrink());
       setAdaptiveTestViewport(tester, Size(width, 1000));
@@ -3488,6 +3489,12 @@ void main() {
             songCount: 12,
             source: HomeRandomShowcaseSource.serverRandom,
           ),
+          if (albums > 1)
+            const HomeRandomShowcaseAlbum(
+              id: 'second',
+              name: 'Second',
+              source: HomeRandomShowcaseSource.serverRandom,
+            ),
         ],
       );
     }
@@ -3570,6 +3577,34 @@ void main() {
           );
         },
       );
+    }
+
+    for (final textScale in const <double>[1, 2]) {
+      testWidgets('the card page arrow stays level with the cover, text scale '
+          '$textScale', (tester) async {
+        await pump(
+          tester,
+          390,
+          theme: flatTheme(),
+          textScale: textScale,
+          albums: 2,
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          tester
+              .getCenter(
+                find.descendant(
+                  of: pager,
+                  matching: find.byIcon(Icons.chevron_right_rounded),
+                ),
+              )
+              .dy,
+          closeTo(
+            tester.getCenter(within(find.byType(CoverArtImage)).first).dy,
+            0.5,
+          ),
+        );
+      });
     }
 
     testWidgets('an album without an artist keeps the same height', (

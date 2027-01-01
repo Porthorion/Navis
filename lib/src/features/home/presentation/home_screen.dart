@@ -3244,9 +3244,15 @@ class _DesktopRandomAlbumsPagerState
                       _currentPage > 0)
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: _CarouselEdgeArrow(
-                        icon: Icons.chevron_left_rounded,
-                        onPressed: () => _animateToPage(_currentPage - 1),
+                      // Beside the cover, not the caption under it.
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: _CaptionedRandomAlbum.extraHeightOf(context),
+                        ),
+                        child: _CarouselEdgeArrow(
+                          icon: Icons.chevron_left_rounded,
+                          onPressed: () => _animateToPage(_currentPage - 1),
+                        ),
                       ),
                     ),
                   if (cardMode &&
@@ -3254,9 +3260,15 @@ class _DesktopRandomAlbumsPagerState
                       _currentPage < _displayedAlbums.length - 1)
                     Align(
                       alignment: Alignment.centerRight,
-                      child: _CarouselEdgeArrow(
-                        icon: Icons.chevron_right_rounded,
-                        onPressed: () => _animateToPage(_currentPage + 1),
+                      // Beside the cover, not the caption under it.
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: _CaptionedRandomAlbum.extraHeightOf(context),
+                        ),
+                        child: _CarouselEdgeArrow(
+                          icon: Icons.chevron_right_rounded,
+                          onPressed: () => _animateToPage(_currentPage + 1),
+                        ),
                       ),
                     ),
                 ],
@@ -4586,6 +4598,8 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
       child: child,
     );
     Widget tappable(Widget child) => InkWell(
+      // Not clipped by the card when the caption is below it.
+      borderRadius: radius,
       onTap: () => NavService.openAlbumDetail(
         context,
         ref,
