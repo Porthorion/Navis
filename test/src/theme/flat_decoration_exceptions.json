@@ -63,13 +63,13 @@
     "path": "lib/src/features/home/presentation/home_screen.dart",
     "kind": "ArtworkScrim",
     "name": "_DesktopRandomAlbumVisual.build",
-    "reason": "phase 2 of #1880"
+    "reason": "gated by flatArtworkText in the same widget"
   },
   {
     "path": "lib/src/features/home/presentation/home_screen.dart",
     "kind": "Shadow",
     "name": "_DesktopRandomAlbumVisual.build",
-    "reason": "phase 2 of #1880",
+    "reason": "gated by flatArtworkText in the same widget",
     "count": 2
   },
   {
@@ -89,7 +89,7 @@
     "path": "lib/src/features/home/presentation/home_screen.dart",
     "kind": "ArtworkScrim",
     "name": "_RandomAlbumsHeroCard._albumCard",
-    "reason": "phase 2 of #1880"
+    "reason": "gated by flatArtworkText in the same widget"
   },
   {
     "path": "lib/src/features/home/presentation/home_shelves.dart",

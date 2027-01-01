@@ -31,7 +31,9 @@ class _RandomHeroShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final heroHeight = _heroHeightFor(constraints.maxWidth);
+        final heroHeight =
+            _heroHeightFor(constraints.maxWidth) +
+            (desktopMode ? _CaptionedRandomAlbum.extraHeightOf(context) : 0);
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Column(
