@@ -1720,12 +1720,21 @@ void main() {
           addTearDown(container.dispose);
           const reason = RequiredLibraryRebuildReason.manualCacheReset;
           _mount(container, reason);
-          await drainMicrotasks(turns: 12);
+          RequiredLibraryRebuildState read() =>
+              container.read(requiredLibraryRebuildControllerProvider(reason));
+          // The check reads a real file: wait for its outcome, not for a time.
+          final waited = Stopwatch()..start();
+          while (waited.elapsed < const Duration(seconds: 10) &&
+              (expectFailure
+                  ? read().failure == null
+                  : database.damage.value == null)) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+          // The damaged connection still closes before the controller goes on,
+          // with nothing to await: give a wrong failure time to show up.
           await Future<void>.delayed(const Duration(milliseconds: 200));
 
-          final state = container.read(
-            requiredLibraryRebuildControllerProvider(reason),
-          );
+          final state = read();
           expect(
             state.failure,
             expectFailure
