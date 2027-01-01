@@ -672,7 +672,15 @@ The first current-client failure at startup or after being online keeps the
 state `checking`, without an offline notice, and schedules one retry after
 three seconds (`reachabilityQuickRetryIntervalProvider`). A second consecutive
 failure confirms `offline`; only then does `consecutiveFailureCount` start at
-one and the existing 30-second periodic retry begin. Connectivity
+one and the existing 30-second periodic retry begin. With a second address,
+nothing else may stand in for that confirmation: a transport failure or home
+re-check reported while the failing check runs, and a home timer that fires
+during the three-second wait, are served by the scheduled retry (a transport
+failure during the wait is ignored, the state not being `online`). The
+exception is a connectivity event while that first check runs: the check asked
+the old network, so its failure confirms nothing and a new first try starts at
+once. A retry or connectivity event after the failing check ended, and an
+address or session change at any time, also check at once. Connectivity
 notifications and manual retries preserve a confirmed outage and its retry
 count until a successful ping resets them. Pending results from a retired
 session or disposed controller are ignored.

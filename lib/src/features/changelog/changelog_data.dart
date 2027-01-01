@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'With two server addresses, a short connection blip no longer shows the app as offline.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Library setup now says when your server does not accept your password, instead of waiting for the server.',
         type: ChangelogEntryType.fix,
       ),
