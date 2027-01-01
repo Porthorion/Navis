@@ -2795,7 +2795,7 @@
   "aboutHelpLinksSection": "Help and Links",
   "aboutLicenses": "Open-Source Licenses",
   "aboutLicensesSub": "Navis is GPL v3.0 or later. Third-party licenses.",
-  "licensesLead": "© 2026 Porthorion. Packages with the same license text are grouped together.",
+  "licensesLead": "© 2026 Khalifa (Porthorion). Packages with the same license text are grouped together.",
   "licensesPackageCount": "{count, plural, =1{1 package} other{{count} packages}}",
   "@licensesPackageCount": {
     "placeholders": {

@@ -103,7 +103,7 @@ void main() {
     final launcher = FakeUrlLauncher.install();
     await pump(tester);
 
-    expect(find.textContaining('© 2026 Porthorion'), findsOneWidget);
+    expect(find.textContaining('© 2026 Khalifa (Porthorion)'), findsOneWidget);
     expect(find.text('GNU GPL v3.0 or later'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('licenses-navis')));
     await tester.pumpAndSettle();

@@ -68,7 +68,7 @@ To rebuild or update:
 
 Windows executable metadata and the Inno installer identify Porthorion as the
 publisher. The installer links support and publisher information to
-`https://navis.porthorion.com` and includes the 2026 Porthorion copyright.
+`https://navis.porthorion.com` and includes the 2026 Khalifa (Porthorion) copyright.
 
 ## Rust crate licence notices
 

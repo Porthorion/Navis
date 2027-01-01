@@ -5866,7 +5866,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get licensesLead =>
-      '© 2026 Porthorion. Packages with the same license text are grouped together.';
+      '© 2026 Khalifa (Porthorion). Packages with the same license text are grouped together.';
 
   @override
   String licensesPackageCount(int count) {

@@ -9168,7 +9168,7 @@ abstract class AppLocalizations {
   /// No description provided for @licensesLead.
   ///
   /// In en, this message translates to:
-  /// **'© 2026 Porthorion. Packages with the same license text are grouped together.'**
+  /// **'© 2026 Khalifa (Porthorion). Packages with the same license text are grouped together.'**
   String get licensesLead;
 
   /// No description provided for @licensesPackageCount.

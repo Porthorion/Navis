@@ -131,11 +131,11 @@ Symptoms:
 - `Unable to bind to AudioService. Please ensure you have declared a <service> element`
 
 Checklist:
-1. Confirm `/Users/khalifaalzarooni/Documents/forgejo_projects/Navis/android/app/src/main/AndroidManifest.xml` includes:
+1. Confirm `android/app/src/main/AndroidManifest.xml` includes:
    - `com.ryanheise.audioservice.NavisAudioService` `<service>` declaration
    - `com.ryanheise.audioservice.MediaButtonReceiver` `<receiver>` declaration
    - `WAKE_LOCK`, `FOREGROUND_SERVICE`, and `FOREGROUND_SERVICE_MEDIA_PLAYBACK` permissions
-2. Confirm `/Users/khalifaalzarooni/Documents/forgejo_projects/Navis/android/app/src/main/kotlin/com/navis/app/navis/MainActivity.kt` extends `AudioServiceActivity`.
+2. Confirm `android/app/src/main/kotlin/com/navis/app/navis/MainActivity.kt` extends `AudioServiceActivity`.
 3. Run a full clean install (required after manifest/plugin changes):
 
 ```bash
@@ -265,8 +265,8 @@ Use this quick matrix to classify failures:
   A cleartext error naming a non-loopback host means a source bypassed the
   proxy; the policy is deliberately not relaxed (#847).
 - Checks:
-  - confirm `/Users/khalifaalzarooni/Documents/forgejo_projects/Navis/android/app/src/main/res/xml/network_security_config.xml` allows loopback only (`127.0.0.1`, `localhost`).
-  - confirm `/Users/khalifaalzarooni/Documents/forgejo_projects/Navis/android/app/src/main/AndroidManifest.xml` references that network security config.
+  - confirm `android/app/src/main/res/xml/network_security_config.xml` allows loopback only (`127.0.0.1`, `localhost`).
+  - confirm `android/app/src/main/AndroidManifest.xml` references that network security config.
 5. Slow or failed seek in an uncached or transcoded song:
 - Symptoms: the seek bar holds the target for a long time, or the seek reports
   that the position could not be reached, mostly on first plays over a slow or
