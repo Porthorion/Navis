@@ -8551,8 +8551,11 @@ collaborators does not read locale settings or open the database for localizatio
    detail rows, Artist Top Tracks, weekly playlists and Downloads. Liked lists
    keep their own `shouldQueueLikedPlayback` rule (Album Queue and Liked
    Queue), and Play, Shuffle, search results and the song context menu's
-   "Play now" keep their own behaviour. Downloads "Play now" follows Album
-   Queue, like its row taps.
+   "Play now" keep their own behaviour. The liked queue on Home and in Library
+   is exactly the liked songs, in `likedSongsProvider` order (narrowed by
+   Downloaded only and the Library type filter); songs of liked albums are not
+   added. Home loads that list with the section, not at the tap. Downloads
+   "Play now" follows Album Queue, like its row taps.
 9. With **Background Sync Only on Unmetered Networks** enabled and no broad
    mobile-data grant, fresh metered automation is a hard probe: one conditional
    `getIndexes` request with retries disabled. Turning that setting off permits

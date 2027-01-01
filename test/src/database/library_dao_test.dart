@@ -13,6 +13,34 @@ import '../../helpers/test_database.dart';
 
 void main() {
   group('LibraryDao', () {
+    test('songs liked in the same second keep one order', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      // Inserted out of id order, so neither insert order nor index order
+      // happens to be the expected one.
+      final tied = <String>[for (var i = 0; i < 12; i++) 'id${(i * 5) % 12}'];
+      await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+        for (final id in tied)
+          SongsTableCompanion.insert(
+            id: id,
+            title: id,
+            starred: Value(DateTime.utc(2026, 9, 1)),
+          ),
+        SongsTableCompanion.insert(
+          id: 'z-newer',
+          title: 'Newer',
+          starred: Value(DateTime.utc(2026, 9, 2)),
+        ),
+      ]);
+      final expected = <String>['z-newer', ...tied..sort()];
+
+      final all = await database.libraryDao.watchAllStarredSongs().first;
+      final rows = await database.libraryDao.watchStarredSongs(limit: 5).first;
+
+      expect(all.map((song) => song.id), expected);
+      expect(rows.map((song) => song.id), expected.take(5));
+    });
+
     late NavisDatabase database;
 
     setUp(() {
@@ -675,65 +703,6 @@ void main() {
 
       expect(await database.libraryDao.countArtists(), 0);
     }, skip: !sqliteAvailable);
-
-    test(
-      'watchSongsFromLikedAlbums returns liked album tracks in stable order',
-      () async {
-        await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
-          AlbumsTableCompanion.insert(
-            id: 'liked-album-newer',
-            name: 'Newest Album',
-            starred: Value(DateTime(2024, 2, 1)),
-          ),
-          AlbumsTableCompanion.insert(
-            id: 'liked-album-older',
-            name: 'Older Album',
-            starred: Value(DateTime(2024, 1, 1)),
-          ),
-          AlbumsTableCompanion.insert(
-            id: 'unliked-album',
-            name: 'Unliked Album',
-          ),
-        ]);
-
-        await database.libraryDao.upsertSongs(<SongsTableCompanion>[
-          SongsTableCompanion.insert(
-            id: 'newer-track-2',
-            title: 'Track 2',
-            albumId: const Value('liked-album-newer'),
-            track: const Value(2),
-          ),
-          SongsTableCompanion.insert(
-            id: 'newer-track-1',
-            title: 'Track 1',
-            albumId: const Value('liked-album-newer'),
-            track: const Value(1),
-          ),
-          SongsTableCompanion.insert(
-            id: 'older-track-1',
-            title: 'Track 1',
-            albumId: const Value('liked-album-older'),
-            track: const Value(1),
-          ),
-          SongsTableCompanion.insert(
-            id: 'unliked-track-1',
-            title: 'Track 1',
-            albumId: const Value('unliked-album'),
-            track: const Value(1),
-          ),
-        ]);
-
-        final songs = await database.libraryDao
-            .watchSongsFromLikedAlbums()
-            .first;
-        expect(songs.map((song) => song.id), <String>[
-          'newer-track-1',
-          'newer-track-2',
-          'older-track-1',
-        ]);
-      },
-      skip: !sqliteAvailable,
-    );
 
     test(
       'album detail without created preserves Recently Added server ordering',

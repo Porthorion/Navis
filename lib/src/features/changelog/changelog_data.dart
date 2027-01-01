@@ -202,6 +202,10 @@ const List<ChangelogVersion> changelogs = [
     summary: 'Navis 1.5.7 is a small release with fixes for playlists and liked songs.',
     entries: [
       ChangelogEntry(
+        'Playing your liked songs now queues only those songs, not every song from your liked albums.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A song you drag to a new place in a server playlist now stays there, instead of jumping back until your server has answered.',
         type: ChangelogEntryType.fix,
       ),
