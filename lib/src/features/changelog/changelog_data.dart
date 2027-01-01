@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'After a server rebuild, likes on songs that are on two albums now follow their own album by themselves.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Covers from a former server no longer show after you sign in to another one.',
         type: ChangelogEntryType.fix,
       ),

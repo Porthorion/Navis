@@ -11173,11 +11173,18 @@ contract.
   like the ASCII ones. A `singleCopy` claim never contests a stronger claim on
   the same candidate. Two hard rules: contradictory
   non-empty MBIDs prohibit metadata-only matching, and ambiguity never merges
-  regardless of page order. Matched claims buffer during canonical paging and
+  regardless of page order. One recording MBID is often on several albums
+  (#1832): among several old rows with it, the one on the same album (then the
+  same track and disc) matches, and a recording MBID alone never matches rows
+  whose title, album and length are all known and all differ (metadata may
+  still match another old row; otherwise it is a review entry). Matched claims buffer during canonical paging and
   apply at `finalize()` only after the complete replacement set is observed:
   a candidate contended for by several canonical rows is ambiguous for every
   claimant, and a same-identity claim keeps precedence over contested weaker
-  claims (targeted hydration finalizes per album batch; promotion finalizes
+  claims. Failing that, the only claim from the candidate's own album wins and
+  the other claimants (the song's copies on other albums) add no review entry;
+  nor does a recording-MBID ambiguity whose candidates were all claimed
+  (targeted hydration finalizes per album batch; promotion finalizes
   across the full candidate set). Candidate sets include retained confirmed-missing
   rows so a later scan can relink them. Rows a promotion itself preserves or
   retains (downloads of a rebuilt album) get a second pass in the same

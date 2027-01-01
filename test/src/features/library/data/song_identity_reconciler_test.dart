@@ -1251,6 +1251,243 @@ void main() {
       );
     }, skip: !sqliteAvailable);
   });
+
+  group('one recording id on several albums (#1832)', () {
+    SongsTableData old(
+      String id, {
+      String title = 'Hit',
+      String album = 'Original',
+      int? duration = 180,
+      int? track = 1,
+      int? disc = 1,
+      String? mbid = 'm',
+    }) => _song(
+      id: id,
+      provisional: true,
+      title: title,
+      album: album,
+      duration: duration,
+      track: track,
+      disc: disc,
+      recordingMbid: mbid,
+    );
+    SongsTableData fresh(
+      String id, {
+      String title = 'Hit',
+      String album = 'Original',
+      int? duration = 180,
+      int? track = 1,
+      int? disc = 1,
+      String? mbid = 'm',
+    }) => old(
+      id,
+      title: title,
+      album: album,
+      duration: duration,
+      track: track,
+      disc: disc,
+      mbid: mbid,
+    ).copyWith(isProvisional: false);
+
+    Future<SongIdentityReconciliationSummary> relink(
+      List<SongsTableData> olds,
+      List<List<SongsTableData>> pages,
+    ) async {
+      for (final song in [...olds, ...pages.expand((page) => page)]) {
+        await database.into(database.songsTable).insert(song);
+      }
+      final session = reconciler.startSession(provisionalSongs: olds);
+      for (final page in pages) {
+        await session.reconcile(page);
+      }
+      await session.finalize();
+      return session.summary;
+    }
+
+    Map<String, String> aliases(SongIdentityReconciliationSummary summary) => {
+      for (final a in summary.aliases) a.oldSongId: a.canonicalSongId,
+    };
+    List<String> cases(SongIdentityReconciliationSummary summary) {
+      expect(summary.ambiguousMatchCount, summary.ambiguousCases.length);
+      return [
+        for (final c in summary.ambiguousCases)
+          '${c.canonicalSongId}<-${c.candidateIds.join(',')}',
+      ]..sort();
+    }
+
+    final newA = fresh('A');
+    final newC = fresh('C', album: 'Compilation');
+    final orders = <String, List<List<SongsTableData>>>{
+      'A C': [
+        [newA, newC],
+      ],
+      'C A': [
+        [newC, newA],
+      ],
+      'A | C': [
+        [newA],
+        [newC],
+      ],
+      'C | A': [
+        [newC],
+        [newA],
+      ],
+    };
+    for (final MapEntry(key: order, value: pages) in orders.entries) {
+      test('two old copies each find their own album, $order', () async {
+        final summary = await relink([
+          old('a'),
+          old('c', album: 'Compilation'),
+        ], pages);
+
+        expect(aliases(summary), {'a': 'A', 'c': 'C'});
+        expect(cases(summary), isEmpty);
+      }, skip: !sqliteAvailable);
+
+      test('one old copy goes to its own album, $order', () async {
+        final summary = await relink([old('a')], pages);
+
+        expect(aliases(summary), {'a': 'A'});
+        expect(cases(summary), isEmpty);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('track and disc tell two copies on one album apart', () async {
+      final summary = await relink(
+        [old('a1'), old('a2', track: 2)],
+        [
+          [fresh('A2', track: 2), fresh('A1')],
+        ],
+      );
+
+      expect(aliases(summary), {'a1': 'A1', 'a2': 'A2'});
+      expect(cases(summary), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'two copies on one album without track numbers stay a review',
+      () async {
+        final summary = await relink(
+          [
+            old('a1', track: null, disc: null),
+            old('a2', track: null, disc: null),
+          ],
+          [
+            [fresh('A', track: null, disc: null)],
+          ],
+        );
+
+        expect(aliases(summary), isEmpty);
+        expect(cases(summary), ['A<-a1,a2']);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a third copy is no review once both old rows are claimed', () async {
+      final summary = await relink(
+        [old('a'), old('c', album: 'Compilation')],
+        [
+          [fresh('N', album: 'Other'), newA, newC],
+        ],
+      );
+
+      expect(aliases(summary), {'a': 'A', 'c': 'C'});
+      expect(cases(summary), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a third copy stays a review while an old row is unclaimed', () async {
+      final summary = await relink(
+        [old('a'), old('c', album: 'Compilation')],
+        [
+          [fresh('N', album: 'Other'), newA],
+        ],
+      );
+
+      expect(aliases(summary), {'a': 'A'});
+      expect(cases(summary), ['N<-a,c']);
+    }, skip: !sqliteAvailable);
+
+    test('the exact match on the own album beats another album', () async {
+      final summary = await relink(
+        [old('a')],
+        [
+          [fresh('C', album: 'Compilation'), fresh('A', mbid: null)],
+        ],
+      );
+
+      expect(aliases(summary), {'a': 'A'});
+      expect(cases(summary), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('another title, album and length is a review, not a match', () async {
+      final summary = await relink(
+        [old('s')],
+        [
+          [fresh('t', title: 'Hit (Live)', album: 'Other', duration: 400)],
+        ],
+      );
+
+      expect(aliases(summary), isEmpty);
+      expect(cases(summary), ['t<-s']);
+    }, skip: !sqliteAvailable);
+
+    test('such a song never counts next to a good candidate', () async {
+      final summary = await relink(
+        [old('a'), old('w', title: 'Else', album: 'Wrong', duration: 400)],
+        [
+          [newA],
+        ],
+      );
+
+      expect(aliases(summary), {'a': 'A'});
+      expect(cases(summary), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a wrongly tagged song still finds its own old row', () async {
+      final summary = await relink(
+        [
+          old('s'),
+          old('o', title: 'Else', album: 'Other', duration: 400, mbid: null),
+        ],
+        [
+          [fresh('t', title: 'Else', album: 'Other', duration: 400)],
+        ],
+      );
+
+      expect(aliases(summary), {'o': 't'});
+      expect(cases(summary), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    final oneAgrees = <String, SongsTableData>{
+      'title': fresh('t', album: 'Other', duration: 400),
+      'album': fresh('t', title: 'Hit (Live)', duration: 400),
+      'length': fresh('t', title: 'Hit (Live)', album: 'Other'),
+      'unknown length': fresh(
+        't',
+        title: 'Hit (Live)',
+        album: 'Other',
+        duration: null,
+      ),
+      'unknown album': fresh(
+        't',
+        title: 'Hit (Live)',
+        album: '',
+        duration: 400,
+      ),
+    };
+    for (final MapEntry(key: agrees, value: song) in oneAgrees.entries) {
+      test('the recording id still matches with the same $agrees', () async {
+        final summary = await relink(
+          [old('s')],
+          [
+            [song],
+          ],
+        );
+
+        expect(aliases(summary), {'s': 't'});
+      }, skip: !sqliteAvailable);
+    }
+  });
 }
 
 SongsTableData _song({

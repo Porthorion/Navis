@@ -212,12 +212,37 @@ class SongIdentityReconciler {
   /// library file by a few seconds.
   bool _durationsCompatible(SongsTableData canonical, SongsTableData other) {
     final gap = (other.duration! - canonical.duration!).abs();
-    final samePosition =
-        canonical.track != null &&
-        canonical.track == other.track &&
-        canonical.discNumber != null &&
-        canonical.discNumber == other.discNumber;
-    return gap <= 3 || (samePosition && gap <= canonical.duration! * 0.02);
+    return gap <= 3 ||
+        (_samePosition(canonical, other) && gap <= canonical.duration! * 0.02);
+  }
+
+  /// Track and disc numbers present on both sides and equal.
+  bool _samePosition(SongsTableData a, SongsTableData b) =>
+      a.track != null &&
+      a.track == b.track &&
+      a.discNumber != null &&
+      a.discNumber == b.discNumber;
+
+  bool _sameAlbum(SongsTableData a, SongsTableData b) {
+    final album = _normalizeIdentityMetadata(a.albumName ?? '');
+    return album.isNotEmpty &&
+        album == _normalizeIdentityMetadata(b.albumName ?? '');
+  }
+
+  /// Title, album and length are all known on both sides and all disagree: a
+  /// shared recording MBID is then more likely a wrong tag than the same song.
+  bool _contradicts(SongsTableData canonical, SongsTableData other) {
+    bool differ(String? a, String? b) {
+      final left = _normalizeIdentityMetadata(a ?? '');
+      final right = _normalizeIdentityMetadata(b ?? '');
+      return left.isNotEmpty && right.isNotEmpty && left != right;
+    }
+
+    return differ(canonical.title, other.title) &&
+        differ(canonical.albumName, other.albumName) &&
+        canonical.duration != null &&
+        other.duration != null &&
+        !_durationsCompatible(canonical, other);
   }
 
   bool _positionsCompatible(int? canonical, int? provisional) {
@@ -252,14 +277,13 @@ class SongIdentityReconciliationSession {
   final List<SongIdentityAmbiguous> _ambiguousCases = <SongIdentityAmbiguous>[];
   final List<_ClaimDecision> _claims = <_ClaimDecision>[];
   var _canonicalized = 0;
-  var _ambiguous = 0;
   var _restoredLikes = 0;
 
   SongIdentityReconciliationSummary get summary =>
       SongIdentityReconciliationSummary(
         aliases: List<SongIdentityAlias>.unmodifiable(_aliases),
         canonicalizedSongCount: _canonicalized,
-        ambiguousMatchCount: _ambiguous,
+        ambiguousMatchCount: _ambiguousCases.length,
         retainedProvisionalCount: _index.remainingCount,
         restoredLikeCount: _restoredLikes,
         ambiguousCases: List<SongIdentityAmbiguous>.unmodifiable(
@@ -280,7 +304,6 @@ class SongIdentityReconciliationSession {
             ),
           );
         case SongIdentityAmbiguous():
-          _ambiguous++;
           _ambiguousCases.add(result);
         case SongIdentityUnmatched():
           break;
@@ -296,8 +319,12 @@ class SongIdentityReconciliationSession {
   /// set, so every claimant becomes a review case and nothing is remapped.
   /// A same-identity claim is authoritative evidence that the provisional row
   /// belongs to that canonical song and keeps precedence over contested
-  /// weaker claims.
+  /// weaker claims. Failing that, the only claim from the candidate's own
+  /// album wins, and the other claimants are further copies of the song on
+  /// other albums: no review entry. An ambiguity seen while streaming on a
+  /// recording MBID is dropped once all its candidates are claimed.
   Future<void> finalize() async {
+    final streamed = _ambiguousCases.toSet();
     final claimsByCandidate = <String, List<_ClaimDecision>>{};
     for (final claim in _claims) {
       claimsByCandidate.putIfAbsent(claim.provisional.id, () => []).add(claim);
@@ -325,6 +352,17 @@ class SongIdentityReconciliationSession {
       final sameIdClaim = sameIdClaims.length == 1 ? sameIdClaims.single : null;
       if (sameIdClaim != null) {
         await _applyDecision(sameIdClaim);
+      } else {
+        final ownAlbum = claims
+            .where(
+              (claim) =>
+                  _reconciler._sameAlbum(claim.canonical, claim.provisional),
+            )
+            .toList(growable: false);
+        if (ownAlbum.length == 1) {
+          await _applyDecision(ownAlbum.single);
+          continue;
+        }
       }
       for (final claim in claims) {
         if (identical(claim, sameIdClaim)) {
@@ -334,6 +372,12 @@ class SongIdentityReconciliationSession {
       }
     }
     _claims.clear();
+    _ambiguousCases.removeWhere(
+      (found) =>
+          streamed.contains(found) &&
+          found.reason == SongIdentityMatchReason.recordingMbid &&
+          !found.candidateIds.any(_index.isUnclaimed),
+    );
   }
 
   Future<void> _applyDecision(_ClaimDecision decision) async {
@@ -363,7 +407,6 @@ class SongIdentityReconciliationSession {
   }
 
   void _recordContestedClaim(_ClaimDecision claim) {
-    _ambiguous++;
     _ambiguousCases.add(
       SongIdentityAmbiguous(
         candidateCount: 1,
@@ -430,24 +473,71 @@ class _ProvisionalIdentityIndex {
         reason: SongIdentityMatchReason.sameId,
       );
     }
+    SongIdentityAmbiguous? contradicted;
     final mbid = normalizeMusicBrainzId(canonicalSong.recordingMbid);
     if (mbid != null) {
-      final matches = _active(_byMbid[mbid], canonicalSong);
-      if (matches.length == 1) {
+      final candidates = _active(_byMbid[mbid], canonicalSong);
+      final matches = candidates
+          .where((song) => !_reconciler._contradicts(canonicalSong, song))
+          .toList(growable: false);
+      final own = _onOwnAlbum(canonicalSong, matches);
+      if (own.length == 1) {
         return SongIdentityMatched(
-          provisionalSong: matches.single,
+          provisionalSong: own.single,
           reason: SongIdentityMatchReason.recordingMbid,
         );
       }
       if (matches.length > 1) {
-        return SongIdentityAmbiguous(
-          candidateCount: matches.length,
-          reason: SongIdentityMatchReason.recordingMbid,
-          canonicalSongId: canonicalSong.id,
-          candidateIds: matches.map((song) => song.id).toList(growable: false),
+        return _ambiguousAmong(
+          canonicalSong,
+          matches,
+          SongIdentityMatchReason.recordingMbid,
+        );
+      }
+      if (matches.isEmpty && candidates.isNotEmpty) {
+        contradicted = _ambiguousAmong(
+          canonicalSong,
+          candidates,
+          SongIdentityMatchReason.recordingMbid,
         );
       }
     }
+    // A wrongly tagged song may still have its own old row by metadata.
+    final result = _matchMetadata(canonicalSong);
+    return result is SongIdentityUnmatched ? contradicted ?? result : result;
+  }
+
+  /// Several copies of one recording: the one on the same album, then at the
+  /// same track and disc.
+  List<SongsTableData> _onOwnAlbum(
+    SongsTableData canonical,
+    List<SongsTableData> copies,
+  ) {
+    if (copies.length < 2) {
+      return copies;
+    }
+    final sameAlbum = copies
+        .where((song) => _reconciler._sameAlbum(canonical, song))
+        .toList(growable: false);
+    return sameAlbum.length < 2
+        ? sameAlbum
+        : sameAlbum
+              .where((song) => _reconciler._samePosition(canonical, song))
+              .toList(growable: false);
+  }
+
+  SongIdentityAmbiguous _ambiguousAmong(
+    SongsTableData canonical,
+    List<SongsTableData> candidates,
+    SongIdentityMatchReason reason,
+  ) => SongIdentityAmbiguous(
+    candidateCount: candidates.length,
+    reason: reason,
+    canonicalSongId: canonical.id,
+    candidateIds: candidates.map((song) => song.id).toList(growable: false),
+  );
+
+  SongIdentityMatchResult _matchMetadata(SongsTableData canonicalSong) {
     if (canonicalSong.duration == null) {
       return const SongIdentityUnmatched();
     }
@@ -481,11 +571,10 @@ class _ProvisionalIdentityIndex {
       );
     }
     if (matches.length > 1) {
-      return SongIdentityAmbiguous(
-        candidateCount: matches.length,
-        reason: SongIdentityMatchReason.exactMetadata,
-        canonicalSongId: canonicalSong.id,
-        candidateIds: matches.map((song) => song.id).toList(growable: false),
+      return _ambiguousAmong(
+        canonicalSong,
+        matches,
+        SongIdentityMatchReason.exactMetadata,
       );
     }
     return _matchSingleCopy(canonicalSong);
@@ -522,6 +611,8 @@ class _ProvisionalIdentityIndex {
     }
     return const SongIdentityUnmatched();
   }
+
+  bool isUnclaimed(String id) => _remaining.containsKey(id);
 
   void remove(SongsTableData song) {
     _remaining.remove(song.id);

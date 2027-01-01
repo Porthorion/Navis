@@ -1133,4 +1133,106 @@ void resetKeepsTests() {
     expect(state.candidateStatus, isNull);
     expect((await song('old-0'))!.serverDeletedAt, isNotNull);
   });
+
+  // #1832: one recording on the album and on a compilation, new ids.
+  Song hit(String id, String albumId, String name, {bool liked = false}) =>
+      _song(
+        id,
+        albumId,
+        liked: liked,
+        mbid: 'm',
+      ).copyWith(title: 'Hit', album: name);
+  Album original(String id, {bool liked = false}) =>
+      _album('a', [hit(id, 'a', 'Original', liked: liked)], name: 'Original');
+  Album hits(String id, {bool liked = false}) => _album('b', [
+    hit(id, 'b', 'Greatest Hits', liked: liked),
+  ], name: 'Greatest Hits');
+
+  Future<void> download(String id) => database
+      .into(database.cachedTracksTable)
+      .insert(
+        CachedTracksTableCompanion.insert(
+          songId: id,
+          filePath: '/nowhere/$id.mp3',
+          fileSize: 5,
+          format: 'mp3',
+          lastAccessedAt: _likedAt,
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+        ),
+      );
+  Future<List<String>> downloads() async => [
+    for (final r in await database.select(database.cachedTracksTable).get())
+      '${r.filePath} ${r.songId}',
+  ]..sort();
+
+  test('likes on two albums follow their own album', () async {
+    server([original('old-a', liked: true), hits('old-b', liked: true)]);
+    await run();
+    await starredSync();
+
+    server([original('new-a'), hits('new-b')]);
+    await run();
+
+    expect(await database.songIdentityDao.getAliasesFor(['old-a', 'old-b']), {
+      'old-a': 'new-a',
+      'old-b': 'new-b',
+    });
+    expect(await entries(), isEmpty);
+    expect((await song('new-a'))!.starred, isNotNull);
+    expect((await song('new-b'))!.starred, isNotNull);
+  });
+
+  test('downloads on two albums follow their own album', () async {
+    server([original('old-a', liked: true), hits('old-b', liked: true)]);
+    await run();
+    await starredSync();
+    await download('old-a');
+    await download('old-b');
+
+    server([original('new-a'), hits('new-b')]);
+    await run();
+    // With downloads the old rows are matched by the sync after.
+    await run();
+
+    expect(await downloads(), [
+      '/nowhere/old-a.mp3 new-a',
+      '/nowhere/old-b.mp3 new-b',
+    ]);
+    expect(await entries(), isEmpty);
+  });
+
+  test('a like from one album goes to that album', () async {
+    server([original('old-a', liked: true)]);
+    await run();
+    await starredSync();
+
+    server([original('new-a'), hits('new-b')]);
+    await run();
+
+    expect(await database.songIdentityDao.getAliasesFor(['old-a']), {
+      'old-a': 'new-a',
+    });
+    expect(await entries(), isEmpty);
+    expect((await song('new-a'))!.starred, isNotNull);
+    expect((await song('new-b'))!.starred, isNull);
+  });
+
+  test('a recording id on an unrelated song moves no like', () async {
+    server([original('s', liked: true)]);
+    await run();
+    await starredSync();
+
+    server([
+      _album('z', [
+        _song('t', 'z', mbid: 'm').copyWith(title: 'Other', duration: 400),
+      ]),
+    ]);
+    await run();
+    await run();
+
+    expect(await database.songIdentityDao.getAliasesFor(['s']), isEmpty);
+    expect((await song('t'))!.starred, isNull);
+    expect(await entries(), ['song s ambiguousMatch pending']);
+  });
 }
