@@ -3,6 +3,9 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/theme/navis_theme.dart';
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
+import 'package:navis/src/common_widgets/artwork_scrim.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/deezer_models.dart';
@@ -441,6 +444,63 @@ void main() {
       expect(bar.foregroundColor, isNull);
       expect(bar.systemOverlayStyle, isNull);
     });
+
+    for (final size in const <Size>[Size(390, 800), Size(1400, 900)]) {
+      testWidgets('Flat text over artwork drops the hero text shadows and '
+          'keeps the name readable at ${size.width} (#1880)', (tester) async {
+        const url = 'https://img.example/artist.jpg';
+        final header = find.byKey(
+          const ValueKey<String>('artist-header-image:$url'),
+        );
+        List<Shadow> shadows() => <Shadow>[
+          for (final text in tester.widgetList<Text>(
+            find.descendant(of: header, matching: find.byType(Text)),
+          ))
+            ...?text.style?.shadows,
+        ];
+        Future<void> pumpWith(FlatAreas? areas) async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await _pump(
+            tester,
+            size: size,
+            photoUrl: url,
+            theme: areas == null
+                ? null
+                : buildDarkTheme(Colors.teal, flat: true, flatAreas: areas),
+          );
+        }
+
+        await pumpWith(null);
+        final before = shadows();
+        expect(before, hasLength(greaterThanOrEqualTo(2)));
+        await pumpWith(const FlatAreas(artworkText: false));
+        expect(shadows(), before);
+        await pumpWith(const FlatAreas());
+        expect(shadows(), isEmpty);
+
+        // The scrim alone, over a white photo, where the name starts: 3:1
+        // for large text.
+        final scrim = tester.widget<ArtworkScrim>(
+          find.descendant(of: header, matching: find.byType(ArtworkScrim)),
+        );
+        final page = tester.getRect(header);
+        final name = tester.getRect(
+          find.descendant(of: header, matching: find.text('Artist 1')),
+        );
+        final t = (name.top - page.top) / page.height;
+        final mid = scrim.stops![1];
+        final alpha = scrim.alphas[2] / 255 * ((t - mid) / (1 - mid));
+        final under = Color.alphaBlend(
+          Colors.black.withValues(alpha: alpha.clamp(0, 1)),
+          Colors.white,
+        );
+        expect(
+          1.05 / (under.computeLuminance() + 0.05),
+          greaterThanOrEqualTo(3),
+          reason: 'name top at $t of ${page.height}, scrim alpha $alpha',
+        );
+      });
+    }
 
     testWidgets('a photo header gets light ink until it scrolls away', (
       tester,

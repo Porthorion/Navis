@@ -128,13 +128,6 @@
     "reason": "stays: the scrim keeps white text readable over the portrait"
   },
   {
-    "path": "lib/src/features/library/presentation/artist_detail_screen.dart",
-    "kind": "Shadow",
-    "name": "_ArtistImageHeader.build",
-    "reason": "phase 2 of #1880",
-    "count": 3
-  },
-  {
     "path": "lib/src/features/library/presentation/ranked_virtual_playlist_content.dart",
     "kind": "LinearGradient",
     "name": "RankedVirtualPlaylistContent.build",

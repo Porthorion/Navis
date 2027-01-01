@@ -1258,16 +1258,20 @@ class _ArtistImageHeader extends ConsumerWidget {
                                     letterSpacing: -1,
                                     height: 1.05,
                                     fontSize: _artistNameFontSize,
-                                    shadows: const <Shadow>[
-                                      Shadow(
-                                        blurRadius: 4,
-                                        color: Color(0xCC000000),
-                                      ),
-                                      Shadow(
-                                        blurRadius: 24,
-                                        color: Color(0xAA000000),
-                                      ),
-                                    ],
+                                    shadows: NavisColorStyleData.of(context)
+                                        .shadows(
+                                          FlatArea.artworkText,
+                                          const <Shadow>[
+                                            Shadow(
+                                              blurRadius: 4,
+                                              color: Color(0xCC000000),
+                                            ),
+                                            Shadow(
+                                              blurRadius: 24,
+                                              color: Color(0xAA000000),
+                                            ),
+                                          ],
+                                        ),
                                   ),
                               maxLines: 1,
                               overflow: TextOverflow.clip,
@@ -1280,12 +1284,16 @@ class _ArtistImageHeader extends ConsumerWidget {
                               style: Theme.of(context).textTheme.titleSmall
                                   ?.copyWith(
                                     color: Colors.white.withValues(alpha: 0.82),
-                                    shadows: const <Shadow>[
-                                      Shadow(
-                                        blurRadius: 8,
-                                        color: Color(0xCC000000),
-                                      ),
-                                    ],
+                                    shadows: NavisColorStyleData.of(context)
+                                        .shadows(
+                                          FlatArea.artworkText,
+                                          const <Shadow>[
+                                            Shadow(
+                                              blurRadius: 8,
+                                              color: Color(0xCC000000),
+                                            ),
+                                          ],
+                                        ),
                                   ),
                             ),
                           ],
