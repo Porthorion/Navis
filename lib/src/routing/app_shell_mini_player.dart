@@ -691,6 +691,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     return SizedBox(
       height: g.cardHeight,
       child: MiniDockCard(
+        // A solid Now Playing covers the mini player too.
+        shadow: !NavisColorStyleData.of(context).flatNowPlaying,
         radius: miniDockCardRadius(
           ref.watch(miniPlayerArtShapeProvider),
           g.coverExtent,

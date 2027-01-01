@@ -1,3 +1,6 @@
+import 'package:navis/src/api/models/internet_radio_station.dart';
+import 'package:navis/src/theme/navis_theme.dart';
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,13 +17,18 @@ import '../../../../helpers/test_theme.dart';
 
 /// F3: Quick Picks and Browse by Genre fill the content width (right edge at
 /// the heading's "See All") instead of bunching left on wide panes.
-Future<void> _pump(WidgetTester tester, Widget child, double width) async {
+Future<void> _pump(
+  WidgetTester tester,
+  Widget child,
+  double width, {
+  ThemeData? theme,
+}) async {
   setAdaptiveTestViewport(tester, Size(width, 900));
   await tester.pumpWidget(
     ProviderScope(
       overrides: [subsonicApiProvider.overrideWith((_) => null)],
       child: MaterialApp(
-        theme: testTheme(),
+        theme: testTheme(theme),
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
@@ -184,4 +192,56 @@ void main() {
     // Phones are unchanged.
     expect(ContentLayout.mixCardWidth(412, count: 3), 328);
   });
+
+  // #1880: Genre and Radio tiles are one solid colour under Flat panels, the
+  // darker one of their own pair, for the white text on them.
+  for (final (name, flat, areas) in <(String, bool, FlatAreas)>[
+    ('off', false, const FlatAreas()),
+    ('surfaces off', true, const FlatAreas(surfaces: false)),
+    ('all', true, const FlatAreas()),
+  ]) {
+    testWidgets('Flat $name: genre and radio tile fill', (tester) async {
+      await _pump(
+        tester,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            HomeGenreGrid(genres: _genres(1), horizontalPadding: 0),
+            const HomeRadioRow(
+              stations: <InternetRadioStation>[
+                InternetRadioStation(
+                  id: 'r',
+                  name: 'R',
+                  streamUrl: 'https://example.com/r',
+                ),
+              ],
+              horizontalPadding: 0,
+            ),
+          ],
+        ),
+        1200,
+        theme: buildDarkTheme(Colors.blue, flat: flat, flatAreas: areas),
+      );
+      for (final (key, seed) in [
+        ('homeGenre-g0', 'g0'),
+        ('homeRadioStation-r', 'rR'),
+      ]) {
+        final fill =
+            tester
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: find.byKey(ValueKey<String>(key)),
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration;
+        final gone = flat && areas.surfaces;
+        expect(fill.gradient, gone ? isNull : homeTileGradient(seed));
+        expect(fill.color, gone ? homeTileGradient(seed).colors.last : null);
+      }
+    });
+  }
 }

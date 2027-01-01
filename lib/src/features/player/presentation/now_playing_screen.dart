@@ -2229,11 +2229,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                                     .clamp(0.0, 1.0),
                                           )
                                         : null,
-                                    gradient:
-                                        NavisColorStyleData.of(context)
-                                            .flatNowPlaying
-                                        ? null
-                                        : LinearGradient(
+                                    gradient: NavisColorStyleData.of(context)
+                                        .gradient(
+                                          FlatArea.nowPlaying,
+                                          LinearGradient(
                                             begin: feedbackDirection > 0
                                                 ? Alignment.centerLeft
                                                 : Alignment.centerRight,
@@ -2254,6 +2253,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                                               ),
                                             ],
                                           ),
+                                        ),
                                   ),
                                 ),
                               ),
@@ -4448,17 +4448,18 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 : (NavisColorStyleData.of(context).flatNowPlaying
                       ? colorScheme.surfaceContainerLow
                       : null),
-            gradient:
-                artworkPanelsActive ||
-                    NavisColorStyleData.of(context).flatNowPlaying
+            gradient: artworkPanelsActive
                 ? null
-                : LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: <Color>[
-                      colorScheme.surfaceContainerLowest,
-                      colorScheme.surfaceContainerLow,
-                    ],
+                : NavisColorStyleData.of(context).gradient(
+                    FlatArea.nowPlaying,
+                    LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[
+                        colorScheme.surfaceContainerLowest,
+                        colorScheme.surfaceContainerLow,
+                      ],
+                    ),
                   ),
           ),
           child: Padding(
@@ -4704,18 +4705,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                               alpha: 0.5,
                             ),
                           ),
-                          boxShadow:
-                              NavisColorStyleData.of(context).flatNowPlaying
-                              ? null
-                              : <BoxShadow>[
-                                  BoxShadow(
-                                    color: colorScheme.shadow.withValues(
-                                      alpha: 0.08,
-                                    ),
-                                    blurRadius: 22,
-                                    offset: const Offset(0, 8),
+                          boxShadow: NavisColorStyleData.of(context)
+                              .shadows(FlatArea.nowPlaying, <BoxShadow>[
+                                BoxShadow(
+                                  color: colorScheme.shadow.withValues(
+                                    alpha: 0.08,
                                   ),
-                                ],
+                                  blurRadius: 22,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ]),
                         ),
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),

@@ -1,5 +1,7 @@
 // Shared shell harness for the dock tests: the whole app on a phone-sized
 // view with a scripted playback snapshot and settings.
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
+
 import 'dart:async';
 
 import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
@@ -119,6 +121,7 @@ List<Override> dockOverrides(
   String themeMode = 'dark',
   Stream<PlaybackSnapshot>? playbackStream,
   bool storedSettings = false,
+  FlatAreas? flat,
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
   downloadServiceProvider.overrideWith((ref) => IdleDownloads()),
@@ -189,6 +192,8 @@ List<Override> dockOverrides(
           floatingNavLabels: navLabels,
           miniPlayerArtShape: shape,
           themeMode: themeMode,
+          flatSurfaces: flat != null,
+          flatAreas: flat ?? const FlatAreas(),
         ),
       ),
     ),
@@ -222,6 +227,7 @@ Future<ProviderContainer> pumpDockShell(
   // Reads settings through the real repository; only [style] and [navStyle]
   // are written to it.
   bool storedSettings = false,
+  FlatAreas? flat,
 }) async {
   tester.view.devicePixelRatio = dockRatio;
   tester.view.physicalSize = size * dockRatio;
@@ -265,6 +271,7 @@ Future<ProviderContainer> pumpDockShell(
         themeMode: themeMode,
         playbackStream: playbackStream,
         storedSettings: storedSettings,
+        flat: flat,
       ),
     ],
   );

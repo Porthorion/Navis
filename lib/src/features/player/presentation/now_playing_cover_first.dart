@@ -181,22 +181,21 @@ class _FullCoverCard extends ConsumerWidget {
         ? _watchCoverField(ref, coverArtId, revision)?.average
         : null;
     // Glow needs a sampled cover colour; without one it is the Shadow.
-    final shadow = glow != null
-        ? <BoxShadow>[
-            BoxShadow(
-              color: glow.withValues(
-                alpha: nowPlayingGlowAlpha(glow.computeLuminance()),
-              ),
-              blurRadius: nowPlayingGlowBlur((room - side) / 2),
-            ),
-          ]
-        : const <BoxShadow>[
-            BoxShadow(
-              color: Color.fromARGB(0x59, 0, 0, 0),
-              blurRadius: 24,
-              offset: Offset(0, 8),
-            ),
-          ];
+    final shadow = NavisColorStyleData.of(context)
+        .shadows(FlatArea.nowPlaying, <BoxShadow>[
+          glow != null
+              ? BoxShadow(
+                  color: glow.withValues(
+                    alpha: nowPlayingGlowAlpha(glow.computeLuminance()),
+                  ),
+                  blurRadius: nowPlayingGlowBlur((room - side) / 2),
+                )
+              : const BoxShadow(
+                  color: Color.fromARGB(0x59, 0, 0, 0),
+                  blurRadius: 24,
+                  offset: Offset(0, 8),
+                ),
+        ]);
     return SizedBox.fromSize(
       size: band,
       child: Stack(

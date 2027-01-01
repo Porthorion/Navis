@@ -1,5 +1,7 @@
 // App shell navigation tests, part: notices, phone and tablet navigation, desktop sidebar. Split from one file (#1365).
 // Shared harness: app_shell_navigation_harness.dart.
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
+
 import 'dart:io' show Directory;
 import 'dart:async';
 
@@ -997,6 +999,52 @@ void main() {
     expect(tester.getRect(label).left, greaterThanOrEqualTo(72));
     expect(tester.takeException(), isNull);
   });
+
+  // #1880: the opened auto-hide rail drops its side shadow under Flat panels.
+  for (final (name, flat, areas) in <(String, bool, FlatAreas)>[
+    ('off', false, const FlatAreas()),
+    ('surfaces off', true, const FlatAreas(surfaces: false)),
+    ('all', true, const FlatAreas()),
+  ]) {
+    testWidgets('Flat $name: autohide rail shadow', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 1000);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final container = snCreateContainerWithDatabase(
+        overrides: <Override>[
+          ...snAuthenticatedShellOverrides(desktopRuntime: true),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                desktopNavbarAutohide: true,
+                flatSurfaces: flat,
+                flatAreas: areas,
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+
+      final shadows =
+          (tester
+                      .widget<AnimatedContainer>(
+                        find.byKey(
+                          const ValueKey<String>('desktopAutohideRail'),
+                        ),
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .boxShadow!;
+      expect(shadows, flat && areas.surfaces ? isEmpty : hasLength(1));
+    });
+  }
 
   group('desktop sidebar sizes', () {
     test('Default is the narrow style', () {

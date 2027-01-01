@@ -689,7 +689,10 @@ class _DockVeil extends StatelessWidget {
                         ((presence != null ? band : g.cardHeight) + navRow) / 2,
                       ),
                     ),
-                    boxShadow: <BoxShadow>[dockHaloShadow(context)],
+                    boxShadow: NavisColorStyleData.of(context).shadows(
+                      FlatArea.surfaces,
+                      <BoxShadow>[dockHaloShadow(context)],
+                    ),
                   ),
                 ),
               ),
@@ -816,6 +819,10 @@ class _MergedDockSurface extends StatelessWidget {
                   opacity: _KeyboardUp.of(context) ? 0 : 1,
                   duration: MotionPolicy.of(context).tint,
                   child: MiniDockCard(
+                    // The mini player's card while there is one.
+                    shadow:
+                        !(NavisColorStyleData.of(context).flatNowPlaying &&
+                            p > 0),
                     radius: r,
                     child: Stack(
                       children: mergedDockSeparation(

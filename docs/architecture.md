@@ -2071,12 +2071,32 @@ target-selection rules.
     off; decorative gradients become their solid end colour; hand-drawn drop
     shadows and the seek-preview blur are dropped for opaque container fills.
     Exceptions that stay: OLED + Flat Now Playing is plain
-    `surface` (black), never the solid tint (`NavisColorStyleData.oled`, set by `buildOledTheme`); the legibility
-    gradients behind white text over artwork stay under Flat (see
-    `NavisColorStyleData.artworkScrim` below).
-    Kept deliberately: the shimmer animation, the scroll-edge fade mask
-    (`quick_panel.dart`; it signals scrollable overflow) and focus/selection
-    styling.
+    `surface` (black), never the solid tint (`NavisColorStyleData.oled`, set by
+    `buildOledTheme`).
+    Widgets gate their own shadows and gradients through
+    `NavisColorStyleData.shadows` and `.gradient` with a `FlatArea`, decided by
+    the area and never by `colorScheme.shadow` (`.withValues(alpha:)` would turn
+    the transparent colour black again). A source guard
+    (`test/src/theme/flat_decoration_guard_test.dart`) fails on an ungated one
+    that is not listed with a reason. Under the surfaces area slider thumbs cast
+    no shadow, Genre and Radio tiles take the darker colour of their pair, and
+    the dock card loses its halo and lift and is outlined with `outlineVariant`.
+    The mini player also loses its lift under the Now Playing area. The Apple
+    adaptive switch is a system control and keeps its own thumb shadow.
+    Under the Now Playing area the Full Cover card has no shadow or glow (so
+    Card Effect shows nothing) and the Artwork background is not drawn, in the
+    player and in the Settings previews. Under Text Over Artwork, album and
+    mix cards, the phone album and weekly playlist headers and the desktop
+    Home random album write below the clear cover (the Home pager and its
+    loading block grow by the caption), and the artist hero drops its text
+    shadows.
+    Kept deliberately: the shimmer animation; the scroll-edge fade masks
+    (lyrics, `quick_panel.dart`, the equaliser band strip; they signal
+    scrollable overflow); the colour pickers' gradients; the artist hero scrim
+    behind the name (stronger under Text Over Artwork, which has no text
+    shadows to help it); in Cover First, the fade under the title that overlaps the
+    cover band and the scrim behind the status bar; the system switch; and
+    focus/selection styling.
   - Neutral reproduces the original schemes (`tonalSpot` light, `fidelity`
     dark, black OLED overrides) except that dark and OLED primary, secondary
     and tertiary containers in a warm hue (`isWarmHue`, reds through olive)

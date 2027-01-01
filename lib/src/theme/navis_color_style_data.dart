@@ -9,6 +9,9 @@ import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_style_schemes.dart';
 
+export 'package:navis/src/features/settings/domain/flat_areas.dart'
+    show FlatArea;
+
 /// The active [NavisColorStyle] and how it treats colours Navis derives from
 /// artwork: the Home cover wash and the art-tinted Now Playing background.
 ///
@@ -42,6 +45,25 @@ class NavisColorStyleData extends ThemeExtension<NavisColorStyleData> {
   bool get flatSurfaces => flat && flatAreas.surfaces;
   bool get flatNowPlaying => flat && flatAreas.nowPlaying;
   bool get flatArtworkText => flat && flatAreas.artworkText;
+
+  bool isFlat(FlatArea area) => switch (area) {
+    FlatArea.surfaces => flatSurfaces,
+    FlatArea.nowPlaying => flatNowPlaying,
+    FlatArea.artworkText => flatArtworkText,
+  };
+
+  /// [list], or nothing when [area] is flat. Every decorative box or text
+  /// shadow goes through here (or [gradient]): the source guard in
+  /// `test/src/theme/flat_decoration_guard_test.dart` checks it. Decided by
+  /// the area, not by `colorScheme.shadow`: that is transparent under Flat,
+  /// and `.withValues(alpha:)` turns it black again.
+  List<T> shadows<T extends Shadow>(FlatArea area, List<T> list) =>
+      isFlat(area) ? <T>[] : list;
+
+  /// [gradient], or null when [area] is flat; the caller gives the solid
+  /// colour.
+  Gradient? gradient(FlatArea area, Gradient gradient) =>
+      isFlat(area) ? null : gradient;
 
   /// Whether the theme is OLED (pure black backgrounds). Implies [dark].
   final bool oled;

@@ -1,3 +1,4 @@
+import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/theme/motion_policy.dart';
@@ -116,7 +117,12 @@ class DockFieldCard extends StatelessWidget {
         key: const ValueKey<String>('dockFieldHalo'),
         decoration: BoxDecoration(
           borderRadius: docked ? null : BorderRadius.circular(radius),
-          boxShadow: docked ? null : <BoxShadow>[dockHaloShadow(context)],
+          boxShadow: docked
+              ? null
+              : NavisColorStyleData.of(context).shadows(
+                  FlatArea.surfaces,
+                  <BoxShadow>[dockHaloShadow(context)],
+                ),
         ),
         child: MiniDockCard(
           key: const ValueKey<String>('dockFieldCard'),

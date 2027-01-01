@@ -945,17 +945,18 @@ class _ArtistDetailLoadingState extends StatelessWidget {
                         color: NavisColorStyleData.of(context).flatSurfaces
                             ? colorScheme.surface
                             : null,
-                        gradient: NavisColorStyleData.of(context).flatSurfaces
-                            ? null
-                            : LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: <Color>[
-                                  colorScheme.surfaceContainerHighest,
-                                  colorScheme.surfaceContainerHigh,
-                                  colorScheme.surface,
-                                ],
-                              ),
+                        gradient: NavisColorStyleData.of(context).gradient(
+                          FlatArea.surfaces,
+                          LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: <Color>[
+                              colorScheme.surfaceContainerHighest,
+                              colorScheme.surfaceContainerHigh,
+                              colorScheme.surface,
+                            ],
+                          ),
+                        ),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
@@ -1201,6 +1202,38 @@ class _ArtistImageHeader extends ConsumerWidget {
         // plus the bar.
         final totalHeight = headerHeight + topInset;
 
+        // The scrim behind the name: clear at [mid], near black at the foot.
+        final mid = topInset > 0 ? 0.45 : 0.35;
+        var alphas = <int>[topInset > 0 ? 0x99 : 0x55, 0x00, 0xF2];
+        var stops = <double>[0, mid, 1];
+        if (NavisColorStyleData.of(context).flatArtworkText) {
+          // No text shadows: the scrim alone gives half black where the name
+          // can start (a short one, which FittedBox does not shrink).
+          // A tall name moves the rise up into the top vignette, which keeps
+          // its own slope until the two meet: never weaker than above.
+          final nameStart = 1 - overlayExtent / totalHeight;
+          final nameTop = nameStart.clamp(0.1, 0.95);
+          final nameAlpha = math.max(
+            0x80,
+            (0xF2 * (nameTop - mid) / (1 - mid)).round(),
+          );
+          final riseStart = (nameTop - 0.2).clamp(0.0, mid);
+          final rise = nameAlpha / (nameTop - riseStart);
+          final fall = alphas.first / mid;
+          final meet = (alphas.first + rise * riseStart) / (rise + fall);
+          alphas = <int>[
+            alphas.first,
+            (alphas.first - fall * meet).round(),
+            nameAlpha,
+            0xF2,
+          ];
+          stops = <double>[0, meet, nameTop, 1];
+          if (nameStart < nameTop) {
+            // The text fills the photo: half black from the very top.
+            alphas = <int>[for (final alpha in alphas) math.max(0x80, alpha)];
+          }
+        }
+
         // Gradually shift the vertical anchor from top (portrait/narrow screens
         // where topCenter works well for portrait artist shots) toward center
         // (wide/cinematic displays where topCenter cuts off the face).
@@ -1228,10 +1261,7 @@ class _ArtistImageHeader extends ConsumerWidget {
               ),
               // Dual gradient: slight top vignette + heavy bottom scrim. Kept
               // under Flat: it is what keeps the name readable.
-              ArtworkScrim(
-                alphas: <int>[topInset > 0 ? 0x99 : 0x55, 0x00, 0xF2],
-                stops: <double>[0, topInset > 0 ? 0.45 : 0.35, 1],
-              ),
+              ArtworkScrim(alphas: alphas, stops: stops),
               // Artist name (bottom-left) + heart (bottom-right) overlaid
               Positioned(
                 left: desktopMode ? NavisSpace.md : 20,
@@ -1257,16 +1287,20 @@ class _ArtistImageHeader extends ConsumerWidget {
                                     letterSpacing: -1,
                                     height: 1.05,
                                     fontSize: _artistNameFontSize,
-                                    shadows: const <Shadow>[
-                                      Shadow(
-                                        blurRadius: 4,
-                                        color: Color(0xCC000000),
-                                      ),
-                                      Shadow(
-                                        blurRadius: 24,
-                                        color: Color(0xAA000000),
-                                      ),
-                                    ],
+                                    shadows: NavisColorStyleData.of(context)
+                                        .shadows(
+                                          FlatArea.artworkText,
+                                          const <Shadow>[
+                                            Shadow(
+                                              blurRadius: 4,
+                                              color: Color(0xCC000000),
+                                            ),
+                                            Shadow(
+                                              blurRadius: 24,
+                                              color: Color(0xAA000000),
+                                            ),
+                                          ],
+                                        ),
                                   ),
                               maxLines: 1,
                               overflow: TextOverflow.clip,
@@ -1279,12 +1313,16 @@ class _ArtistImageHeader extends ConsumerWidget {
                               style: Theme.of(context).textTheme.titleSmall
                                   ?.copyWith(
                                     color: Colors.white.withValues(alpha: 0.82),
-                                    shadows: const <Shadow>[
-                                      Shadow(
-                                        blurRadius: 8,
-                                        color: Color(0xCC000000),
-                                      ),
-                                    ],
+                                    shadows: NavisColorStyleData.of(context)
+                                        .shadows(
+                                          FlatArea.artworkText,
+                                          const <Shadow>[
+                                            Shadow(
+                                              blurRadius: 8,
+                                              color: Color(0xCC000000),
+                                            ),
+                                          ],
+                                        ),
                                   ),
                             ),
                           ],

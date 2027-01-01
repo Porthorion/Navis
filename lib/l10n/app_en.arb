@@ -2977,6 +2977,7 @@
   "appearanceNowPlayingCardEffect": "Card Effect",
   "appearanceNowPlayingCardEffectShadow": "Shadow",
   "appearanceNowPlayingCardEffectGlow": "Glow",
+  "appearanceNowPlayingCardEffectFlatNote": "No shadow or glow while Flat Now Playing is on.",
   "appearanceNowPlayingPushStatusBarLabel": "Push Status Bar Down",
   "appearanceNowPlayingPushStatusBarSub": "Starts the player below the status bar.",
   "appearanceLyricsModeStyleLabel": "Lyrics Style",

@@ -1,3 +1,5 @@
+import 'package:navis/src/theme/navis_color_style_data.dart';
+
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,10 +82,11 @@ class _CastButtonState extends ConsumerState<CastButton> {
           key: const ValueKey<String>('castGlowIcon'),
           color: widget.onArt ? Colors.white : primary,
           // The soft accent halo; shadows follow the glyph's alpha.
-          shadows: <Shadow>[
-            Shadow(color: primary.withValues(alpha: 0.9), blurRadius: 12),
-            Shadow(color: primary.withValues(alpha: 0.6), blurRadius: 24),
-          ],
+          shadows: NavisColorStyleData.of(context)
+              .shadows(FlatArea.surfaces, <Shadow>[
+                Shadow(color: primary.withValues(alpha: 0.9), blurRadius: 12),
+                Shadow(color: primary.withValues(alpha: 0.6), blurRadius: 24),
+              ]),
         ),
       ),
       CastStatus.connecting ||

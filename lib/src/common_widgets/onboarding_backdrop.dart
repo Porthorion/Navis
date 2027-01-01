@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 
 /// The quiet branded page behind the wide onboarding panel, Login and the
 /// first sync: a gradient from the theme's surface, the Navis mark large and
@@ -24,13 +25,18 @@ class OnboardingBackdrop extends StatelessWidget {
     final brand =
         showBrand &&
         (MediaQuery.sizeOf(context).width - _panelWidth) / 2 >= _brandRoom;
+    final fill = NavisColorStyleData.of(context).gradient(
+      FlatArea.surfaces,
+      LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[colors.surface, colors.surfaceContainerLowest],
+      ),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[colors.surface, colors.surfaceContainerLowest],
-        ),
+        gradient: fill,
+        color: fill == null ? colors.surface : null,
       ),
       child: Stack(
         fit: StackFit.expand,

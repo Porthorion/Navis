@@ -198,15 +198,14 @@ class _ArtworkIndicator extends StatelessWidget {
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: 0.72),
         ),
-        boxShadow: NavisColorStyleData.of(context).flatSurfaces
-            ? null
-            : const <BoxShadow>[
-                BoxShadow(
-                  color: Color(0x52000000),
-                  blurRadius: 4,
-                  offset: Offset(0, 1),
-                ),
-              ],
+        boxShadow: NavisColorStyleData.of(context)
+            .shadows(FlatArea.surfaces, const <BoxShadow>[
+              BoxShadow(
+                color: Color(0x52000000),
+                blurRadius: 4,
+                offset: Offset(0, 1),
+              ),
+            ]),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
@@ -243,15 +242,14 @@ class _CompactArtworkIndicator extends StatelessWidget {
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: 0.72),
         ),
-        boxShadow: NavisColorStyleData.of(context).flatSurfaces
-            ? null
-            : const <BoxShadow>[
-                BoxShadow(
-                  color: Color(0x52000000),
-                  blurRadius: 3,
-                  offset: Offset(0, 1),
-                ),
-              ],
+        boxShadow: NavisColorStyleData.of(context)
+            .shadows(FlatArea.surfaces, const <BoxShadow>[
+              BoxShadow(
+                color: Color(0x52000000),
+                blurRadius: 3,
+                offset: Offset(0, 1),
+              ),
+            ]),
       ),
       child: Padding(
         padding: const EdgeInsets.all(3),

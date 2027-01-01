@@ -514,7 +514,10 @@ ThemeData _buildNavisTheme(
             thumbColor: Colors.white,
             inactiveTrackColor: colorScheme.surfaceContainerHighest,
             overlayColor: controlInk.withValues(alpha: 0.12),
-            thumbShape: _AccentRingThumb(controlInk),
+            thumbShape: _AccentRingThumb(
+              controlInk,
+              flat: styleData.flatSurfaces,
+            ),
           )
         : null,
     switchTheme: whiteControls
@@ -644,7 +647,12 @@ ThemeData _buildNavisTheme(
 
 /// A white slider thumb with an inset 2 dp accent ring.
 class _AccentRingThumb extends RoundSliderThumbShape {
-  const new(this.ring) : super.new(enabledThumbRadius: 10);
+  const new(this.ring, {bool flat = false})
+    : super.new(
+        enabledThumbRadius: 10,
+        elevation: flat ? 0 : 1,
+        pressedElevation: flat ? 0 : 6,
+      );
   final Color ring;
 
   @override
