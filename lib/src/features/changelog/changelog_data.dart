@@ -199,7 +199,12 @@ enum ChangelogHighlightIcon {
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.7',
-    entries: [],
+    entries: [
+      ChangelogEntry(
+        'A song you drag to a new place in a server playlist now stays there, instead of jumping back until your server has answered.',
+        type: ChangelogEntryType.fix,
+      ),
+    ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
   ChangelogVersion(
