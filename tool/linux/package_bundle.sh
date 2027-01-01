@@ -48,7 +48,7 @@ Upstream-Name: Navis
 Source: https://github.com/Porthorion/Navis
 
 Files: *
-Copyright: Porthorion and third-party contributors (see bundled notices)
+Copyright: 2026 Khalifa (Porthorion) and third-party contributors (see bundled notices)
 License: GPL-3.0-or-later AND LGPL-2.1-or-later
  Full licence texts and libmpv notices are installed under
  /opt/${prefix}/data/licenses/.
