@@ -82,6 +82,17 @@ class _DesktopVolumeSliderState extends State<DesktopVolumeSlider>
   }
 
   @override
+  void didUpdateWidget(DesktopVolumeSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A disabled slider never reports the end of a drag, so it ends here,
+    // without sending anything.
+    if (!widget.enabled && _isDragging) {
+      _isDragging = false;
+      _tooltipFade.value = 0;
+    }
+  }
+
+  @override
   void dispose() {
     _tooltipFade.dispose();
     super.dispose();
