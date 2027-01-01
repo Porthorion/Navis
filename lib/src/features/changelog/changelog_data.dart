@@ -198,6 +198,11 @@ enum ChangelogHighlightIcon {
 /// All changelogs, newest first.
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
+    version: '1.5.7',
+    entries: [],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
+  ),
+  ChangelogVersion(
     version: '1.5.6',
     summary:
         'Navis 1.5.6 names every artist of a song, and you can open each of '
