@@ -376,6 +376,50 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     };
   }
 
+  /// What the library knows about the recordings [mbids] (trimmed, lower
+  /// case): the server song rows carrying each, and which of [songIds] an older
+  /// song id was already linked to. One query, one pass over the songs.
+  Future<
+    ({
+      Map<String, List<({String id, int? serverId})>> copies,
+      Set<String> linked,
+    })
+  >
+  getRecordingEvidence({
+    required Iterable<String> mbids,
+    required Iterable<String> songIds,
+  }) async {
+    final rows = await customSelect(
+      'SELECT id, server_id, lower(trim(recording_mbid)) AS mbid FROM songs '
+      'WHERE is_external = 0 AND lower(trim(recording_mbid)) IN '
+      '(SELECT value FROM json_each(?)) '
+      'UNION ALL '
+      'SELECT new_id, NULL, NULL FROM entity_identity_aliases '
+      "WHERE entity_type = 'song' "
+      'AND new_id IN (SELECT value FROM json_each(?))',
+      variables: [
+        Variable<String>(jsonEncode(mbids.toSet().toList())),
+        Variable<String>(jsonEncode(songIds.toSet().toList())),
+      ],
+      readsFrom: {songsTable, entityIdentityAliasTable},
+    ).get();
+    final copies = <String, List<({String id, int? serverId})>>{};
+    final linked = <String>{};
+    for (final row in rows) {
+      final id = row.read<String>('id');
+      final mbid = row.readNullable<String>('mbid');
+      if (mbid == null) {
+        linked.add(id);
+      } else {
+        (copies[mbid] ??= []).add((
+          id: id,
+          serverId: row.readNullable<int>('server_id'),
+        ));
+      }
+    }
+    return (copies: copies, linked: linked);
+  }
+
   /// Present library rows whose indexed match title (`normalizeMetadata`
   /// form: case, accent and punctuation folded) equals one of [titles]'s, the
   /// candidates for relinking remote copies of the same track. One indexed

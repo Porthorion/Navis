@@ -6714,17 +6714,11 @@ void main() {
             if (served != null) api.albumDetails['z'] = served;
             await check(fullRepair);
 
-            if (inB) {
-              // Two candidates on other albums: listed, never guessed.
-              expect(await entries(), {'s1': 'pending'});
-              expect((await row('s1'))!.starred, isNotNull);
-              expect((await row('n1'))!.starred, isNull);
-            } else {
-              // The copy under the old album's name is the song (#1832).
-              expect(await entries(), isEmpty);
-              expect((await row('n1'))!.starred, isNotNull);
-            }
+            // Two candidates share the recording: listed, never guessed.
+            expect(await entries(), {'s1': 'pending'});
+            expect((await row('s1'))!.starred, isNotNull);
             expect((await row('L'))!.starred, isNull);
+            expect((await row('n1'))!.starred, isNull);
           });
         }
 

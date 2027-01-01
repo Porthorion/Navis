@@ -11174,16 +11174,22 @@ contract.
   the same candidate. Two hard rules: contradictory
   non-empty MBIDs prohibit metadata-only matching, and ambiguity never merges
   regardless of page order. One recording MBID is often on several albums
-  (#1832): among several old rows with it, the one on the same album (then the
-  same track and disc) matches, and a recording MBID alone never matches rows
-  whose title, album and length are all known and all differ (metadata may
-  still match another old row; otherwise it is a review entry). Matched claims buffer during canonical paging and
+  (#1832) and then proves the song, not the copy. The *own copy* has the same
+  album and artist name, the same track number and no other disc; of several
+  old rows with the MBID only the own copy matches, and the ones it beat keep a
+  review entry. A recording MBID alone never matches rows whose title, album
+  and length are all known and all differ (metadata may still match another old
+  row; otherwise it is a review entry). Matched claims buffer during canonical paging and
   apply at `finalize()` only after the complete replacement set is observed:
   a candidate contended for by several canonical rows is ambiguous for every
   claimant, and a same-identity claim keeps precedence over contested weaker
-  claims. Failing that, the only claim from the candidate's own album wins and
+  claims. Failing that, the only claim from the candidate's own copy wins and
   the other claimants (the song's copies on other albums) add no review entry;
-  nor does a recording-MBID ambiguity whose candidates were all claimed
+  nor does a recording-MBID ambiguity whose candidates were all claimed. A
+  recording-MBID claim from another album than the old row's (an album rename
+  looks the same) applies only while no other song row of the server carries
+  the MBID and no older song id was linked to the claimant; otherwise it is a
+  review entry (remote catalog copies excepted)
   (targeted hydration finalizes per album batch; promotion finalizes
   across the full candidate set). Candidate sets include retained confirmed-missing
   rows so a later scan can relink them. Rows a promotion itself preserves or

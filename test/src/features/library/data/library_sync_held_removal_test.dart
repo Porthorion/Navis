@@ -1135,18 +1135,32 @@ void resetKeepsTests() {
   });
 
   // #1832: one recording on the album and on a compilation, new ids.
-  Song hit(String id, String albumId, String name, {bool liked = false}) =>
-      _song(
-        id,
-        albumId,
-        liked: liked,
-        mbid: 'm',
-      ).copyWith(title: 'Hit', album: name);
+  Song hit(
+    String id,
+    String albumId,
+    String name, {
+    bool liked = false,
+    int track = 1,
+    String artist = 'ar',
+  }) => _song(id, albumId, liked: liked, mbid: 'm').copyWith(
+    title: 'Hit',
+    album: name,
+    track: track,
+    discNumber: 1,
+    artist: artist,
+  );
+  Album holding(String albumId, Song song, {String artist = 'ar'}) =>
+      _album(albumId, [song], name: song.album, artist: artist);
   Album original(String id, {bool liked = false}) =>
-      _album('a', [hit(id, 'a', 'Original', liked: liked)], name: 'Original');
-  Album hits(String id, {bool liked = false}) => _album('b', [
-    hit(id, 'b', 'Greatest Hits', liked: liked),
-  ], name: 'Greatest Hits');
+      holding('a', hit(id, 'a', 'Original', liked: liked));
+  Album hits(String id, {bool liked = false}) =>
+      holding('b', hit(id, 'b', 'Greatest Hits', liked: liked, track: 5));
+  Album third(String id) => holding('x', hit(id, 'x', 'Third', track: 9));
+  Future<Map<String, String>> moved() =>
+      database.songIdentityDao.getAliasesFor(['old-a', 'old-b']);
+  Future<List<bool>> liked(List<String> ids) async => [
+    for (final id in ids) (await song(id))!.starred != null,
+  ];
 
   Future<void> download(String id) => database
       .into(database.cachedTracksTable)
@@ -1216,6 +1230,112 @@ void resetKeepsTests() {
     expect(await entries(), isEmpty);
     expect((await song('new-a'))!.starred, isNotNull);
     expect((await song('new-b'))!.starred, isNull);
+  });
+
+  test('the copy left over is never moved to another album', () async {
+    server([original('old-a', liked: true), hits('old-b', liked: true)]);
+    await run();
+    await starredSync();
+
+    server([hits('new-b')]);
+    List<Object>? first;
+    for (var i = 1; i <= 3; i++) {
+      await run();
+      final now = [await moved(), await entries()];
+      expect(now, first ?? now, reason: 'run $i');
+      first = now;
+    }
+    expect(first, [
+      {'old-b': 'new-b'},
+      ['song old-a ambiguousMatch pending'],
+    ]);
+
+    // Its own album comes back.
+    server([original('new-a'), hits('new-b')]);
+    await run();
+    await run();
+    expect(await moved(), {'old-a': 'new-a', 'old-b': 'new-b'});
+    expect(await entries(), isEmpty);
+  });
+
+  test('albums opened one by one never give a like to a third', () async {
+    server([original('old-a', liked: true), hits('old-b', liked: true)]);
+    await run();
+    await starredSync();
+    await reset();
+
+    server([original('new-a'), hits('new-b'), third('new-x')]);
+    Future<void> open(String albumId) => run(
+      LibrarySyncPlanKind.targetedHydration,
+      LibrarySyncTarget.album(albumId),
+    );
+    await open('b');
+    expect(await moved(), {'old-b': 'new-b'});
+    await open('x');
+    expect(await moved(), {'old-b': 'new-b'});
+    expect(await liked(['new-x']), [false]);
+    await open('a');
+    expect(await moved(), {'old-a': 'new-a', 'old-b': 'new-b'});
+  });
+
+  test('a various-artists album of the same name is a question', () async {
+    server([
+      holding('a', hit('old-a', 'a', 'Greatest Hits', liked: true, track: 3)),
+    ]);
+    await run();
+    await starredSync();
+
+    server([
+      holding('a', hit('new-a', 'a', 'Greatest Hits (Remastered)', track: 3)),
+      holding('v', hit('new-v', 'v', 'Greatest Hits', track: 7), artist: 'va'),
+    ]);
+    await run();
+    await run();
+
+    expect(await moved(), isEmpty);
+    expect(await entries(), ['song old-a ambiguousMatch pending']);
+    expect(await liked(['new-a', 'new-v']), [false, false]);
+  });
+
+  test('another artist on an album of the same name is a question', () async {
+    Album by(String albumId, String id, String artist, int track) => holding(
+      albumId,
+      hit(
+        id,
+        albumId,
+        'Greatest Hits',
+        liked: id.startsWith('old'),
+        track: track,
+        artist: artist,
+      ),
+    );
+    server([by('a', 'old-a', 'x', 3), by('b', 'old-b', 'y', 5)]);
+    await run();
+    await starredSync();
+
+    server([by('b', 'new-b', 'y', 3)]);
+    await run();
+    await run();
+
+    expect(await moved(), isEmpty);
+    expect(await entries(), [
+      'song old-a ambiguousMatch pending',
+      'song old-b ambiguousMatch pending',
+    ]);
+    expect(await liked(['new-b']), [false]);
+  });
+
+  test('a renamed album takes its like along', () async {
+    server([original('old-a', liked: true)]);
+    await run();
+    await starredSync();
+
+    server([holding('a', hit('new-a', 'a', 'Original (Remastered)'))]);
+    await run();
+
+    expect(await moved(), {'old-a': 'new-a'});
+    expect(await entries(), isEmpty);
+    expect(await liked(['new-a']), [true]);
   });
 
   test('a recording id on an unrelated song moves no like', () async {

@@ -826,6 +826,21 @@ void main() {
       return reconciler.relinkExternalCopies(ids);
     }
 
+    test('a second remote copy from another album still links', () async {
+      await insert(_song(id: 'lib', provisional: false, recordingMbid: 'm'));
+      SongsTableData copy(String id) => _song(
+        id: id,
+        provisional: true,
+        external: true,
+        album: 'Best Of',
+        recordingMbid: 'm',
+      );
+      for (final id in ['ext-1', 'ext-2']) {
+        await insert(copy(id));
+        expect(await refreshAndRelink([id]), {id: 'lib'});
+      }
+    }, skip: !sqliteAvailable);
+
     SongsTableData library({
       String id = 'lib',
       String artist = 'Adele',
@@ -1404,7 +1419,7 @@ void main() {
       );
 
       expect(aliases(summary), {'a': 'A'});
-      expect(cases(summary), ['N<-a,c']);
+      expect(cases(summary), ['A<-c', 'N<-a,c']);
     }, skip: !sqliteAvailable);
 
     test('the exact match on the own album beats another album', () async {
