@@ -24,6 +24,8 @@ import 'package:navis/src/features/performance/presentation/performance_mode_pro
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
     show waveformPlatformSupported;
+import 'package:navis/src/features/player/presentation/now_playing_artwork_background.dart'
+    show nowPlayingShowsArtworkLayer;
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart'
     show nowPlayingGlowAlpha, nowPlayingGlowBlur, nowPlayingStatusStripColour;
@@ -1070,6 +1072,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
     NowPlayingBackground background,
     _NowPlayingOptions options,
   ) {
+    final style = NavisColorStyleData.of(context);
     final scheme = Theme.of(context).colorScheme;
     Widget dot(double d, {bool primary = false}) => Container(
       width: d,
@@ -1156,7 +1159,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
     );
     final body = switch (layout) {
       'coverFirst' => <Widget>[
-        _modernCover(scheme, options),
+        _modernCover(scheme, style, options),
         text(),
         seek(),
         transport(10, 18),
@@ -1199,7 +1202,12 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
           children: <Widget>[
             // No cover to blur without playback: a blurred placeholder
             // stands in for the Artwork background.
-            if (background == NowPlayingBackground.artwork)
+            // Flat Now Playing draws no artwork layer, as the real screen.
+            if (nowPlayingShowsArtworkLayer(
+              background: background,
+              flat: style.flatNowPlaying,
+              hasImage: true,
+            ))
               Opacity(
                 key: const ValueKey<String>('nowPlayingLayoutArtworkBackdrop'),
                 opacity: 0.5,
@@ -1228,7 +1236,11 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
   /// The Modern cover band: the cover edge to edge, or with Show Full Cover a
   /// card with the Card Effect around it. Push Status Bar Down starts the band
   /// below the status bar, over a strip of the cover's own colour.
-  Widget _modernCover(ColorScheme scheme, _NowPlayingOptions options) {
+  Widget _modernCover(
+    ColorScheme scheme,
+    NavisColorStyleData style,
+    _NowPlayingOptions options,
+  ) {
     final band = _inner - (options.pushDown ? _statusHeight : 0);
     final Widget cover;
     if (options.fullCover) {
@@ -1240,7 +1252,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
           key: const ValueKey<String>('nowPlayingLayoutFullCoverCard'),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(NavisRadius.xs),
-            boxShadow: <BoxShadow>[
+            boxShadow: style.shadows(FlatArea.nowPlaying, <BoxShadow>[
               glow
                   ? BoxShadow(
                       color: _sampleTint.withValues(
@@ -1255,7 +1267,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
                       blurRadius: 5,
                       offset: Offset(0, 2),
                     ),
-            ],
+            ]),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(NavisRadius.xs),

@@ -163,14 +163,7 @@
     "path": "lib/src/features/player/presentation/now_playing_cover_first.dart",
     "kind": "LinearGradient",
     "name": "_CoverFirstBand.build",
-    "reason": "phase 2 of #1880",
-    "count": 2
-  },
-  {
-    "path": "lib/src/features/player/presentation/now_playing_cover_first.dart",
-    "kind": "BoxShadow",
-    "name": "_FullCoverCard.build",
-    "reason": "phase 2 of #1880",
+    "reason": "stays: the fade under the title that overlaps the band, and the status bar scrim that keeps the handle, chevron and cast readable on light covers",
     "count": 2
   },
   {
@@ -178,13 +171,6 @@
     "kind": "LinearGradient",
     "name": "_LookDot.build",
     "reason": "stays: two-tone swatch with a hard stop, not a fade"
-  },
-  {
-    "path": "lib/src/features/settings/presentation/appearance_preview_stages.dart",
-    "kind": "BoxShadow",
-    "name": "NowPlayingLayoutPreviewStage._modernCover",
-    "reason": "phase 2 of #1880",
-    "count": 2
   },
   {
     "path": "lib/src/features/settings/presentation/appearance_preview_stages.dart",

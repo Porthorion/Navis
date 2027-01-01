@@ -71,6 +71,7 @@ import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
@@ -4228,6 +4229,63 @@ void main() {
           ]),
         ),
       ];
+
+      ThemeData flatTheme({bool nowPlaying = true}) => buildDarkTheme(
+        Colors.teal,
+        flat: true,
+        flatAreas: FlatAreas(nowPlaying: nowPlaying),
+      );
+
+      for (final effect in const <String>['shadow', 'glow']) {
+        testWidgets('Flat Now Playing removes the card $effect (#1880)', (
+          tester,
+        ) async {
+          List<BoxShadow> shadows() =>
+              (tester
+                          .widget<DecoratedBox>(
+                            find.byKey(
+                              const ValueKey<String>('nowPlayingFullCoverCard'),
+                            ),
+                          )
+                          .decoration
+                      as BoxDecoration)
+                  .boxShadow!;
+          Future<void> pumpWith(ThemeData? theme) async {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await pump(
+              tester,
+              const Size(390, 844),
+              fullCover: true,
+              cardEffect: effect,
+              theme: theme,
+              extra: sampled,
+            );
+          }
+
+          await pumpWith(null);
+          final before = shadows();
+          expect(before, hasLength(1));
+          await pumpWith(flatTheme(nowPlaying: false));
+          expect(shadows(), hasLength(1));
+          await pumpWith(flatTheme());
+          expect(shadows(), isEmpty);
+          expect(tester.getSize(card).width, closeTo(358, 0.5));
+        }, skip: !sqliteAvailable);
+      }
+
+      testWidgets('the title lies on the faded bottom of the cover, so the '
+          'fade stays under Flat (#1880)', (tester) async {
+        await pump(tester, const Size(390, 844), theme: flatTheme());
+        final bandRect = tester.getRect(band);
+        final title = tester.getRect(
+          find.byKey(const ValueKey<String>('nowPlayingTrackInfoSwitcher')),
+        );
+        expect(title.top, lessThan(bandRect.bottom - 8));
+        expect(
+          find.descendant(of: band, matching: find.byType(ShaderMask)),
+          findsWidgets,
+        );
+      }, skip: !sqliteAvailable);
 
       // The rects Full Cover and the push-down must leave exactly as today.
       List<Rect> controlRects(WidgetTester tester) => <Rect>[
