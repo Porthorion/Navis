@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -48,6 +50,15 @@ int? librarySyncMinutesLeft(LibrarySyncState s) {
   }
   final minutes = remaining / rate / 60;
   return minutes.isFinite ? minutes.ceil() : null;
+}
+
+/// The time left in words, or null when there is no honest figure.
+String? librarySyncTimeLeft(AppLocalizations l10n, LibrarySyncState s) {
+  final minutes = librarySyncMinutesLeft(s);
+  if (minutes == null) return null;
+  return minutes < 60
+      ? l10n.librarySyncMinutesLeft(minutes)
+      : l10n.librarySyncHoursLeft((minutes / 60).ceil());
 }
 
 /// What a running sync is doing, in words.
@@ -217,42 +228,10 @@ Widget? librarySyncLead(
 }) {
   final theme = Theme.of(context);
   if (sync.isRunning) {
-    final progress = librarySyncProgress(sync);
-    return SizedBox.square(
-      dimension: ringSize,
-      child: Stack(
-        alignment: Alignment.center,
-        children: <Widget>[
-          SizedBox.square(
-            dimension: ringSize,
-            child: LibrarySyncSpinner(
-              size: ringSize,
-              stroke: 4,
-              value: progress,
-            ),
-          ),
-          if (progress != null)
-            // Large text shrinks to stay inside the ring.
-            SizedBox(
-              width: ringSize - 14,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '${(progress * 100).round()}%',
-                  style: theme.textTheme.labelLarge,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
+    return librarySyncRing(context, librarySyncProgress(sync), size: ringSize);
   }
   if (sync.status == LibrarySyncStatus.failed && !sync.isSilentFailure) {
-    return Icon(
-      Icons.error_outline_rounded,
-      size: 48,
-      color: NavisTokens.of(context).quietWarningAccent,
-    );
+    return librarySyncErrorGlyph(context);
   }
   if (sync.status == LibrarySyncStatus.succeeded) {
     return Icon(
@@ -263,6 +242,54 @@ Widget? librarySyncLead(
   }
   return null;
 }
+
+/// The progress ring with its percent inside; spins without a [progress].
+Widget librarySyncRing(
+  BuildContext context,
+  double? progress, {
+  double size = 64,
+}) {
+  final theme = Theme.of(context);
+  return SizedBox.square(
+    dimension: size,
+    child: Stack(
+      alignment: Alignment.center,
+      children: <Widget>[
+        SizedBox.square(
+          dimension: size,
+          child: LibrarySyncSpinner(size: size, stroke: 4, value: progress),
+        ),
+        if (progress != null)
+          // Large text shrinks to stay inside the ring.
+          SizedBox(
+            width: size - 14,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '${(progress * 100).round()}%',
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+Widget librarySyncErrorGlyph(BuildContext context) => Icon(
+  Icons.error_outline_rounded,
+  size: 48,
+  color: NavisTokens.of(context).quietWarningAccent,
+);
+
+/// The header's lead: one 56 dp box for the ring and the glyphs, so the title
+/// keeps its place when a run ends. The ring's stroke paints 2 dp outside its
+/// own 52, which a scroll view would otherwise clip.
+Widget librarySyncLeadBox(Widget child, {Key? key}) => SizedBox.square(
+  key: key,
+  dimension: LibrarySyncHeader.leadSize,
+  child: Center(child: child),
+);
 
 /// The live body of the sync details: running, failed, or the last result.
 class LibrarySyncDetails extends ConsumerWidget {
@@ -295,31 +322,18 @@ class LibrarySyncDetails extends ConsumerWidget {
       onPressed: () =>
           NavService.openSettingsPage(context, ref, SettingsPage.sync),
     );
-    var actions = <_SyncAction>[settings];
+    var actions = <LibrarySyncAction>[settings];
     var lead = librarySyncLead(context, sync, ringSize: 52);
-    // One 56 dp box for the ring and the glyphs, so the title keeps its place
-    // when a run ends. The ring's stroke paints 2 dp outside its own 52, which
-    // the scroll view would otherwise clip.
-    if (lead != null) {
-      lead = SizedBox.square(
-        dimension: _SyncHeader.leadSize,
-        child: Center(child: lead),
-      );
-    }
+    if (lead != null) lead = librarySyncLeadBox(lead);
     if (sync.isRunning) {
       title = l10n.librarySyncDetailsTitle;
-      final minutes = librarySyncMinutesLeft(sync);
       // Stages without a short label of their own would repeat the title.
       final stage = _stageLabel(sync.stage, l10n);
-      detail = minutes != null
-          ? minutes < 60
-                ? l10n.librarySyncMinutesLeft(minutes)
-                : l10n.librarySyncHoursLeft((minutes / 60).ceil())
-          : stage == l10n.librarySyncRunning
-          ? null
-          : stage;
+      detail =
+          librarySyncTimeLeft(l10n, sync) ??
+          (stage == l10n.librarySyncRunning ? null : stage);
       note = l10n.librarySyncKeepOpen;
-      actions = <_SyncAction>[
+      actions = <LibrarySyncAction>[
         (
           key: cancelKey,
           label: l10n.commonCancel,
@@ -334,7 +348,7 @@ class LibrarySyncDetails extends ConsumerWidget {
       title = l10n.syncSettingsStatusFailed;
       detail = sync.errorMessage ?? l10n.librarySyncFailureFallback;
       note = l10n.librarySyncDownloadsStillPlay;
-      actions = <_SyncAction>[
+      actions = <LibrarySyncAction>[
         (
           key: retryKey,
           label: l10n.commonRetry,
@@ -382,7 +396,7 @@ class LibrarySyncDetails extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      _SyncHeader(
+                      LibrarySyncHeader(
                         key: headerKey,
                         lead: lead,
                         title: title,
@@ -391,7 +405,7 @@ class LibrarySyncDetails extends ConsumerWidget {
                       ),
                       if (steps) ...<Widget>[
                         const SizedBox(height: 16),
-                        ..._steps(context, l10n, sync),
+                        ...librarySyncSteps(context, l10n, sync),
                       ],
                       if (note != null) ...<Widget>[
                         SizedBox(height: steps ? 8 : 20),
@@ -402,55 +416,56 @@ class LibrarySyncDetails extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              _SyncActions(actions),
+              LibrarySyncActions(actions),
             ],
           ),
         ),
       ),
     );
   }
+}
 
-  /// Artists and albums are in; song details run; liked items and playlists
-  /// follow once the catalog run is over.
-  List<Widget> _steps(
-    BuildContext context,
-    AppLocalizations l10n,
-    LibrarySyncState sync,
-  ) {
-    final colors = Theme.of(context).colorScheme;
-    final check = Icon(Icons.check_rounded, size: 18, color: colors.primary);
-    final total = sync.total;
-    return <Widget>[
-      _SyncStep(l10n.librarySyncStepArtists, l10n.librarySyncStepDone, check),
-      _SyncStep(l10n.librarySyncStepAlbums, l10n.librarySyncStepDone, check),
-      _SyncStep(
-        l10n.librarySyncStepSongDetails,
-        l10n.librarySyncStepRunning,
-        const LibrarySyncSpinner(size: 16, stroke: 2),
-        count: sync.fastPathActive
-            ? l10n.librarySyncStepSongsFound(sync.songIndexEntriesScanned)
-            : total == null || total == 0
-            ? null
-            : l10n.librarySyncStepAlbumsOf(sync.processed ?? 0, total),
-      ),
-      _SyncStep(
-        l10n.librarySyncStepLikedAndPlaylists,
-        l10n.librarySyncStepWaiting,
-        Icon(Icons.circle, size: 8, color: colors.outlineVariant),
-        labelColor: colors.onSurfaceVariant,
-      ),
-    ];
-  }
+/// Artists and albums are in; song details run; liked items and playlists
+/// follow once the catalog run is over.
+List<Widget> librarySyncSteps(
+  BuildContext context,
+  AppLocalizations l10n,
+  LibrarySyncState sync,
+) {
+  final colors = Theme.of(context).colorScheme;
+  final check = Icon(Icons.check_rounded, size: 18, color: colors.primary);
+  final total = sync.total;
+  return <Widget>[
+    _SyncStep(l10n.librarySyncStepArtists, l10n.librarySyncStepDone, check),
+    _SyncStep(l10n.librarySyncStepAlbums, l10n.librarySyncStepDone, check),
+    _SyncStep(
+      l10n.librarySyncStepSongDetails,
+      l10n.librarySyncStepRunning,
+      const LibrarySyncSpinner(size: 16, stroke: 2),
+      count: sync.fastPathActive
+          ? l10n.librarySyncStepSongsFound(sync.songIndexEntriesScanned)
+          : total == null || total == 0
+          ? null
+          : l10n.librarySyncStepAlbumsOf(sync.processed ?? 0, total),
+    ),
+    _SyncStep(
+      l10n.librarySyncStepLikedAndPlaylists,
+      l10n.librarySyncStepWaiting,
+      Icon(Icons.circle, size: 8, color: colors.outlineVariant),
+      labelColor: colors.onSurfaceVariant,
+    ),
+  ];
 }
 
 /// The lead and the two lines beside it, or under it when they would be
 /// squeezed (a narrow phone with large text).
-class _SyncHeader extends StatelessWidget {
+class LibrarySyncHeader extends StatelessWidget {
   const new({
     required this.lead,
     required this.title,
     required this.detail,
     required this.detailStyle,
+    this.detailKey,
     super.key,
   });
 
@@ -460,6 +475,7 @@ class _SyncHeader extends StatelessWidget {
   final String title;
   final String? detail;
   final TextStyle? detailStyle;
+  final Key? detailKey;
 
   @override
   Widget build(BuildContext context) {
@@ -468,7 +484,7 @@ class _SyncHeader extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(title, style: Theme.of(context).textTheme.titleLarge),
-        if (detail != null) Text(detail!, style: detailStyle),
+        if (detail != null) Text(detail!, key: detailKey, style: detailStyle),
       ],
     );
     final lead = this.lead;
@@ -547,25 +563,63 @@ class _SyncStep extends StatelessWidget {
   }
 }
 
-typedef _SyncAction = ({
+typedef LibrarySyncAction = ({
   Key? key,
   String label,
   bool filled,
-  VoidCallback onPressed,
+  VoidCallback? onPressed,
 });
 
 /// One button takes the full width; two share it equally, and stack when a
 /// label does not fit its half.
-class _SyncActions extends StatelessWidget {
-  const new(this.actions);
+///
+/// After a press, and when the buttons change (by key), presses are ignored for
+/// a moment: the second press of a double tap would land on what took the
+/// button's place, such as Sign Out where Retry was. The place can move with
+/// the same buttons, when the page above them shrinks. Nothing looks disabled.
+class LibrarySyncActions extends StatefulWidget {
+  const new(this.actions, {super.key});
 
-  final List<_SyncAction> actions;
+  final List<LibrarySyncAction> actions;
 
+  @override
+  State<LibrarySyncActions> createState() => _LibrarySyncActionsState();
+}
+
+class _LibrarySyncActionsState extends State<LibrarySyncActions> {
   static const double _gap = 10;
   static const double _padding = 12;
+  static const Duration _settle = Duration(milliseconds: 500);
+
+  /// The last accepted press or change of buttons; null before the first.
+  DateTime? _armedAt;
+
+  @override
+  void didUpdateWidget(LibrarySyncActions old) {
+    super.didUpdateWidget(old);
+    if (!listEquals(
+      <Key?>[for (final action in old.actions) action.key],
+      <Key?>[for (final action in widget.actions) action.key],
+    )) {
+      _armedAt = clock.now();
+    }
+  }
+
+  void _press(VoidCallback onPressed) {
+    final now = clock.now();
+    final armedAt = _armedAt;
+    if (armedAt != null) {
+      // A clock set back gives a negative time, which must not block.
+      final since = now.difference(armedAt);
+      if (!since.isNegative && since < _settle) return;
+    }
+    _armedAt = now;
+    onPressed();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final actions = widget.actions;
     final style = FilledButton.styleFrom(
       minimumSize: const Size(0, 48),
       padding: const EdgeInsets.symmetric(horizontal: _padding, vertical: 8),
@@ -586,14 +640,17 @@ class _SyncActions extends StatelessWidget {
         FilledButton(
           key: action.key,
           style: action.filled ? solid : quiet,
-          onPressed: action.onPressed,
+          onPressed: switch (action.onPressed) {
+            null => null,
+            final onPressed => () => _press(onPressed),
+          },
           child: Text(action.label, textAlign: TextAlign.center),
         ),
     ];
     return LayoutBuilder(
       builder: (context, box) {
         final half = (box.maxWidth - _gap) / 2;
-        bool fits(_SyncAction action) {
+        bool fits(LibrarySyncAction action) {
           final painter = TextPainter(
             text: TextSpan(
               text: action.label,

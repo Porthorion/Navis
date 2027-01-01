@@ -230,7 +230,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'A redesigned sync window that shows the steps of a full sync and the time left.',
+        'A redesigned sync window and first sync page that show the steps of a full sync and the time left.',
       ),
       ChangelogEntry(
         'A skip to a song that cannot be loaded no longer holds up your next taps.',

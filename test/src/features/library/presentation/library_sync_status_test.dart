@@ -30,7 +30,13 @@ class _FakeSync extends LibrarySyncController {
   LibrarySyncState build() => initial;
 
   @override
-  void cancelSync() => cancels++;
+  void cancelSync() {
+    cancels++;
+    state = const LibrarySyncState(
+      status: LibrarySyncStatus.cancelled,
+      stage: LibrarySyncStage.completed,
+    );
+  }
 
   @override
   Future<LibrarySyncState> syncNow({bool allowMeteredBroadOverride = false}) {
@@ -237,6 +243,46 @@ void main() {
       expect(find.text(_l10n.librarySyncStageArtists), findsOneWidget);
       await tester.tap(find.byKey(LibrarySyncDetails.cancelKey));
       expect(_fake.cancels, 1);
+    });
+
+    // The test font is wide: this puts two buttons in a row, as the real font
+    // does on a phone.
+    const sideBySide = 0.6;
+
+    // A double press lands on what took the button's place.
+    Future<void> doubleTap(WidgetTester tester, Finder button) async {
+      final spot = tester.getCenter(button);
+      await tester.tapAt(spot);
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.tapAt(spot);
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('a double tap on Retry leaves the new sync running', (
+      tester,
+    ) async {
+      await _pump(tester, _failed(), _ring(), textScale: sideBySide);
+      await _openDetails(tester);
+      await doubleTap(tester, find.byKey(LibrarySyncDetails.retryKey));
+      expect(_fake.syncs, 1);
+      expect(_fake.cancels, 0);
+
+      // The same buttons with new numbers do not start the wait again.
+      await _set(tester, _hydrating());
+      await tester.tap(find.byKey(LibrarySyncDetails.cancelKey));
+      expect(_fake.cancels, 1);
+    });
+
+    testWidgets('a double tap on Cancel does not open Sync Settings', (
+      tester,
+    ) async {
+      await _pump(tester, _running(), _ring(), textScale: sideBySide);
+      await _openDetails(tester);
+      // The first press on a freshly opened window works at once.
+      await doubleTap(tester, find.byKey(LibrarySyncDetails.cancelKey));
+      expect(_fake.cancels, 1);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(LibrarySyncDetails), findsOneWidget);
     });
 
     testWidgets('a determinate run shows its percentage', (tester) async {
