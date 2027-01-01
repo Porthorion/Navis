@@ -435,7 +435,7 @@ void main() {
       return file;
     }
 
-    // The column is retired in 1.6 (S1a): nothing in the app reads it, so the
+    // The column is retired in 2.0 (S1a): nothing in the app reads it, so the
     // migration is checked with raw SQL.
     Future<int> readSidebar(NavisDatabase db) async =>
         (await db

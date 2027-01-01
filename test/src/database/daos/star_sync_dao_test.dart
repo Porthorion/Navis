@@ -22,7 +22,7 @@ void main() {
       final retryAt = DateTime.utc(2030);
       const types = [
         'connection',
-        // What builds before 1.6.0 stored.
+        // What builds before 2.0.0 stored.
         'SubsonicConnectionException',
         'authentication',
         'SubsonicGenericException',

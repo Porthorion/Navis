@@ -82,14 +82,16 @@ void main() {
     originalOrder: [2, 0, 3, 1, 4],
   );
 
-  CacheSystemUpgradeService upgrade(Future<bool> Function() scan) =>
-      CacheSystemUpgradeService(
-        database: database,
-        cacheResetService: reset,
-        triggerFullLibraryScan: scan,
-        currentEpoch: () async => 1005,
-        hasCommittedCatalog: () async => true,
-      );
+  CacheSystemUpgradeService upgrade(
+    Future<bool> Function() scan, {
+    int epoch = 1005,
+  }) => CacheSystemUpgradeService(
+    database: database,
+    cacheResetService: reset,
+    triggerFullLibraryScan: scan,
+    currentEpoch: () async => epoch,
+    hasCommittedCatalog: () async => true,
+  );
 
   group('saved queue across library reset', () {
     test('reset retains exactly queued songs and their parent chain', () async {
@@ -160,6 +162,25 @@ void main() {
         isEmpty,
       );
     });
+
+    test('a 1.6 dev install renews once for 2.0.0 and keeps it', () async {
+      await seedLibrary();
+      await saveQueue();
+      await database.cacheSystemStateDao.markVersion(1006);
+      final items = await database.select(database.playQueueItemsTable).get();
+      final state = await database.playQueueDao.getQueueState();
+      final service = upgrade(
+        () async => true,
+        epoch: CacheSystemUpgradeService.epochFromVersion('2.0.0'),
+      );
+
+      expect(await service.needsReset(), isTrue);
+      await service.resetAndMarkCurrent();
+
+      expect(await service.needsReset(), isFalse);
+      expect(await database.select(database.playQueueItemsTable).get(), items);
+      expect(await database.playQueueDao.getQueueState(), state);
+    }, skip: !sqliteAvailable);
 
     test('reset with an empty queue clears the entire library', () async {
       await seedLibrary();

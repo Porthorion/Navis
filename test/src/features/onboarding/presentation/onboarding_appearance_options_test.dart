@@ -243,7 +243,7 @@ void main() {
     await h.tap(find.text('Night Schedule'));
     await h.tap(find.text('Flat Surfaces'));
     await h.tap(find.text('Square'));
-    // Artwork is the 1.6 default, so pick Plain to prove the change saves.
+    // Artwork is the 2.0 default, so pick Plain to prove the change saves.
     await h.tap(find.text('Plain'));
     await h.tap(find.text('Compact'));
     expect(find.byType(ActionChip), findsNWidgets(2));

@@ -9,7 +9,7 @@ Every change goes through a branch and a GitHub pull request, so activity is
 public and CI runs before anything merges.
 
 ```text
-topic ──PR──► dev ───────────────────────────────► (1.6 work)
+topic ──PR──► dev ───────────────────────────────► (2.0 work)
                  \
                   └─ release/1.5 ──fix PRs──► ... ──► main ── tag v1.5.0
                         ▲   │                    (fast-forward on release day)
@@ -148,7 +148,7 @@ Push and open a pull request into `release/1.5`; `-x` records the original
 commit in the message.
 
 While a release line and `dev` move in parallel (for example 1.5.x fixes
-during 1.6 work), a fix on `release/X.Y` avoids database schema changes. If
+during 2.0 work), a fix on `release/X.Y` avoids database schema changes. If
 one is unavoidable, it takes a schema version above the highest on `dev`, and
 the back-merge into `dev` carries the matching migration step in the same
 merge, so no installed version ever sees two different meanings for one schema

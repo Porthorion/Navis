@@ -757,7 +757,7 @@ void main() {
       const ServerReachabilityState(status: ServerReachabilityStatus.checking),
     );
     final container = await _createContainerWithDatabase(
-      appVersion: '1.6.0',
+      appVersion: '2.0.0',
       overrides: [
         serverConfigStateProvider.overrideWithValue(
           AsyncData(

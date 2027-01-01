@@ -165,7 +165,7 @@ void main() {
       dynamicAlbumColorEnabled: dynamicAlbumColorEnabled,
       themeMode: themeMode,
       colorStyle: colorStyle,
-      // Pre-1.6 look unless a test asks otherwise (TI1-a).
+      // Pre-2.0 look unless a test asks otherwise (TI1-a).
       nowPlayingBackground: nowPlayingBackground ?? NowPlayingBackground.tinted,
       miniPlayerStyle: miniPlayerStyle,
       navBarStyle: navBarStyle,

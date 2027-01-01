@@ -46,7 +46,7 @@ certification reference.
 Implementation plans, hand-offs, progress trackers, notes and dated audits are
 internal. They live in a gitignored `ops/` folder outside version control, and
 this repository keeps contributor docs only. Open work is tracked in the
-[1.6 milestone](https://github.com/Porthorion/Navis/milestone/1) and in
+[2.0 milestone](https://github.com/Porthorion/Navis/milestone/1) and in
 [GitHub issues](https://github.com/Porthorion/Navis/issues).
 
 ### History and decisions

@@ -47,7 +47,7 @@ class CacheSystemUpgradeService {
     return true;
   }
 
-  /// Once per installation, puts Home sections back to the 1.6 defaults on an
+  /// Once per installation, puts Home sections back to the 2.0 defaults on an
   /// install whose user could have customised them (completed onboarding).
   /// Fresh installs only record the marker. Reset and marker commit together.
   /// Independent of the cache epoch, so 1.6 dev installs reset once too.
@@ -66,7 +66,7 @@ class CacheSystemUpgradeService {
   });
 
   /// Once per installation, moves an unchanged old Now Playing pair (Classic
-  /// layout + Tinted background, no Look selected) to the 1.6 defaults, Cover
+  /// layout + Tinted background, no Look selected) to the 2.0 defaults, Cover
   /// First + Artwork. Anyone who changed either value, or has a Look
   /// selected, keeps theirs. Fresh installs already hold the new defaults, so
   /// the value check makes this a no-op that only records the marker. Move

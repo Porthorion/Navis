@@ -301,7 +301,7 @@ Future<NavisDatabase> flSeed() async {
           ),
         );
   }
-  // Pre-1.6 look: these fixtures predate the Cover First + Artwork defaults (TI1-a).
+  // Pre-2.0 look: these fixtures predate the Cover First + Artwork defaults (TI1-a).
   await db.appSettingsDao.updateNowPlayingLayout('classic');
   await db.appSettingsDao.updateNowPlayingBackground('tinted');
   // Marker set: the one-time mover would otherwise undo the pin on first read.

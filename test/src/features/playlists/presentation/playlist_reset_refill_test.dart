@@ -111,7 +111,7 @@ class _Fixture {
   int interval = 60;
   bool? loadingAtReset;
 
-  /// The 1.6 cache renewal: required, or still being decided (null).
+  /// The 2.0 cache renewal: required, or still being decided (null).
   bool? renewal = false;
   final decision = Completer<bool>();
   late final SubsonicApiClient api;
@@ -560,7 +560,7 @@ Future<_Fixture> _container(_Fixture f, bool metered) async {
       serverConfigRepositoryProvider.overrideWithValue(f.repository),
       subsonicApiProvider.overrideWithValue(f.api),
       syncIntervalMinutesProvider.overrideWithValue(f.interval),
-      // Nor the 1.6 cache renewal, which holds the startup pass.
+      // Nor the 2.0 cache renewal, which holds the startup pass.
       cacheSystemUpgradeRequiredProvider.overrideWith((ref) => f.renewal),
       cacheSystemUpgradeNeededProvider.overrideWith((ref) => f.decision.future),
       // No sync-model repair of its own at startup.
