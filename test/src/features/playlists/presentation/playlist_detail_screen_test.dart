@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
+
 import '../../../../helpers/dock_inset_probe.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -1175,7 +1177,11 @@ void main() {
       }
     }
 
-    Future<void> pumpPage(WidgetTester tester, List<String> ids) async {
+    Future<void> pumpPage(
+      WidgetTester tester,
+      List<String> ids, {
+      bool desktop = false,
+    }) async {
       api = _MockApi();
       server = ids.toList();
       gate = Completer<void>();
@@ -1230,6 +1236,7 @@ void main() {
         actions: null,
         stored: db,
         songStream: db.playlistDao.watchPlaylistSongs(_playlistId),
+        desktop: desktop,
         overrides: [
           subsonicApiProvider.overrideWithValue(api),
           playlistSyncProvider.overrideWith((ref) async {}),
@@ -1433,6 +1440,74 @@ void main() {
         expect(seen, isEmpty);
       });
     }
+
+    /// Opens the menu of the [nth] shown row of song [id].
+    Future<void> openMenu(
+      WidgetTester tester,
+      String id, {
+      int nth = 0,
+      bool desktop = false,
+    }) async {
+      final row = find.text('Song $id').at(nth);
+      if (desktop) {
+        await tester.tap(row, buttons: kSecondaryButton);
+      } else {
+        await tester.longPress(row);
+      }
+      await frames(tester);
+    }
+
+    for (final desktop in [false, true]) {
+      testWidgets(
+        'remove from a menu opened before a refused move removes nothing, '
+        'desktop=$desktop',
+        (tester) async {
+          await pumpPage(tester, ['a', 'x', 'a', 'y'], desktop: desktop);
+          await drag(tester, 0, 3);
+          expect(shown(tester), 'xaya');
+          await openMenu(tester, 'a', desktop: desktop);
+          final seen = seenNotices();
+          gate.completeError(StateError('refused'));
+          await frames(tester);
+          await tester.tap(find.text('Remove from Playlist'));
+          await frames(tester);
+          expect(server.join(), 'axay');
+          expect(shown(tester), 'axay');
+          expect(seen, contains('Failed to remove track'));
+          await tester.pump(const Duration(seconds: 10));
+        },
+      );
+    }
+
+    testWidgets('remove from a menu opened before a cancelled move', (
+      tester,
+    ) async {
+      await pumpPage(tester, ['a', 'x', 'a', 'y']);
+      var hidden = 1;
+      when(() => api.getPlaylists()).thenAnswer((_) async {
+        await gate.future;
+        return [
+          Playlist(
+            id: _playlistId,
+            name: 'Mix',
+            songCount: server.length + hidden,
+          ),
+        ];
+      });
+      await drag(tester, 0, 3);
+      await openMenu(tester, 'a');
+      gate.complete();
+      await frames(tester);
+      await tester.tap(find.text('Cancel'));
+      await frames(tester);
+      hidden = 0;
+      await tester.tap(find.text('Remove from Playlist'));
+      await frames(tester);
+      expect(server.join(), 'axay');
+      expect(shown(tester), 'axay');
+      expect(notices.notice?.message, 'Failed to remove track');
+      await tester.pump(const Duration(seconds: 10));
+    });
   });
 
   group('desktop editable playlist', () {

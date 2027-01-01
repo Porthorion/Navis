@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Removing a song from a playlist no longer takes its other copy when a move fails while the song menu is open.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Retry on the first sync page now asks your server at once.',
         type: ChangelogEntryType.fix,
       ),
