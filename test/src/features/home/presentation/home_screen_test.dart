@@ -4,6 +4,8 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/semantics.dart' show SemanticsNode;
 
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
+import 'package:navis/src/common_widgets/artwork_scrim.dart';
 import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/features/settings/data/update_check_store.dart';
 
@@ -756,6 +758,7 @@ Future<void> _pumpRandomSectionHome(
   ThemeData? baseTheme,
   ValueNotifier<ThemeData?>? themeNotifier,
   double textScale = 1,
+  bool loadingShowcase = false,
 }) async {
   final sectionOverrides = withTestDatabase(
     database,
@@ -785,9 +788,11 @@ Future<void> _pumpRandomSectionHome(
         ]),
       ),
       homeRandomShowcaseProvider.overrideWith(
-        (ref, filters) => AsyncData(
-          mutableShowcase ? ref.watch(_showcaseFixture) : randomAlbums,
-        ),
+        (ref, filters) => loadingShowcase
+            ? const AsyncLoading<List<HomeRandomShowcaseItem>>()
+            : AsyncData(
+                mutableShowcase ? ref.watch(_showcaseFixture) : randomAlbums,
+              ),
       ),
       homeLikedSongsProvider.overrideWithValue(AsyncData(homeLikedSongs)),
       likedSongsProvider.overrideWithValue(const AsyncData(<SongsTableData>[])),
@@ -3437,6 +3442,219 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(queueSpy.lastReplaceIds, isNull);
+  });
+
+  group('Home random album under Flat text over artwork (#1880)', () {
+    const longName =
+        'A Very Long Album Title That Cannot Possibly Fit On One Line Of Any '
+        'Phone Or Desktop Window At All';
+    const longArtist =
+        'An Equally Long Artist Name With Many Featured Guests And An '
+        'Orchestra And A Choir';
+    final pager = find.byKey(
+      const ValueKey<String>('home-random-desktop-pager'),
+    );
+    final pages = find.byKey(
+      const ValueKey<String>('home-random-desktop-pageview'),
+    );
+    Finder within(Finder matching) =>
+        find.descendant(of: pages, matching: matching);
+
+    ThemeData flatTheme({bool artworkText = true}) => buildDarkTheme(
+      Colors.teal,
+      flat: true,
+      flatAreas: FlatAreas(artworkText: artworkText),
+    );
+
+    Future<void> pump(
+      WidgetTester tester,
+      double width, {
+      ThemeData? theme,
+      double textScale = 1,
+      String? artist = longArtist,
+      bool loading = false,
+      bool desktop = true,
+      int albums = 1,
+    }) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      setAdaptiveTestViewport(tester, Size(width, 1000));
+      await _pumpRandomSectionHome(
+        tester,
+        database: database,
+        forceDesktop: desktop,
+        nativeTouch: !desktop,
+        baseTheme: theme,
+        textScale: textScale,
+        loadingShowcase: loading,
+        settle: !loading,
+        overrides: <Override>[
+          coverArtCacheManagerProvider.overrideWithValue(_EmptyCacheManager()),
+        ],
+        randomAlbums: <HomeRandomShowcaseItem>[
+          HomeRandomShowcaseAlbum(
+            id: 'long',
+            name: longName,
+            artist: artist,
+            coverArtId: 'cover-long',
+            year: 2023,
+            songCount: 12,
+            source: HomeRandomShowcaseSource.serverRandom,
+          ),
+          if (albums > 1)
+            const HomeRandomShowcaseAlbum(
+              id: 'second',
+              name: 'Second',
+              source: HomeRandomShowcaseSource.serverRandom,
+            ),
+        ],
+      );
+    }
+
+    // Card page (390, 600) and cover beside the track list (900, 1600).
+    for (final width in const <double>[390, 600, 900, 1600]) {
+      for (final textScale in const <double>[1, 2]) {
+        testWidgets('the cover is clear and the text is below it at $width, '
+            'text scale $textScale', (tester) async {
+          Size cover() => tester.getSize(within(find.byType(CoverArtImage)));
+          final scrim = within(find.byType(ArtworkScrim));
+
+          await pump(tester, width, textScale: textScale);
+          final offHeight = tester.getSize(pager).height;
+          expect(scrim, findsOneWidget);
+          await pump(
+            tester,
+            width,
+            textScale: textScale,
+            theme: flatTheme(artworkText: false),
+          );
+          expect(scrim, findsOneWidget);
+          expect(tester.getSize(pager).height, offHeight);
+          // Flat surfaces are on here too, as in the last case below.
+          final offCover = cover();
+
+          await pump(tester, width, textScale: textScale, theme: flatTheme());
+          expect(tester.takeException(), isNull);
+          expect(scrim, findsNothing);
+          final coverRect = tester.getRect(within(find.byType(CoverArtImage)));
+          for (final value in <String>[
+            longName,
+            longArtist,
+            '2023 • 12 songs',
+          ]) {
+            final text = within(find.text(value));
+            expect(
+              tester.getRect(text).top,
+              greaterThanOrEqualTo(coverRect.bottom),
+            );
+            expect(tester.widget<Text>(text).style!.shadows, isNull);
+            expect(tester.widget<Text>(text).style!.color, isNot(Colors.white));
+          }
+          // The pager grows by the caption; the cover keeps its height.
+          expect(tester.getSize(pager).height, greaterThan(offHeight));
+          expect(coverRect.height, closeTo(offCover.height, 0.5));
+          if (width >= 900) {
+            expect(coverRect.width, closeTo(offCover.width, 0.5));
+          }
+        });
+      }
+    }
+
+    // Phones and tablets already write under the cover: the option changes
+    // nothing there.
+    for (final width in const <double>[390, 900]) {
+      testWidgets(
+        'the touch carousel at $width already keeps the cover clear',
+        (tester) async {
+          final carousel = find.byKey(
+            const ValueKey<String>('home-random-hero-carousel'),
+          );
+          Rect cover() => tester.getRect(
+            find
+                .descendant(of: carousel, matching: find.byType(CoverArtImage))
+                .first,
+          );
+          await pump(
+            tester,
+            width,
+            desktop: false,
+            theme: flatTheme(artworkText: false),
+          );
+          final off = cover();
+          await pump(tester, width, desktop: false, theme: flatTheme());
+          expect(cover(), off);
+          expect(
+            find.descendant(of: carousel, matching: find.byType(ArtworkScrim)),
+            findsNothing,
+          );
+        },
+      );
+    }
+
+    for (final textScale in const <double>[1, 2]) {
+      testWidgets('the card page arrow stays level with the cover, text scale '
+          '$textScale', (tester) async {
+        await pump(
+          tester,
+          390,
+          theme: flatTheme(),
+          textScale: textScale,
+          albums: 2,
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          tester
+              .getCenter(
+                find.descendant(
+                  of: pager,
+                  matching: find.byIcon(Icons.chevron_right_rounded),
+                ),
+              )
+              .dy,
+          closeTo(
+            tester.getCenter(within(find.byType(CoverArtImage)).first).dy,
+            0.5,
+          ),
+        );
+      });
+    }
+
+    testWidgets('an album without an artist keeps the same height', (
+      tester,
+    ) async {
+      await pump(tester, 390, theme: flatTheme());
+      final height = tester.getSize(pager).height;
+      await pump(tester, 390, theme: flatTheme(), artist: null);
+      expect(tester.getSize(pager).height, height);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the caption opens no new jump after loading', (tester) async {
+      // The loading block and the loaded pager already differ with Flat off;
+      // Flat adds the same to both.
+      for (final width in const <double>[390, 1600]) {
+        for (final textScale in const <double>[1, 2]) {
+          Future<(double, double)> heights(ThemeData? theme) async {
+            await pump(
+              tester,
+              width,
+              theme: theme,
+              textScale: textScale,
+              loading: true,
+            );
+            final loading = tester
+                .getSize(find.byType(ShimmerPlaceholder).first)
+                .height;
+            await pump(tester, width, theme: theme, textScale: textScale);
+            return (loading, tester.getSize(pager).height);
+          }
+
+          final off = await heights(flatTheme(artworkText: false));
+          final flat = await heights(flatTheme());
+          expect(flat.$1 - off.$1, closeTo(flat.$2 - off.$2, 0.5));
+          expect(flat.$1, greaterThan(off.$1));
+        }
+      }
+    });
   });
 
   testWidgets('Random Albums section renders its title and albums', (

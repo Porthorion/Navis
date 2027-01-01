@@ -468,15 +468,16 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                             ? effectiveSidebarWidth
                             : _collapsedWidth,
                         decoration: BoxDecoration(
-                          boxShadow: <BoxShadow>[
-                            BoxShadow(
-                              color: colors.shadow.withValues(
-                                alpha: _sidebarVisible ? 0.32 : 0,
-                              ),
-                              blurRadius: 24,
-                              offset: const Offset(6, 0),
-                            ),
-                          ],
+                          boxShadow: NavisColorStyleData.of(context)
+                              .shadows(FlatArea.surfaces, <BoxShadow>[
+                                BoxShadow(
+                                  color: colors.shadow.withValues(
+                                    alpha: _sidebarVisible ? 0.32 : 0,
+                                  ),
+                                  blurRadius: 24,
+                                  offset: const Offset(6, 0),
+                                ),
+                              ]),
                         ),
                         clipBehavior: Clip.hardEdge,
                         // Laid out at the full width the whole time: the

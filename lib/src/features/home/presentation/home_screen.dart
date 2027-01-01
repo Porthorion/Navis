@@ -3188,11 +3188,13 @@ class _DesktopRandomAlbumsPagerState
                 ? constraints.maxWidth
                 : MediaQuery.sizeOf(context).width;
             final cardMode = availableWidth < 640;
-            final height = cardMode
-                ? (widget.density == _HomeSectionDensity.compact
-                      ? 240.0
-                      : 260.0)
-                : _heroHeightFor(availableWidth);
+            final height =
+                (cardMode
+                    ? (widget.density == _HomeSectionDensity.compact
+                          ? 240.0
+                          : 260.0)
+                    : _heroHeightFor(availableWidth)) +
+                _CaptionedRandomAlbum.extraHeightOf(context);
             return SizedBox(
               height: height,
               child: Stack(
@@ -3242,9 +3244,15 @@ class _DesktopRandomAlbumsPagerState
                       _currentPage > 0)
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: _CarouselEdgeArrow(
-                        icon: Icons.chevron_left_rounded,
-                        onPressed: () => _animateToPage(_currentPage - 1),
+                      // Beside the cover, not the caption under it.
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: _CaptionedRandomAlbum.extraHeightOf(context),
+                        ),
+                        child: _CarouselEdgeArrow(
+                          icon: Icons.chevron_left_rounded,
+                          onPressed: () => _animateToPage(_currentPage - 1),
+                        ),
                       ),
                     ),
                   if (cardMode &&
@@ -3252,9 +3260,15 @@ class _DesktopRandomAlbumsPagerState
                       _currentPage < _displayedAlbums.length - 1)
                     Align(
                       alignment: Alignment.centerRight,
-                      child: _CarouselEdgeArrow(
-                        icon: Icons.chevron_right_rounded,
-                        onPressed: () => _animateToPage(_currentPage + 1),
+                      // Beside the cover, not the caption under it.
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: _CaptionedRandomAlbum.extraHeightOf(context),
+                        ),
+                        child: _CarouselEdgeArrow(
+                          icon: Icons.chevron_right_rounded,
+                          onPressed: () => _animateToPage(_currentPage + 1),
+                        ),
                       ),
                     ),
                 ],
@@ -3311,7 +3325,10 @@ class _DesktopRandomAlbumPage extends ConsumerWidget {
         final pageHeight = constraints.maxHeight.isFinite
             ? constraints.maxHeight
             : 330.0;
-        final coverWidth = math.min(pageHeight, constraints.maxWidth * 0.4);
+        final coverWidth = math.min(
+          pageHeight - _CaptionedRandomAlbum.extraHeightOf(context),
+          constraints.maxWidth * 0.4,
+        );
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -3375,6 +3392,23 @@ class _DesktopRandomAlbumVisual extends ConsumerWidget {
       extent: double.infinity,
     );
 
+    final flatText = NavisColorStyleData.of(context).flatArtworkText;
+    final cover = CoverArtImage(
+      coverArtId: album.coverArtId,
+      revision: album.coverArtRevision,
+      size: kCoverArtStandardSize,
+      fit: BoxFit.cover,
+      placeholderIcon: Icons.album_outlined,
+      borderRadius: coverRadius,
+      isExternalSource: album.isExternal,
+    );
+    Widget card(Widget child) => Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: coverRadius),
+      child: child,
+    );
+
     return Material(
       color: Colors.transparent,
       borderRadius: NavisShapeData.of(context).lgAll,
@@ -3404,88 +3438,86 @@ class _DesktopRandomAlbumVisual extends ConsumerWidget {
               ? EdgeInsets.zero
               : const EdgeInsets.fromLTRB(2, 4, 2, 4),
           child: SizedBox.expand(
-            child: Card(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              shape: RoundedRectangleBorder(borderRadius: coverRadius),
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  CoverArtImage(
-                    coverArtId: album.coverArtId,
-                    revision: album.coverArtRevision,
-                    size: kCoverArtStandardSize,
-                    fit: BoxFit.cover,
-                    placeholderIcon: Icons.album_outlined,
-                    borderRadius: coverRadius,
-                    isExternalSource: album.isExternal,
-                  ),
-                  Stack(
-                    fit: StackFit.expand,
-                    children: <Widget>[
-                      const Positioned.fill(
-                        child: ArtworkScrim(
-                          alphas: <int>[0, 0, 0x66, 0xD0],
-                          stops: <double>[0, 0.52, 0.74, 1],
-                        ),
-                      ),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              MarqueeText(
-                                album.name,
-                                style: Theme.of(context).textTheme.titleMedium!
-                                    .copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      shadows: const <Shadow>[
-                                        Shadow(
-                                          offset: Offset(0, 1),
-                                          blurRadius: 2,
-                                          color: Color(0x99000000),
-                                        ),
-                                      ],
-                                    ),
+            child: flatText
+                ? _CaptionedRandomAlbum(album: album, cover: card(cover))
+                : card(
+                    Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        cover,
+                        Stack(
+                          fit: StackFit.expand,
+                          children: <Widget>[
+                            const Positioned.fill(
+                              child: ArtworkScrim(
+                                alphas: <int>[0, 0, 0x66, 0xD0],
+                                stops: <double>[0, 0.52, 0.74, 1],
                               ),
-                              if (album.artist != null &&
-                                  album.artist!.trim().isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    album.artist!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                          color: const Color(0xE6FFFFFF),
-                                          shadows: const <Shadow>[
-                                            Shadow(
-                                              offset: Offset(0, 1),
-                                              blurRadius: 2,
-                                              color: Color(0x99000000),
-                                            ),
-                                          ],
-                                        ),
-                                  ),
+                            ),
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  0,
+                                  12,
+                                  10,
                                 ),
-                            ],
-                          ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    MarqueeText(
+                                      album.name,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium!
+                                          .copyWith(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                            shadows: const <Shadow>[
+                                              Shadow(
+                                                offset: Offset(0, 1),
+                                                blurRadius: 2,
+                                                color: Color(0x99000000),
+                                              ),
+                                            ],
+                                          ),
+                                    ),
+                                    if (album.artist != null &&
+                                        album.artist!.trim().isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(
+                                          album.artist!,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodyMedium
+                                              ?.copyWith(
+                                                color: const Color(0xE6FFFFFF),
+                                                shadows: const <Shadow>[
+                                                  Shadow(
+                                                    offset: Offset(0, 1),
+                                                    blurRadius: 2,
+                                                    color: Color(0x99000000),
+                                                  ),
+                                                ],
+                                              ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            ),
           ),
         ),
       ),
@@ -4546,50 +4578,64 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
       if (album.songCount != null && album.songCount! > 0)
         AppLocalizations.of(context)!.playlistsSongCount(album.songCount!),
     ];
-    return Card(
+    final radius = artworkBorderRadius(
+      ref.watch(coverArtShapeProvider),
+      extent: double.infinity,
+    );
+    final cover = CoverArtImage(
+      coverArtId: album.coverArtId,
+      revision: album.coverArtRevision,
+      size: kCoverArtStandardSize,
+      fit: BoxFit.cover,
+      placeholderIcon: Icons.album_outlined,
+      borderRadius: radius,
+      isExternalSource: album.isExternal,
+    );
+    Widget card(Widget child) => Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: artworkBorderRadius(
-          ref.watch(coverArtShapeProvider),
-          extent: double.infinity,
-        ),
+      shape: RoundedRectangleBorder(borderRadius: radius),
+      child: child,
+    );
+    Widget tappable(Widget child) => InkWell(
+      // Not clipped by the card when the caption is below it.
+      borderRadius: radius,
+      onTap: () => NavService.openAlbumDetail(
+        context,
+        ref,
+        album.id,
+        // A remote pick's page searches for it by name when the server
+        // lacks it.
+        name: album.isExternal ? album.name : null,
+        artistName: album.isExternal ? album.artist : null,
       ),
-      child: InkWell(
-        onTap: () => NavService.openAlbumDetail(
-          context,
-          ref,
-          album.id,
-          // A remote pick's page searches for it by name when the server
-          // lacks it.
-          name: album.isExternal ? album.name : null,
-          artistName: album.isExternal ? album.artist : null,
+      enableFeedback: false,
+      onLongPress: withLongPressHaptic(
+        () => showAlbumContextMenu(context, ref, album.id),
+      ),
+      onSecondaryTapDown: (details) => showAlbumContextMenu(
+        context,
+        ref,
+        album.id,
+        anchor: details.globalPosition,
+      ),
+      child: child,
+    );
+    // Flat text over artwork: nothing is drawn on the cover.
+    if (NavisColorStyleData.of(context).flatArtworkText) {
+      return Material(
+        type: MaterialType.transparency,
+        child: tappable(
+          _CaptionedRandomAlbum(album: album, cover: card(cover)),
         ),
-        enableFeedback: false,
-        onLongPress: withLongPressHaptic(
-          () => showAlbumContextMenu(context, ref, album.id),
-        ),
-        onSecondaryTapDown: (details) => showAlbumContextMenu(
-          context,
-          ref,
-          album.id,
-          anchor: details.globalPosition,
-        ),
-        child: Stack(
+      );
+    }
+    return card(
+      tappable(
+        Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            CoverArtImage(
-              coverArtId: album.coverArtId,
-              revision: album.coverArtRevision,
-              size: kCoverArtStandardSize,
-              fit: BoxFit.cover,
-              placeholderIcon: Icons.album_outlined,
-              borderRadius: artworkBorderRadius(
-                ref.watch(coverArtShapeProvider),
-                extent: double.infinity,
-              ),
-              isExternalSource: album.isExternal,
-            ),
+            cover,
             Stack(
               fit: StackFit.expand,
               children: <Widget>[
@@ -4655,6 +4701,48 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A Home random album under Flat text over artwork: [cover] unobstructed,
+/// then name, artist and year • songs at fixed line heights, so every album
+/// (and the loading block) is as tall as the others.
+class _CaptionedRandomAlbum extends StatelessWidget {
+  const new({required this.album, required this.cover});
+
+  final HomeRandomShowcaseAlbum album;
+  final Widget cover;
+
+  /// What the pager adds to its height for the caption; 0 while the text
+  /// lies on the cover.
+  static double extraHeightOf(BuildContext context) =>
+      NavisColorStyleData.of(context).flatArtworkText
+      ? NavisSpace.sm + _ShowcaseCaption.heightOf(context)
+      : 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    Widget line(String text, TextStyle? style) =>
+        _ShowcaseLine(text, style: style, textAlign: TextAlign.start);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Expanded(child: cover),
+        const SizedBox(height: NavisSpace.sm),
+        line(album.name, textTheme.titleMedium),
+        line(
+          album.artist?.trim() ?? '',
+          textTheme.bodyMedium?.copyWith(color: muted),
+        ),
+        const SizedBox(height: NavisSpace.xxs),
+        line(
+          _showcaseMetaLine(AppLocalizations.of(context)!, album),
+          textTheme.bodySmall?.copyWith(color: muted),
+        ),
+      ],
     );
   }
 }

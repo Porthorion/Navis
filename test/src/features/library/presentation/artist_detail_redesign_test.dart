@@ -1,8 +1,14 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:drift/drift.dart' show Value;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/theme/navis_theme.dart';
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
+import 'package:navis/src/common_widgets/artwork_scrim.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/deezer_models.dart';
@@ -441,6 +447,114 @@ void main() {
       expect(bar.foregroundColor, isNull);
       expect(bar.systemOverlayStyle, isNull);
     });
+
+    for (final (size, textScale, desktop) in const <(Size, double, bool)>[
+      (Size(390, 800), 1, false),
+      (Size(390, 800), 2, false),
+      (Size(1400, 900), 1, false),
+      (Size(1400, 900), 2, false),
+      // The name fills the whole desktop photo.
+      (Size(1400, 700), 2, true),
+      (Size(900, 600), 2, true),
+    ]) {
+      testWidgets('Flat text over artwork drops the hero text shadows and '
+          'keeps the name readable at ${size.width}x${size.height}, text scale $textScale '
+          '(#1880)', (tester) async {
+        const url = 'https://img.example/artist.jpg';
+        final header = find.byKey(
+          const ValueKey<String>('artist-header-image:$url'),
+        );
+        List<Shadow> shadows() => <Shadow>[
+          for (final text in tester.widgetList<Text>(
+            find.descendant(of: header, matching: find.byType(Text)),
+          ))
+            ...?text.style?.shadows,
+        ];
+        Future<void> pumpWith(FlatAreas? areas) async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await _pump(
+            tester,
+            size: size,
+            desktop: desktop,
+            textScale: textScale,
+            photoUrl: url,
+            theme: areas == null
+                ? null
+                : buildDarkTheme(Colors.teal, flat: true, flatAreas: areas),
+          );
+        }
+
+        ArtworkScrim scrim() => tester.widget<ArtworkScrim>(
+          find.descendant(of: header, matching: find.byType(ArtworkScrim)),
+        );
+        double alphaAt(double t) {
+          final stops = scrim().stops!;
+          var i = 0;
+          while (i < stops.length - 2 && t > stops[i + 1]) {
+            i++;
+          }
+          final part = (t - stops[i]) / (stops[i + 1] - stops[i]);
+          return lerpDouble(
+                scrim().alphas[i],
+                scrim().alphas[i + 1],
+                part.clamp(0, 1),
+              )! /
+              255;
+        }
+
+        void expectTodaysScrim() {
+          // The phone photo runs behind the app bar, which darkens the top.
+          final phone = size.width < 600;
+          expect(scrim().alphas, <int>[phone ? 0x99 : 0x55, 0, 0xF2]);
+          expect(scrim().stops, <double>[0, phone ? 0.45 : 0.35, 1]);
+        }
+
+        await pumpWith(null);
+        expectTodaysScrim();
+        final today = <double>[for (var i = 0; i <= 50; i++) alphaAt(i / 50)];
+        final before = shadows();
+        expect(before, hasLength(greaterThanOrEqualTo(2)));
+        await pumpWith(const FlatAreas(artworkText: false));
+        expect(shadows(), before);
+        expectTodaysScrim();
+        await pumpWith(const FlatAreas());
+        expect(shadows(), isEmpty);
+        // Never weaker than without Flat, or the light app bar icons and the
+        // name lose their ground on a white photo.
+        for (var i = 0; i <= 50; i++) {
+          expect(
+            alphaAt(i / 50),
+            greaterThanOrEqualTo(today[i] - 0.005),
+            reason: 'at ${i / 50}',
+          );
+        }
+
+        // The scrim over a white photo where the name starts, and where a
+        // short name, which FittedBox does not shrink, would: 3:1 for large
+        // text.
+        final page = tester.getRect(header);
+        final name = tester.getRect(
+          find.descendant(of: header, matching: find.text('Artist 1')),
+        );
+        final colour = NavisColorStyleData.of(tester.element(header));
+        for (final top in <double>[
+          name.top,
+          name.bottom - 64 * 1.05 * textScale,
+        ]) {
+          final under = Color.alphaBlend(
+            colour.artworkScrim.withValues(
+              alpha: alphaAt((top - page.top) / page.height),
+            ),
+            Colors.white,
+          );
+          expect(
+            1.05 / (under.computeLuminance() + 0.05),
+            greaterThanOrEqualTo(3),
+            reason: 'name top at $top of ${page.height}',
+          );
+        }
+      });
+    }
 
     testWidgets('a photo header gets light ink until it scrolls away', (
       tester,

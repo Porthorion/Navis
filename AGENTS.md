@@ -89,6 +89,14 @@ flows and platform contracts.
   decision.
 - Never commit credentials, put real values in examples, reset unrelated work,
   weaken tests/security, or silently make public breaking changes.
+- Adding, changing or removing a design element (floating bar, mini player,
+  search, card ...) includes its appearance settings (Flat Surfaces areas,
+  colour styles, corners, previews, docs) in every place it shows. Shadows and
+  gradients go through `NavisColorStyleData.shadows` / `.gradient` with their
+  `FlatArea`; `test/src/theme/flat_decoration_guard_test.dart` fails on one
+  that does not and is not listed, with a reason, in
+  `flat_decoration_exceptions.json`.
+
 
 ## Writing
 

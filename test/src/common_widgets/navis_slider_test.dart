@@ -1,3 +1,6 @@
+import 'package:navis/src/theme/color_adjustment.dart';
+import 'package:navis/src/theme/navis_theme.dart';
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -170,5 +173,88 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
     });
+  });
+
+  // #1880: slider thumbs cast no shadow under Flat panels.
+  for (final (name, flat, areas) in <(String, bool, FlatAreas)>[
+    ('off', false, const FlatAreas()),
+    ('surfaces off', true, const FlatAreas(surfaces: false)),
+    ('all', true, const FlatAreas()),
+  ]) {
+    for (final controls in NavisControlColor.values) {
+      for (final own in [false, true]) {
+        testWidgets('Flat $name, ${controls.name}, own=$own: thumb shadow', (
+          tester,
+        ) async {
+          final slider = NavisSlider(value: 0.5, onChanged: (_) {});
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildDarkTheme(
+                Colors.blue,
+                flat: flat,
+                flatAreas: areas,
+                adjustment: ColorAdjustment(controls: controls),
+              ),
+              home: Scaffold(
+                body: own
+                    ? Builder(
+                        builder: (context) => SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 7,
+                            ),
+                          ),
+                          child: slider,
+                        ),
+                      )
+                    : slider,
+              ),
+            ),
+          );
+          final thumb =
+              SliderTheme.of(tester.element(find.byType(Slider))).thumbShape
+                  as RoundSliderThumbShape?;
+          final gone = flat && areas.surfaces;
+          expect(thumb?.elevation ?? 1, gone ? 0 : 1);
+          expect(thumb?.pressedElevation ?? 6, gone ? 0 : 6);
+          if (own) expect(thumb!.enabledThumbRadius, 7);
+        });
+      }
+    }
+  }
+
+  // The seek bar swaps its thumb when the waveform arrives: a new Slider then
+  // would drop a drag in progress.
+  testWidgets('Flat: another thumb shape keeps the Slider state', (
+    tester,
+  ) async {
+    Widget app(SliderComponentShape thumb) => MaterialApp(
+      theme: buildDarkTheme(Colors.blue, flat: true),
+      home: Scaffold(
+        body: SliderTheme(
+          data: SliderThemeData(thumbShape: thumb),
+          child: NavisSlider(value: 0.5, onChanged: (_) {}),
+        ),
+      ),
+    );
+    await tester.pumpWidget(app(const RoundSliderThumbShape()));
+    final state = tester.state(find.byType(Slider));
+    await tester.pumpWidget(app(SliderComponentShape.noThumb));
+    expect(tester.state(find.byType(Slider)), same(state));
+  });
+
+  testWidgets('turning Flat on or off keeps the Slider state', (tester) async {
+    Widget app({required bool flat}) => MaterialApp(
+      theme: buildDarkTheme(Colors.blue, flat: flat),
+      home: Scaffold(body: NavisSlider(value: 0.5, onChanged: (_) {})),
+    );
+    await tester.pumpWidget(app(flat: false));
+    final state = tester.state(find.byType(Slider));
+    await tester.pumpWidget(app(flat: true));
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(Slider)), same(state));
+    await tester.pumpWidget(app(flat: false));
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(Slider)), same(state));
   });
 }

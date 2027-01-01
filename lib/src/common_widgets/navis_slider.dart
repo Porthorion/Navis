@@ -1,3 +1,4 @@
+import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A material [Slider] that keeps the desktop accessibility tree intact.
@@ -69,6 +70,30 @@ class NavisSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Flat panels: no thumb shadow. The one Slider in the app, so this covers
+    // the theme's shape and every screen's own.
+    final flat = NavisColorStyleData.of(context).flatSurfaces;
+    final data = SliderTheme.of(context);
+    final thumb = data.thumbShape ?? const RoundSliderThumbShape();
+    // Wrapped even when nothing changes: Flat can be toggled and a seek bar
+    // swaps thumb shapes while playing, and the Slider must keep its state
+    // through that.
+    return SliderTheme(
+      data: flat && thumb is RoundSliderThumbShape && thumb.elevation != 0
+          ? data.copyWith(
+              thumbShape: RoundSliderThumbShape(
+                enabledThumbRadius: thumb.enabledThumbRadius,
+                disabledThumbRadius: thumb.disabledThumbRadius,
+                elevation: 0,
+                pressedElevation: 0,
+              ),
+            )
+          : data,
+      child: _slider(),
+    );
+  }
+
+  Widget _slider() {
     return Overlay.wrap(
       // The overlay takes the slider's size, and the value indicator may
       // paint outside it.

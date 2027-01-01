@@ -1,3 +1,5 @@
+import 'package:navis/src/theme/navis_theme.dart';
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,4 +83,37 @@ void main() {
     });
     expect(onUpdates, isTrue);
   });
+
+  for (final (name, flat, areas) in <(String, bool, FlatAreas)>[
+    ('off', false, const FlatAreas()),
+    ('surfaces off', true, const FlatAreas(surfaces: false)),
+    ('all', true, const FlatAreas()),
+  ]) {
+    testWidgets('Flat $name: the backdrop fill', (tester) async {
+      final theme = buildDarkTheme(Colors.blue, flat: flat, flatAreas: areas);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const OnboardingBackdrop(showBrand: false, child: SizedBox()),
+        ),
+      );
+      final fill =
+          tester
+                  .widget<DecoratedBox>(
+                    find
+                        .descendant(
+                          of: find.byType(OnboardingBackdrop),
+                          matching: find.byType(DecoratedBox),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+      final gone = flat && areas.surfaces;
+      expect(fill.gradient, gone ? isNull : isNotNull);
+      expect(fill.color, gone ? theme.colorScheme.surface : null);
+    });
+  }
 }

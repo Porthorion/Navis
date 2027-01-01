@@ -1,3 +1,5 @@
+import 'package:navis/src/theme/navis_color_style_data.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -570,17 +572,30 @@ const List<double> _tileHues = <double>[2, 175, 280, 230, 75, 25];
 /// The Genre and Radio tile gradient for [key]: one of six fixed dark hues
 /// picked from the key alone (stable across rebuilds and launches), so white
 /// text reads the same in Light, Dark and OLED.
-LinearGradient homeTileGradient(String key) {
+LinearGradient homeTileGradient(String key) => LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: _tileColors(key),
+);
+
+/// The tile's fill: the gradient, or under Flat Surfaces its darker colour,
+/// the one the white text reads best on.
+BoxDecoration _tileDecoration(BuildContext context, String key) {
+  final fill = NavisColorStyleData.of(context)
+      .gradient(FlatArea.surfaces, homeTileGradient(key));
+  return BoxDecoration(
+    gradient: fill,
+    color: fill == null ? _tileColors(key).last : null,
+  );
+}
+
+List<Color> _tileColors(String key) {
   final sum = key.codeUnits.fold<int>(0, (total, unit) => total + unit);
   final hue = _tileHues[sum % _tileHues.length];
-  return LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: <Color>[
-      HSLColor.fromAHSL(1, hue, 0.45, 0.32).toColor(),
-      HSLColor.fromAHSL(1, hue, 0.45, 0.20).toColor(),
-    ],
-  );
+  return <Color>[
+    HSLColor.fromAHSL(1, hue, 0.45, 0.32).toColor(),
+    HSLColor.fromAHSL(1, hue, 0.45, 0.20).toColor(),
+  ];
 }
 
 class _GenreTile extends ConsumerWidget {
@@ -599,7 +614,7 @@ class _GenreTile extends ConsumerWidget {
       key: ValueKey<String>('homeGenre-${genre.key}'),
       borderRadius: NavisShapeData.of(context).mdAll,
       child: DecoratedBox(
-        decoration: BoxDecoration(gradient: homeTileGradient(genre.key)),
+        decoration: _tileDecoration(context, genre.key),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -846,10 +861,9 @@ class _RadioTile extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: NavisShapeData.of(context).lgAll,
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: homeTileGradient(
-                        '${station.id}${station.name}',
-                      ),
+                    decoration: _tileDecoration(
+                      context,
+                      '${station.id}${station.name}',
                     ),
                     child: Material(
                       type: MaterialType.transparency,

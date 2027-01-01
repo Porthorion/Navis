@@ -6274,6 +6274,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceNowPlayingCardEffectGlow => 'Glow';
 
   @override
+  String get appearanceNowPlayingCardEffectFlatNote =>
+      'No shadow or glow while Flat Now Playing is on.';
+
+  @override
   String get appearanceNowPlayingPushStatusBarLabel => 'Push Status Bar Down';
 
   @override

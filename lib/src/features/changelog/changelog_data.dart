@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Flat Surfaces now also removes the shadows, glows and gradients it missed, such as on the Genre and Radio tiles, the cast icon, sliders and the full cover on Now Playing.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Removing a song from a playlist no longer takes its other copy when a move fails while the song menu is open.',
         type: ChangelogEntryType.fix,
       ),

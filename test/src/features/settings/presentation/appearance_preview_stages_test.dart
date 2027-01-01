@@ -820,6 +820,56 @@ void main() {
       expect(decoration().gradient, isNull);
     });
 
+    testWidgets('Flat Now Playing draws no blurred backdrop and no card '
+        'shadow (#1880)', (tester) async {
+      for (final effect in NowPlayingCardEffect.values) {
+        for (final (flat, nowPlaying) in const <(bool, bool)>[
+          (false, true),
+          (true, false),
+          (true, true),
+        ]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await pumpStage(
+            tester,
+            const NowPlayingLayoutPreviewStage(),
+            reduced: true,
+            flat: flat,
+            flatAreas: FlatAreas(nowPlaying: nowPlaying),
+            overrides: <Override>[
+              appSettingsProvider.overrideWithValue(
+                AsyncData(
+                  const AppSettingsModel.defaults().copyWith(
+                    nowPlayingBackground: NowPlayingBackground.artwork,
+                    nowPlayingFullCover: true,
+                    nowPlayingCardEffect: effect,
+                  ),
+                ),
+              ),
+            ],
+          );
+          final gone = flat && nowPlaying;
+          expect(
+            find.byKey(
+              const ValueKey<String>('nowPlayingLayoutArtworkBackdrop'),
+            ),
+            gone ? findsNothing : findsOneWidget,
+          );
+          final decoration =
+              tester
+                      .widget<DecoratedBox>(
+                        find.byKey(
+                          const ValueKey<String>(
+                            'nowPlayingLayoutFullCoverCard',
+                          ),
+                        ),
+                      )
+                      .decoration
+                  as BoxDecoration;
+          expect(decoration.boxShadow, hasLength(gone ? 0 : 1));
+        }
+      }
+    });
+
     testWidgets('a change fades unless Reduce Motion is on', (tester) async {
       Duration fade() => tester
           .widget<AnimatedSwitcher>(

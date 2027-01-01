@@ -9,6 +9,30 @@ import 'package:navis/src/theme/navis_corner_style.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 
 void main() {
+  test('the shared helpers drop a decoration only in its own flat area', () {
+    const shadow = BoxShadow(blurRadius: 4);
+    const fade = LinearGradient(colors: <Color>[Colors.red, Colors.blue]);
+    for (final area in FlatArea.values) {
+      for (final flat in [false, true]) {
+        final data = NavisColorStyleData(
+          style: NavisColorStyle.neutral,
+          dark: true,
+          flat: flat,
+          flatAreas: FlatAreas.fromBits(1 << area.index),
+        );
+        for (final other in FlatArea.values) {
+          final gone = flat && other == area;
+          expect(data.isFlat(other), gone);
+          expect(
+            data.shadows(other, const [shadow]),
+            gone ? isEmpty : const [shadow],
+          );
+          expect(data.gradient(other, fade), gone ? isNull : fade);
+        }
+      }
+    }
+  });
+
   test('area masks round trip and support immutable edits', () {
     for (var bits = 0; bits <= 7; bits++) {
       final areas = FlatAreas.fromBits(bits);

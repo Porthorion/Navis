@@ -1,3 +1,6 @@
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
+import 'package:navis/src/theme/navis_theme.dart';
+
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
@@ -75,14 +78,16 @@ ProviderContainer _container(
   return c;
 }
 
-Widget _app(ProviderContainer c, Widget home) => UncontrolledProviderScope(
-  container: c,
-  child: MaterialApp(
-    localizationsDelegates: navisLocalizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    home: Scaffold(body: Center(child: home)),
-  ),
-);
+Widget _app(ProviderContainer c, Widget home, [ThemeData? theme]) =>
+    UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp(
+        theme: theme,
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: Center(child: home)),
+      ),
+    );
 
 /// Marks the screen as running in the desktop shell, as the real app does.
 Widget _desktopScope(WidgetTester tester, bool desktop, Widget child) => desktop
@@ -787,6 +792,28 @@ void main() {
       expect(find.text('Living Room TV'), findsNothing);
       expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
     });
+
+    for (final (name, flat, areas) in <(String, bool, FlatAreas)>[
+      ('surfaces off', true, const FlatAreas(surfaces: false)),
+      ('all', true, const FlatAreas()),
+    ]) {
+      testWidgets('Flat $name: the glow', (tester) async {
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        fake.forceSession(_casting());
+        await tester.pumpWidget(
+          _app(
+            _container(fake),
+            const CastButton(),
+            buildDarkTheme(Colors.blue, flat: flat, flatAreas: areas),
+          ),
+        );
+        expect(
+          tester.widget<Icon>(glow).shadows,
+          areas.surfaces ? isEmpty : hasLength(2),
+        );
+      });
+    }
 
     testWidgets('onArt keeps a white glyph under the accent glow', (
       tester,

@@ -2814,6 +2814,37 @@ void main() {
       expect(stored.nowPlayingCardEffect, 'shadow');
     });
 
+    testWidgets('Card Effect is off under Flat Now Playing and keeps its '
+        'stored value (#1880)', (tester) async {
+      for (final (flat, nowPlaying) in const <(bool, bool)>[
+        (false, true),
+        (true, false),
+        (true, true),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        final container = await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          nowPlayingLayout: 'coverFirst',
+          nowPlayingFullCover: true,
+          flatSurfaces: flat,
+          flatAreas: FlatAreas(nowPlaying: nowPlaying),
+        );
+        final off = flat && nowPlaying;
+        final button = tester.widget<SegmentedButton<String>>(effect);
+        expect(button.onSelectionChanged, off ? isNull : isNotNull);
+        expect(button.selected, {'shadow'});
+        expect(
+          find.text(l10n.appearanceNowPlayingCardEffectFlatNote),
+          off ? findsOneWidget : findsNothing,
+        );
+        final stored = await tester.runAsync(
+          container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+        );
+        expect(stored!.nowPlayingCardEffect, 'shadow');
+      }
+    });
+
     testWidgets('with Full Cover on, Card Effect offers Shadow and Glow', (
       tester,
     ) async {

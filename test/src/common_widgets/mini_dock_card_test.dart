@@ -1,3 +1,6 @@
+import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/features/settings/domain/flat_areas.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -529,4 +532,50 @@ void main() {
       expect(plain.color, isNotNull);
     });
   });
+
+  // #1880: flat panels are outlined instead of lifted, like the notice card.
+  for (final (name, flat, areas) in <(String, bool, FlatAreas)>[
+    ('off', false, const FlatAreas()),
+    ('surfaces off', true, const FlatAreas(surfaces: false)),
+    ('all', true, const FlatAreas()),
+  ]) {
+    for (final build in [buildLightTheme, buildDarkTheme, buildOledTheme]) {
+      testWidgets('Flat $name $build: dock card outline and halo', (
+        tester,
+      ) async {
+        final theme = build(Colors.blue, flat: flat, flatAreas: areas);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: const DockFieldCard(field: SizedBox(height: 48)),
+          ),
+        );
+        final gone = flat && areas.surfaces;
+        final halo = tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey<String>('dockFieldHalo')),
+        );
+        expect(
+          (halo.decoration as BoxDecoration).boxShadow,
+          gone ? isEmpty : hasLength(1),
+        );
+        final card = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(MiniDockCard),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        final side = (card.shape! as RoundedRectangleBorder).side;
+        final outline = theme.colorScheme.outlineVariant;
+        if (gone) {
+          expect(side.color, outline);
+        } else if (build == buildOledTheme) {
+          expect(side.color, outline.withValues(alpha: 0.5));
+        } else {
+          expect(side, BorderSide.none);
+        }
+      });
+    }
+  }
 }
