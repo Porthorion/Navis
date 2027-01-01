@@ -93,7 +93,7 @@ BEGIN
             VALUE "FileDescription", "Navis" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "navis" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 Porthorion. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Khalifa (Porthorion). Licensed under GPL-3.0-or-later." "\0"
             VALUE "OriginalFilename", "navis.exe" "\0"
             VALUE "ProductName", "Navis" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

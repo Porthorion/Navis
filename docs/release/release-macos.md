@@ -1,6 +1,6 @@
 # Releasing Navis for macOS
 
-Application metadata uses the 2026 Porthorion copyright from
+Application metadata uses the 2026 Khalifa (Porthorion) copyright from
 `macos/Runner/Configs/AppInfo.xcconfig`.
 
 Navis for macOS is distributed as a `.app` bundle inside a `.zip` archive. Users download

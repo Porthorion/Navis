@@ -13,7 +13,7 @@ Character limits are Apple's, and every field below fits its limit.
 | Primary category | Music |
 | Secondary category | none |
 | Content rights | Does not contain, show or access third-party content it lacks rights to: it plays the user's own library, plus metadata, artwork and lyrics from services the user leaves enabled |
-| Copyright | `2026 Porthorion` |
+| Copyright | `2026 Khalifa (Porthorion)` |
 | Price | Free, no in-app purchases |
 | Support URL | `https://github.com/Porthorion/Navis/issues` |
 | Marketing URL | `https://navis.porthorion.com` |
