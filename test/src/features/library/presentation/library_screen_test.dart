@@ -779,6 +779,50 @@ void main() {
     registerFallbackValue(_roadTrip);
   });
 
+  for (final action in <String>['tap', 'Play']) {
+    _testWidgetsWithCleanup(
+      'Liked $action leaves out the songs of a liked album',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(1280, 1200));
+        final shared = _testDatabase;
+        final seeded = createTestDatabase();
+        _testDatabase = seeded;
+        addTearDown(() async {
+          _testDatabase = shared;
+          await seeded.close();
+        });
+        await seedLikedSongsAndLikedAlbum(seeded);
+        await _pumpLibraryScreen(
+          tester,
+          overrides: [
+            showLikedPageProvider.overrideWithValue(true),
+            albumQueueEnabledProvider.overrideWithValue(true),
+            likedQueueEnabledProvider.overrideWithValue(true),
+            queueProvider.overrideWith(_QueueSpyController.new),
+            librarySyncControllerProvider.overrideWith(
+              () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
+            ),
+          ],
+        );
+        await _goToPage(tester, 'Liked');
+        await tester.pumpAndSettle();
+        expect(find.text('Liked Album'), findsOneWidget);
+        final queueSpy = ProviderScope.containerOf(
+          tester.element(find.byType(LibraryScreen)),
+        ).read(queueProvider.notifier) as _QueueSpyController;
+
+        await tester.tap(
+          action == 'tap'
+              ? find.text('Second liked')
+              : find.widgetWithText(FilledButton, 'Play'),
+        );
+        await tester.pumpAndSettle();
+        expect(queueSpy.lastReplaceIds, <String>['liked-1', 'liked-2']);
+        expect(queueSpy.lastStartIndex, action == 'tap' ? 1 : 0);
+      },
+    );
+  }
+
   _testWidgetsWithCleanup(
     'artist view toggle describes the view it will switch to',
     (tester) async {
