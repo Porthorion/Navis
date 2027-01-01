@@ -9849,6 +9849,12 @@ abstract class AppLocalizations {
   /// **'Glow'**
   String get appearanceNowPlayingCardEffectGlow;
 
+  /// No description provided for @appearanceNowPlayingCardEffectFlatNote.
+  ///
+  /// In en, this message translates to:
+  /// **'No shadow or glow while Flat Now Playing is on.'**
+  String get appearanceNowPlayingCardEffectFlatNote;
+
   /// No description provided for @appearanceNowPlayingPushStatusBarLabel.
   ///
   /// In en, this message translates to:

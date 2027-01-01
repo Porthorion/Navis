@@ -1,8 +1,11 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:drift/drift.dart' show Value;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/common_widgets/artwork_scrim.dart';
@@ -477,39 +480,65 @@ void main() {
           );
         }
 
+        ArtworkScrim scrim() => tester.widget<ArtworkScrim>(
+          find.descendant(of: header, matching: find.byType(ArtworkScrim)),
+        );
+        double alphaAt(double t) {
+          final stops = scrim().stops!;
+          var i = 0;
+          while (i < stops.length - 2 && t > stops[i + 1]) {
+            i++;
+          }
+          final part = (t - stops[i]) / (stops[i + 1] - stops[i]);
+          return lerpDouble(
+                scrim().alphas[i],
+                scrim().alphas[i + 1],
+                part.clamp(0, 1),
+              )! /
+              255;
+        }
+
+        void expectTodaysScrim() {
+          // The phone photo runs behind the app bar, which darkens the top.
+          final phone = size.width < 600;
+          expect(scrim().alphas, <int>[phone ? 0x99 : 0x55, 0, 0xF2]);
+          expect(scrim().stops, <double>[0, phone ? 0.45 : 0.35, 1]);
+        }
+
         await pumpWith(null);
+        expectTodaysScrim();
         final before = shadows();
         expect(before, hasLength(greaterThanOrEqualTo(2)));
         await pumpWith(const FlatAreas(artworkText: false));
         expect(shadows(), before);
+        expectTodaysScrim();
         await pumpWith(const FlatAreas());
         expect(shadows(), isEmpty);
 
-        // Known gap: at text scale 2 on a narrow phone the name reaches up
-        // into the weak part of the scrim (about 2.5:1 on a white photo).
-        if (size.width < 600 && textScale > 1) return;
-
-        // The scrim alone, over a white photo, where the name starts: 3:1
-        // for large text.
-        final scrim = tester.widget<ArtworkScrim>(
-          find.descendant(of: header, matching: find.byType(ArtworkScrim)),
-        );
+        // The scrim over a white photo where the name starts, and where a
+        // short name, which FittedBox does not shrink, would: 3:1 for large
+        // text.
         final page = tester.getRect(header);
         final name = tester.getRect(
           find.descendant(of: header, matching: find.text('Artist 1')),
         );
-        final t = (name.top - page.top) / page.height;
-        final mid = scrim.stops![1];
-        final alpha = scrim.alphas[2] / 255 * ((t - mid) / (1 - mid));
-        final under = Color.alphaBlend(
-          Colors.black.withValues(alpha: alpha.clamp(0, 1)),
-          Colors.white,
-        );
-        expect(
-          1.05 / (under.computeLuminance() + 0.05),
-          greaterThanOrEqualTo(3),
-          reason: 'name top at $t of ${page.height}, scrim alpha $alpha',
-        );
+        final colour = NavisColorStyleData.of(tester.element(header));
+        for (final top in <double>[
+          name.top,
+          name.bottom - 64 * 1.05 * textScale,
+        ]) {
+          final under = Color.alphaBlend(
+            colour.artworkScrim.withValues(
+              alpha: alphaAt((top - page.top) / page.height),
+            ),
+            Colors.white,
+          );
+          expect(
+            1.05 / (under.computeLuminance() + 0.05),
+            greaterThanOrEqualTo(3),
+            reason: 'name top at $top of ${page.height}',
+          );
+        }
       });
     }
 

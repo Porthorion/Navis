@@ -2093,7 +2093,8 @@ target-selection rules.
     Kept deliberately: the shimmer animation; the scroll-edge fade masks
     (lyrics, `quick_panel.dart`, the equaliser band strip; they signal
     scrollable overflow); the colour pickers' gradients; the artist hero scrim
-    behind the name; in Cover First, the fade under the title that overlaps the
+    behind the name (stronger under Text Over Artwork, which has no text
+    shadows to help it); in Cover First, the fade under the title that overlaps the
     cover band and the scrim behind the status bar; the system switch; and
     focus/selection styling.
   - Neutral reproduces the original schemes (`tonalSpot` light, `fidelity`

@@ -381,9 +381,16 @@ class _MiniPlayerStyleOption extends StatelessWidget {
 
 /// Card Effect (Modern Now Playing, Full Cover on): Shadow or Glow.
 class _NowPlayingCardEffectOption extends StatelessWidget {
-  const new({required this.value, required this.onChanged});
+  const new({
+    required this.value,
+    required this.enabled,
+    required this.onChanged,
+  });
 
   final NowPlayingCardEffect value;
+
+  /// False under Flat Now Playing, which draws neither effect.
+  final bool enabled;
   final Future<void> Function(String) onChanged;
 
   @override
@@ -391,6 +398,7 @@ class _NowPlayingCardEffectOption extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     return AppearanceChoiceSection(
       title: l10n.appearanceNowPlayingCardEffect,
+      note: enabled ? null : l10n.appearanceNowPlayingCardEffectFlatNote,
       selector: SegmentedButton<String>(
         key: const ValueKey<String>('nowPlayingCardEffectSelector'),
         showSelectedIcon: false,
@@ -406,7 +414,9 @@ class _NowPlayingCardEffectOption extends StatelessWidget {
           ),
         ],
         selected: <String>{value.storageKey},
-        onSelectionChanged: (selection) => onChanged(selection.first),
+        onSelectionChanged: enabled
+            ? (selection) => onChanged(selection.first)
+            : null,
       ),
     );
   }
@@ -1048,6 +1058,9 @@ class _AppearancePageBody extends ConsumerWidget {
                           NowPlayingCardEffect.shadow,
                     ),
                   ),
+                  enabled:
+                      !(ref.watch(flatSurfacesProvider) &&
+                          ref.watch(flatAreasProvider).nowPlaying),
                   onChanged: dao.updateNowPlayingCardEffect,
                 ),
               ),

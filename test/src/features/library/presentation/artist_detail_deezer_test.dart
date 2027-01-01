@@ -329,10 +329,13 @@ void main() {
         'Neutral keeps the black gradient (flat: $flat); a phone has the stronger top scrim for the status bar',
         (tester) async {
           final gradient = await pumpHeroScrim(tester, flat: flat);
-          expect(gradient.colors, const <Color>[
-            Color(0x99000000),
-            Color(0x00000000),
-            Color(0xF2000000),
+          // Flat artwork text adds a half-black stop where the name starts
+          // (#1880).
+          expect(gradient.colors, <Color>[
+            const Color(0x99000000),
+            const Color(0x00000000),
+            if (flat) gradient.colors[2],
+            const Color(0xF2000000),
           ]);
           await dispose(tester);
         },

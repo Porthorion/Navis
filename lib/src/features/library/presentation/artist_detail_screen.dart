@@ -1202,6 +1202,23 @@ class _ArtistImageHeader extends ConsumerWidget {
         // plus the bar.
         final totalHeight = headerHeight + topInset;
 
+        // The scrim behind the name: clear at [mid], near black at the foot.
+        final mid = topInset > 0 ? 0.45 : 0.35;
+        var alphas = <int>[topInset > 0 ? 0x99 : 0x55, 0x00, 0xF2];
+        var stops = <double>[0, mid, 1];
+        if (NavisColorStyleData.of(context).flatArtworkText) {
+          // No text shadows: the scrim alone gives half black where the name
+          // can start (a short one, which FittedBox does not shrink).
+          final nameTop = (1 - overlayExtent / totalHeight).clamp(0.1, 0.95);
+          alphas = <int>[
+            alphas.first,
+            0x00,
+            math.max(0x80, (0xF2 * (nameTop - mid) / (1 - mid)).round()),
+            0xF2,
+          ];
+          stops = <double>[0, (nameTop - 0.2).clamp(0.0, mid), nameTop, 1];
+        }
+
         // Gradually shift the vertical anchor from top (portrait/narrow screens
         // where topCenter works well for portrait artist shots) toward center
         // (wide/cinematic displays where topCenter cuts off the face).
@@ -1229,10 +1246,7 @@ class _ArtistImageHeader extends ConsumerWidget {
               ),
               // Dual gradient: slight top vignette + heavy bottom scrim. Kept
               // under Flat: it is what keeps the name readable.
-              ArtworkScrim(
-                alphas: <int>[topInset > 0 ? 0x99 : 0x55, 0x00, 0xF2],
-                stops: <double>[0, topInset > 0 ? 0.45 : 0.35, 1],
-              ),
+              ArtworkScrim(alphas: alphas, stops: stops),
               // Artist name (bottom-left) + heart (bottom-right) overlaid
               Positioned(
                 left: desktopMode ? NavisSpace.md : 20,
