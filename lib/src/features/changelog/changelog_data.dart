@@ -246,6 +246,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A song you match by hand, and later match back, plays when you tap it and keeps its place in the queue.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Two downloaded copies of the same recording both keep their file after the library is rebuilt.',
         type: ChangelogEntryType.fix,
       ),
