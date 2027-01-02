@@ -11236,6 +11236,9 @@ contract.
   validated through the platform bridge, never `File.exists()`. Identity
   remapping preserves every cache-row column, including storage kind; rolling
   cache pruning also recognizes content URIs even on legacy filesystem rows.
+  A merge deletes one of two finished permanent downloads, so a sync merges two
+  such songs only when both name the same album, and album or playlist hydration
+  never does; an external copy always merges (#1887).
 - **Album/artist relinking.** Candidate staging tables carry
   `release_mbid`/`artist_mbid` (schema 80) promoted from OpenSubsonic
   `musicBrainzId` fields; `EntityIdentityReconciler` runs inside the

@@ -53,6 +53,35 @@ void main() {
     await tempDirectory.delete(recursive: true);
   });
 
+  test('bothDownloaded needs two finished permanent downloads', () async {
+    Future<void> cache(
+      String id, {
+      CacheType type = CacheType.permanent,
+      DownloadStatus status = DownloadStatus.complete,
+    }) => database.cacheDao.upsertCachedTrack(
+      CachedTracksTableCompanion.insert(
+        songId: id,
+        filePath: '${tempDirectory.path}/$id.mp3',
+        fileSize: 1,
+        format: 'mp3',
+        cacheType: type,
+        downloadStatus: status,
+        lastAccessedAt: DateTime.utc(2026),
+      ),
+    );
+    Future<bool> both() =>
+        database.songIdentityDao.bothDownloaded('remote-song', 'server-song');
+
+    await cache('remote-song');
+    expect(await both(), isFalse);
+    await cache('server-song', status: DownloadStatus.queued);
+    expect(await both(), isFalse);
+    await cache('server-song', type: CacheType.rolling);
+    expect(await both(), isFalse);
+    await cache('server-song');
+    expect(await both(), isTrue);
+  }, skip: !sqliteAvailable);
+
   test(
     'typed song readers select the newest alias before filtering by time',
     () async {

@@ -7669,6 +7669,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           readActiveSongId: readActiveSongId,
           deferredFileDeletions: metrics.identityDeletions,
         ).startSession(
+          // One album or playlist does not show whether the other copy is
+          // still on the server, so two downloads are never merged here
+          // (#1887).
+          mergeDownloads: false,
           provisionalSongs: await _database.songIdentityDao.getProvisionalSongs(
             serverId: metrics.serverId,
           ),
