@@ -834,6 +834,10 @@ class RequiredLibraryRebuildController
       });
       if (!erase) return;
       if (epoch != null) {
+        // With no upgrade due, a marker is what an earlier, cut-off reset
+        // left: it must not skip this one.
+        final versions = ref.read(navisDatabaseProvider).cacheSystemStateDao;
+        if (await versions.getVersion() == epoch) await service.markEraseDue();
         await service.resetRecoverableCache(epoch);
       } else {
         await reset.reset();

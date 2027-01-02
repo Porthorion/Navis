@@ -3002,6 +3002,21 @@ void main() {
         }
       }, skip: !sqliteAvailable);
 
+      test('and refilled by a check is erased again when asked for', () async {
+        final first = await visit(manual);
+        first.dispose();
+        // The page was left and an ordinary check brought the library back.
+        await database.librarySyncDao.writeState(
+          LibrarySyncStateTableCompanion(
+            serverId: Value(server.id!),
+            currentGeneration: const Value(3),
+          ),
+        );
+        final second = await visit(manual);
+        expect(cacheReset.resets, 2);
+        expect(status(second), isNot(RequiredLibraryRebuildStatus.complete));
+      }, skip: !sqliteAvailable);
+
       test('leaves no marker when the lease is refused', () async {
         engine.leaseFree = false;
         await visit(manual);
@@ -4227,6 +4242,53 @@ void main() {
           skip: !sqliteAvailable,
         );
       }
+
+      // A manual check raises the generation. An automatic one does not, and
+      // its deletion is still approved by itself (#1854, open).
+      test(
+        'a deletion from a library a manual check refilled stays held',
+        () => timers.run(() async {
+          CacheSystemUpgradeService service() => CacheSystemUpgradeService(
+            database: database,
+            cacheResetService: cacheReset,
+            currentEpoch: () async => 1004,
+            hasCommittedCatalog: () async => true,
+            triggerFullLibraryScan: () async => false,
+          );
+          manyAlbums(200);
+          await commit();
+          // A reset's erase, cut off before its rebuild.
+          await service().markEraseDue();
+          await service().resetRecoverableCache(1004);
+          expect(await count('albums'), 0);
+          // A window that did not know of the reset checks as usual.
+          await coordinator.requestSync(
+            const LibrarySyncRequest(
+              intent: SyncRunIntent.manualCatalogCheck,
+              origin: SyncRunOrigin.startup,
+            ),
+          );
+          expect(await count('albums'), 200);
+
+          manyAlbums(3);
+          final container = await open(upgradeService: service());
+
+          expect(sync.methods, isNot(contains('repairLibrary')));
+          expect(await count('albums'), 200);
+          final state = await database.librarySyncDao.getOrCreateState(
+            serverId,
+          );
+          expect(state.candidateStatus, 'awaitingDeletionConfirmation');
+          // The app opens, and Settings > Sync asks.
+          expect(
+            screen(container).status,
+            RequiredLibraryRebuildStatus.complete,
+          );
+          expect(await row(CacheSystemStateDao.renewalStartedId), isNull);
+          expect(container.read(cacheUpgradeGateProvider), isFalse);
+        }),
+        skip: !sqliteAvailable,
+      );
 
       test(
         'a locked database heals however many failures came before',

@@ -1213,14 +1213,16 @@ three also write `CacheSystemStateDao.renewalStartedId` right before erasing
 (value 1), then, in the erase's own transaction, the epoch the library was erased
 for; the next epoch stamp removes it. While the marker is there the renewal is
 required, also with the stored version current, so a reset cut off after its
-erase comes back as the cache-upgrade rebuild at the next start. The erase happens
-once per marker: a start that finds it at the current epoch only rebuilds, and a
+erase comes back as the cache-upgrade rebuild at the next start. That start erases
+once per marker: one that finds it at the current epoch only rebuilds, and a
 marker still at 1 (killed before the erase committed) erases again. Nothing after
 that commit can lead to another erase: the cover-art clear runs before it and the
 integration-match clear after it, and either that fails is logged, not retried
 by erasing. A manual reset or playback recovery keeps its own route, and while an
 upgrade is due it is that upgrade: it erases only if that upgrade has not already
-erased. With an unreadable app version a reset writes no marker.
+erased. With no upgrade due (the stored version is current), each newly asked
+reset erases, also past the marker a cut-off one left. With an unreadable app
+version a reset writes no marker.
 
 The cache upgrade's own erase also needs the sync lease and, while the old
 library is still whole, a server that reports no running library scan (no scan
