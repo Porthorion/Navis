@@ -75,6 +75,29 @@ void main() {
     expect(await hasAlbum(), isFalse, reason: 'a later epoch erases again');
   }, skip: !sqliteAvailable);
 
+  // A reset cut off, then signed out: the marker must not hold what has no
+  // committed catalog, and is kept while nobody is signed in.
+  for (final (committed, kept) in [(false, false), (null, true)]) {
+    test(
+      'a marker left over needs no rebuild, signed in: $committed',
+      () async {
+        final service = CacheSystemUpgradeService(
+          database: database,
+          cacheResetService: LibraryCacheResetService(database: database),
+          currentEpoch: () async => 1006,
+          hasCommittedCatalog: () async => committed,
+          triggerFullLibraryScan: () async => true,
+        );
+        final state = database.cacheSystemStateDao;
+        await state.markVersion(1006);
+        await state.markVersion(1006, id: CacheSystemStateDao.renewalStartedId);
+        expect(await service.needsReset(), isFalse);
+        expect(await state.watchRenewalUnfinished().first, kept);
+      },
+      skip: !sqliteAvailable,
+    );
+  }
+
   test('the diagnostics reset always erases', () async {
     final service = upgrade();
     await service.resetRecoverableCache(1006);

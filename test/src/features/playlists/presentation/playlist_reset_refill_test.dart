@@ -994,6 +994,8 @@ void main() {
       RequiredLibraryRebuildReason.manualCacheReset,
     );
     f.container.listen(rebuild, (_, _) {});
+    // The finished rebuild asks whether a renewal is still due.
+    f.decision.complete(false);
     await f.container.read(rebuild.notifier).start();
     // The old pass has ended before anything is erased.
     expect(f.loadingAtReset, isFalse);
