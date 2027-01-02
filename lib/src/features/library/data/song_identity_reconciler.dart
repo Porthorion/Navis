@@ -196,6 +196,7 @@ class SongIdentityReconciler {
     required List<SongsTableData> provisionalSongs,
     bool allowSingleCopy = false,
     bool keepDownloadsApart = true,
+    Set<String> sameAlbumOnlyIds = const <String>{},
   }) => SongIdentityReconciliationSession._(
     this,
     keepDownloadsApart,
@@ -203,6 +204,7 @@ class SongIdentityReconciler {
       this,
       provisionalSongs,
       allowSingleCopy: allowSingleCopy,
+      sameAlbumOnlyIds: sameAlbumOnlyIds,
     ),
   );
 
@@ -229,6 +231,13 @@ class SongIdentityReconciler {
 
   bool _positionsCompatible(int? canonical, int? provisional) {
     return canonical == null || provisional == null || canonical == provisional;
+  }
+
+  /// Both rows name an album, and it is the same one.
+  bool _sameAlbumName(SongsTableData a, SongsTableData b) {
+    final album = _normalizeIdentityMetadata(a.albumName ?? '');
+    return album.isNotEmpty &&
+        album == _normalizeIdentityMetadata(b.albumName ?? '');
   }
 
   String _normalizeIdentityMetadata(String value) {
@@ -283,6 +292,16 @@ class SongIdentityReconciliationSession {
       final result = _index.match(canonicalSong);
       switch (result) {
         case SongIdentityMatched():
+          // Never merge two downloads into a row we only could not see.
+          final id = result.provisionalSong.id;
+          if (result.reason != SongIdentityMatchReason.sameId &&
+              _index.sameAlbumOnlyIds.contains(id) &&
+              await _reconciler._identityDao.bothDownloaded(
+                id,
+                canonicalSong.id,
+              )) {
+            break;
+          }
           _claims.add(
             _ClaimDecision(
               canonical: canonicalSong,
@@ -353,16 +372,9 @@ class SongIdentityReconciliationSession {
       await _reconciler._identityDao.markCanonical(canonicalSong.id);
     } else {
       final oldSongId = decision.provisional.id;
-      final album = _reconciler._normalizeIdentityMetadata(
-        canonicalSong.albumName ?? '',
-      );
       // Left as an unmatched row: no review entry, nothing counted.
       if (_keepDownloadsApart &&
-          (album.isEmpty ||
-              album !=
-                  _reconciler._normalizeIdentityMetadata(
-                    decision.provisional.albumName ?? '',
-                  )) &&
+          !_reconciler._sameAlbumName(canonicalSong, decision.provisional) &&
           await _reconciler._identityDao.bothDownloaded(
             oldSongId,
             canonicalSong.id,
@@ -419,6 +431,7 @@ class _ProvisionalIdentityIndex {
     this._reconciler,
     Iterable<SongsTableData> songs, {
     this.allowSingleCopy = false,
+    this.sameAlbumOnlyIds = const <String>{},
   }) {
     for (final song in songs) {
       _remaining[song.id] = song;
@@ -439,6 +452,9 @@ class _ProvisionalIdentityIndex {
 
   final SongIdentityReconciler _reconciler;
   final bool allowSingleCopy;
+
+  /// Rows that only a song of the same album name, or their own id, may claim.
+  final Set<String> sameAlbumOnlyIds;
   final Map<String, SongsTableData> _remaining = <String, SongsTableData>{};
   final Map<String, List<SongsTableData>> _byMbid =
       <String, List<SongsTableData>>{};
@@ -567,6 +583,8 @@ class _ProvisionalIdentityIndex {
         .where(
           (song) =>
               _remaining.containsKey(song.id) &&
+              (!sameAlbumOnlyIds.contains(song.id) ||
+                  _reconciler._sameAlbumName(canonical, song)) &&
               (owner == null ||
                   song.serverId == null ||
                   song.serverId == owner),

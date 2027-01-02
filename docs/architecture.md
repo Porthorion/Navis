@@ -11839,8 +11839,10 @@ download naming throws when all 100 collision candidates are occupied.
    Library songs with a finished permanent download are kept the same way, so
    the download follows a new server id at the first full sync. That sync
    leaves a waiting download alone when it did not read the song's album (or
-   got a short answer, or no artist page lists the album) or an index lists the
-   song without its row. Loading one album or playlist before the rebuild
+   got a short answer) or an index lists the song without its row. When only
+   the artist pages omit the album, as for every old album id after the server
+   changed its ids, only its own id or a song of the same album name may claim
+   it, never one with a finished download of its own. Loading one album or playlist before the rebuild
    leaves these waiting downloads alone too. In any sync, two songs that both
    own a finished download are merged only when their album names match, so no
    second file is deleted.

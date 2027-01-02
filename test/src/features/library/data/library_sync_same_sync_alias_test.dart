@@ -718,6 +718,85 @@ void downloadRelinkTests() {
     }, skip: !sqliteAvailable);
   }
 
+  // Artist pages decide which albums there are, and list only [listed].
+  void artistPages(List<String> listed) {
+    api.fastPathErrors[0] = const SubsonicNotFoundException(message: 'no');
+    api.artistDetails['artist'] = api.artists.single.copyWith(
+      albums: [for (final id in listed) api.albumDetails[id]!],
+    );
+  }
+
+  // The old album id is never listed again once the server changed its ids.
+  final n1 = _song('n1', album: 'a2', albumName: 'Name album', mbid: 'm');
+  for (final liked in [false, true]) {
+    test('new song and album ids, artist pages, liked=$liked: linked at the '
+        'first sync', () async {
+      final star = liked ? DateTime.utc(2026) : null;
+      serve([p.copyWith(starred: star)]);
+      await sync();
+      final file = await download('p');
+      serve([n1.copyWith(starred: star)]);
+      artistPages(['a2']);
+      await reset();
+      await sync();
+
+      expect(await songIds(), ['n1']);
+      expect(await downloads(), {'n1': file.path});
+      expect(file.existsSync(), isTrue);
+      final row = (await database.libraryDao.getSongById('n1'))!;
+      expect(row.starred, liked ? isNotNull : isNull);
+    }, skip: !sqliteAvailable);
+  }
+
+  test('new ids, artist pages: a copy on another album does not get the '
+      'download', () async {
+    serve([p]);
+    await sync();
+    final file = await download('p');
+    serve([n1, c]);
+    artistPages(['a2', 'comp']);
+    await reset();
+    await sync();
+
+    expect(await downloads(), {'n1': file.path});
+    expect(await entries(), isEmpty);
+  }, skip: !sqliteAvailable);
+
+  test('new ids, artist pages: two downloads of one recording each follow '
+      'their album name', () async {
+    serve([p, c]);
+    await sync();
+    final first = await download('p');
+    final second = await download('c');
+    serve([n1, _song('n2', album: 'comp2', albumName: 'Name comp', mbid: 'm')]);
+    artistPages(['a2', 'comp2']);
+    await reset();
+    await sync();
+
+    expect(await downloads(), {'n1': first.path, 'n2': second.path});
+    expect(first.existsSync() && second.existsSync(), isTrue);
+    expect(await entries(), isEmpty);
+  }, skip: !sqliteAvailable);
+
+  test('artist pages omit the album, an edition of the same name is listed, '
+      'both downloaded: both files stay', () async {
+    final e = _song('e', album: 'edition', albumName: 'Name album', mbid: 'm');
+    serve([p, e, ...rest]);
+    await sync();
+    final first = await download('p');
+    final second = await download('e');
+    serve([p, e, ...rest]);
+    artistPages(['edition', 'fill']);
+    await reset();
+    // At the second sync the edition is a library song that could claim p.
+    await sync();
+    await sync();
+
+    expect(await downloads(), {'p': first.path, 'e': second.path});
+    expect(first.existsSync() && second.existsSync(), isTrue);
+    expect(await aliases(), isEmpty);
+  }, skip: !sqliteAvailable);
+
   test('signing out still removes a downloaded song', () async {
     serve([_song('p')]);
     await sync();

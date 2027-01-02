@@ -4243,15 +4243,17 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   /// Ids of the downloads waiting since a library reset whose song this run
-  /// neither staged nor can call gone.
-  Future<Set<String>> _unseenWaitingDownloads(
+  /// neither staged nor can call gone. `unlisted` are those only missing from
+  /// the artist pages, as every old album id is once the server changed them.
+  Future<({Set<String> held, Set<String> unlisted})> _unseenWaitingDownloads(
     List<SongsTableData> provisionalSongs, {
     required int serverId,
     required int generation,
     required Set<String>? artistPageAlbumIds,
     required _SyncRunMetrics metrics,
   }) async {
-    if (provisionalSongs.isEmpty) return const <String>{};
+    const none = (held: <String>{}, unlisted: <String>{});
+    if (provisionalSongs.isEmpty) return none;
     final free = {
       for (final song in await _database.songIdentityDao.getProvisionalSongs(
         serverId: serverId,
@@ -4263,7 +4265,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       for (final song in provisionalSongs)
         if (!free.contains(song.id)) song,
     ];
-    if (waiting.isEmpty) return const <String>{};
+    if (waiting.isEmpty) return none;
     final staged = await _database.librarySyncCandidateDao.getSongIds(
       serverId: serverId,
       generation: generation,
@@ -4272,17 +4274,21 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       serverId: serverId,
       generation: generation,
     )).toSet();
-    return {
-      for (final song in waiting)
-        if (!staged.contains(song.id) &&
-            (unread.contains(song.albumId) ||
-                // A believed short answer does not free a download.
-                metrics.believedShortAlbumIds.contains(song.albumId) ||
-                (artistPageAlbumIds != null &&
-                    !artistPageAlbumIds.contains(song.albumId)) ||
-                metrics.listedSongIds.contains(song.id)))
-          song.id,
-    };
+    final held = <String>{};
+    final unlisted = <String>{};
+    for (final song in waiting) {
+      if (staged.contains(song.id)) continue;
+      if (unread.contains(song.albumId) ||
+          // A believed short answer does not free a download.
+          metrics.believedShortAlbumIds.contains(song.albumId) ||
+          metrics.listedSongIds.contains(song.id)) {
+        held.add(song.id);
+      } else if (artistPageAlbumIds != null &&
+          !artistPageAlbumIds.contains(song.albumId)) {
+        unlisted.add(song.id);
+      }
+    }
+    return (held: held, unlisted: unlisted);
   }
 
   /// Leaves the candidate collecting (or held) and logs why promotion waits.
@@ -4549,9 +4555,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final provisionalSongs = await _database.songIdentityDao
         .getProvisionalSongs(serverId: serverId);
     // A copy would take a waiting download whose own song this run did not
-    // see, so that row is not offered to the session (#1833). It stays in
-    // [provisionalSongs], which keeps the late pass off it too.
-    final held = await _unseenWaitingDownloads(
+    // see, so a [held] row is not offered to the session and an [unlisted] one
+    // only to its own album name (#1833). Both stay in [provisionalSongs],
+    // which keeps the late pass off them.
+    final unseen = await _unseenWaitingDownloads(
       provisionalSongs,
       serverId: serverId,
       generation: generation,
@@ -4568,8 +4575,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           ).startSession(
             provisionalSongs: [
               for (final song in provisionalSongs)
-                if (!held.contains(song.id)) song,
+                if (!unseen.held.contains(song.id)) song,
             ],
+            sameAlbumOnlyIds: unseen.unlisted,
           );
     final analysis = await LibraryCatalogDiffAnalyzer(
       _database,
