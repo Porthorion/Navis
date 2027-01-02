@@ -1177,9 +1177,10 @@ extension _NavisQueueEditing on NavisAudioHandler {
       );
     }
     // A removal in front of the playing row: the index follows it late (#1851).
-    // Not pinned if the index has not followed the insert yet.
+    // Past the old row, the index has followed the insert, maybe with the song
+    // ending on top. At or before it, it is late or went back: not pinned.
     final pins =
-        playing != null && playing > at && player.currentIndex == playing + 1;
+        playing != null && playing > at && (player.currentIndex ?? 0) > playing;
     if (pins) {
       _anchorPlayingRow((row) => _rowAfterMove(row, dropAt, null));
     }
