@@ -230,6 +230,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Two downloaded copies of the same recording both keep their file after the library is rebuilt.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Signing in right after the app starts no longer skips the first library check.',
         type: ChangelogEntryType.fix,
       ),
