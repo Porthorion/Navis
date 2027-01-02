@@ -118,18 +118,58 @@ class SongIdentityReconciler {
   /// written after the library already holds the same track) to their unique
   /// library song, using the same matcher and remap as catalog promotion.
   /// Returns the relinked ids (old id to library id).
+  ///
+  /// Reads, [onBeforeRemap] and the remap share one transaction, so a rename
+  /// that sync is writing cannot land between them: the player would take the
+  /// answer read before it as the newest.
   Future<Map<String, String>> relinkExternalCopies(
     Iterable<String> songIds,
   ) async {
     final ids = songIds.toSet();
+    // Asked outside first: with nothing to relink, playback does not wait for
+    // an open sync transaction.
+    final (copies, healed) = await _relinkInput(ids);
+    if (healed.isEmpty &&
+        (copies.isEmpty ||
+            (await _identityDao.getLibrarySongsByMatchTitle(
+              copies.map((song) => song.title),
+            )).isEmpty)) {
+      return const <String, String>{};
+    }
+    final losingFiles = <String>[];
+    final relinker = SongIdentityReconciler(
+      _identityDao,
+      onBeforeRemap: onBeforeRemap,
+      readActiveSongId: readActiveSongId,
+      deferredFileDeletions: losingFiles,
+    );
+    final aliases = await _identityDao.transaction(() => relinker._relink(ids));
+    await _identityDao.attachedDatabase.libraryDao.cleanupRemovedCacheFiles(
+      losingFiles,
+    );
+    return aliases;
+  }
+
+  /// The remote copies among [ids], and the stored renames of those ids that
+  /// have no row left.
+  Future<(List<SongsTableData>, Map<String, String>)> _relinkInput(
+    Set<String> ids,
+  ) async {
     final copies = await _identityDao.getExternalProvisionalSongs(ids);
     // A requested id with no row left was relinked before; a row handed to
     // the player again after that keeps the dead id, so tell the player its
     // alias once more (it remaps the queue).
     final haveRow = {for (final song in copies) song.id};
-    final healed = await _identityDao.getAliasesFor(
-      ids.where((id) => !haveRow.contains(id)),
+    return (
+      copies,
+      await _identityDao.getAliasesFor(
+        ids.where((id) => !haveRow.contains(id)),
+      ),
     );
+  }
+
+  Future<Map<String, String>> _relink(Set<String> ids) async {
+    final (copies, healed) = await _relinkInput(ids);
     if (healed.isNotEmpty) {
       await onBeforeRemap?.call(healed);
     }
