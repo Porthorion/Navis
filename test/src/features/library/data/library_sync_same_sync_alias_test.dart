@@ -316,6 +316,39 @@ void _copiesTests() {
     }, skip: !sqliteAvailable);
   }
 
+  // Such a playlist also takes the album id off the songs it names.
+  test('playlist entries without album ids keep both files', () async {
+    serve([p, c, ...rest]);
+    await sync();
+    final files = (await download('p'), await download('c'));
+    Future<void> open(String id, List<Song> songs) async {
+      final playlist = Playlist(id: id, name: id, songCount: songs.length);
+      api.playlists.add(playlist);
+      api.playlistDetails[id] = playlist.copyWith(
+        entries: [
+          for (final song in songs)
+            Song(
+              id: song.id,
+              title: song.title,
+              artist: song.artist,
+              artistId: song.artistId,
+              duration: song.duration,
+              musicBrainzId: song.musicBrainzId,
+              starred: song.starred,
+            ),
+        ],
+      );
+      final state = await engine.hydratePlaylist(id);
+      expect(state.status, LibrarySyncStatus.succeeded);
+    }
+
+    await open('both', [p, c]);
+    await database.libraryDao.clearLibraryData();
+    await open('copy', [c]);
+
+    await expectBoth(files);
+  }, skip: !sqliteAvailable);
+
   test('a full sync that times out on the album keeps both files, and the '
       'next one brings the song back', () async {
     final files = await downloadBothAndReset();

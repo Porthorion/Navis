@@ -7693,7 +7693,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           // One album or playlist does not show that a song of another album
           // is gone, and a playlist entry may name no album (#1887).
           mayBeLive: (old, canonical) =>
-              old.albumId != canonical.albumId && old.serverDeletedAt == null,
+              old.serverDeletedAt == null &&
+              (old.albumId == null || old.albumId != canonical.albumId),
           provisionalSongs: await _database.songIdentityDao.getProvisionalSongs(
             serverId: metrics.serverId,
           ),
