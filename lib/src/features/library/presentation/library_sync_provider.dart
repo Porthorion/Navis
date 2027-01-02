@@ -2278,7 +2278,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       );
       if (!ref.mounted) return result;
     }
-    if (!forceFull && result.status == LibrarySyncStatus.succeeded) {
+    if (!forceFull &&
+        result.status == LibrarySyncStatus.succeeded &&
+        // Not held, still collecting, or waiting for song details.
+        result.candidateStatus == null &&
+        (result.pendingHydrationCount ?? 0) == 0) {
       await _endCutOffReset(result.planKind);
       if (!ref.mounted) return result;
     }

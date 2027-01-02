@@ -531,6 +531,8 @@ void main() {
       ('cancelled', epoch, true, LibrarySyncStatus.cancelled, false),
       ('deferred', epoch, true, LibrarySyncStatus.deferred, false),
       ('partial', epoch, true, LibrarySyncStatus.partial, false),
+      ('a held one', epoch, true, LibrarySyncStatus.succeeded, false),
+      ('a collecting one', epoch, true, LibrarySyncStatus.succeeded, false),
     ]) {
       test('the marker after $name', () async {
         final database = createTestDatabase();
@@ -557,6 +559,11 @@ void main() {
               status: status,
               stage: LibrarySyncStage.completed,
               planKind: LibrarySyncPlanKind.deltaReconcile,
+              candidateStatus: switch (name) {
+                'a held one' => 'awaitingDeletionConfirmation',
+                'a collecting one' => 'collecting',
+                _ => null,
+              },
             ),
           ),
           database: database,
