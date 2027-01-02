@@ -2906,35 +2906,38 @@ void main() {
       expectShown('song-3', 3);
     });
 
-    test('a submitted song that ends during the swap is not counted again '
-        '(#1851)', () async {
-      final scrobbles = NoopScrobbleService();
-      await setUpDesktop(scrobbles: scrobbles);
-      final gate = await holdSwapBehindSong2();
-      player.simulatedPosition =
-          player.simulatedDuration - const Duration(seconds: 1);
-      player.playbackEvents.add(player.playbackEvent);
-      await until(
-        () => scrobbles.submissions.contains('song-2'),
-        reason: 'song-2 submitted',
-      );
-      // A slow removal: the next song is past the second that tells a replay.
-      player.removalReportPosition = const Duration(seconds: 2);
-      await swapReporting(gate, [3]);
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      final history = await database.select(database.playHistoryTable).get();
-      bool counted(String id) => id == 'song-2' || id == 'song-3';
-      expect(
-        [
-          scrobbles.nowPlaying.where(counted).toList(),
-          history.map((row) => row.songId).where(counted).toList(),
-        ],
-        [
-          ['song-2', 'song-3'],
-          ['song-2', 'song-3'],
-        ],
-      );
-    });
+    // 3 is the next row; 0 and 4 are Repeat All and shuffle.
+    for (final next in [3, 0, 4]) {
+      test('a submitted song that ends during the swap is not counted again, '
+          'row $next after it is (#1851)', () async {
+        final scrobbles = NoopScrobbleService();
+        await setUpDesktop(scrobbles: scrobbles);
+        final gate = await holdSwapBehindSong2();
+        player.simulatedPosition =
+            player.simulatedDuration - const Duration(seconds: 1);
+        player.playbackEvents.add(player.playbackEvent);
+        await until(
+          () => scrobbles.submissions.contains('song-2'),
+          reason: 'song-2 submitted',
+        );
+        // A slow removal: the next song is past the second that tells a replay.
+        player.removalReportPosition = const Duration(seconds: 2);
+        await swapReporting(gate, [next]);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final history = await database.select(database.playHistoryTable).get();
+        bool counted(String id) => id == 'song-2' || id == 'song-$next';
+        expect(
+          [
+            scrobbles.nowPlaying.where(counted).toList(),
+            history.map((row) => row.songId).where(counted).toList(),
+          ],
+          [
+            ['song-2', 'song-$next'],
+            ['song-2', 'song-$next'],
+          ],
+        );
+      });
+    }
 
     test('an advance reported before the removal never names the song after '
         'next (#1851)', () async {

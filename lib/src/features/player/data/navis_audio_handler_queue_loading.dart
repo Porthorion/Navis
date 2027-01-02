@@ -273,9 +273,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// A repair's removal returned, so the player's index counts again: a song
   /// that ended during it reports the very index the anchor held against.
   void _releaseSwapPin() {
+    // Confirmed during the removal: the player event did the rest.
+    final held = _reorderMetadataAnchor != null;
     _resolveCurrentQueueMetadata(); // drops a confirmed anchor
     if (_disposeHandlerStarted ||
-        _reorderMetadataAnchor == null ||
+        !held ||
         _reorderStepping ||
         // A failed player has not moved on; its index may never follow.
         _player.processingState == ProcessingState.idle) {
