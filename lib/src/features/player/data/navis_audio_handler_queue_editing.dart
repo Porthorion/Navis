@@ -786,6 +786,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     final deckInSync =
         deck != null && deck.sequence.length == _queueItems.length;
     final player = _player;
+    final playing = player.currentIndex;
     final inserted = await _applyMaterialisedInsert(
       prepared,
       at: at + 1,
@@ -823,12 +824,25 @@ extension _NavisQueueEditing on NavisAudioHandler {
         'target.',
       );
     }
+    // A removal in front of the playing row: the index follows it late (#1851).
+    // Not pinned if the index has not followed the insert yet.
+    final pins =
+        playing != null && playing > at && player.currentIndex == playing + 1;
+    if (pins) {
+      _anchorPlayingRow((row) => _rowAfterMove(row, dropAt, null));
+    }
     final removed = _queueItems.removeAt(dropAt);
-    await _timedQueueEdit(
-      'remove queue item',
-      (player) => player.removeAudioSourceAt(dropAt),
-      songId: removed.id,
-    );
+    _rowSwapInFlight = true;
+    try {
+      await _timedQueueEdit(
+        'remove queue item',
+        (player) => player.removeAudioSourceAt(dropAt),
+        songId: removed.id,
+      );
+    } finally {
+      _rowSwapInFlight = false;
+    }
+    if (pins) _releaseSwapPin(); // another edit's pin stays
     if (deckInSync && !becameCurrent) {
       final mirrored = await _mirrorInsertOnDeck(
         deck,

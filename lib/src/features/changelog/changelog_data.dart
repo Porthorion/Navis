@@ -206,6 +206,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A song that fails just as you move to it is tried again instead of staying silent at 0:00.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Two downloaded copies of the same recording both keep their file after the library is rebuilt.',
         type: ChangelogEntryType.fix,
       ),
