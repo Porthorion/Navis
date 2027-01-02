@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show DatabaseConnection, Value;
+import 'package:drift/drift.dart'
+    show DatabaseConnection, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/song_identity_dao.dart';
@@ -838,6 +839,11 @@ void main() {
     setUp(() async {
       player.clear();
       directory = await Directory.systemTemp.createTemp('relink_race_');
+      // A file of its own beside the outer setUp's database.
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(
+        () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false,
+      );
       files = NavisDatabase(
         DatabaseConnection(
           NativeDatabase.createInBackground(
