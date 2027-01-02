@@ -125,7 +125,7 @@
     "path": "lib/src/features/library/presentation/artist_detail_screen.dart",
     "kind": "ArtworkScrim",
     "name": "_ArtistImageHeader.build",
-    "reason": "stays: the scrim keeps white text readable over the portrait"
+    "reason": "stays: the scrim keeps white text readable over the portrait; flatArtworkText drops its top where no app bar or text lies"
   },
   {
     "path": "lib/src/features/library/presentation/ranked_virtual_playlist_content.dart",
