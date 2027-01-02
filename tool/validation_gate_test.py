@@ -834,7 +834,8 @@ class ProcessCleanup(unittest.TestCase):
                 handles = []
                 try:
                     deadline = time.monotonic() + 5
-                    while not (root / 'leaf.pid').exists():
+                    # write_text creates the file before it fills it.
+                    while not ((root / 'leaf.pid').exists() and (root / 'leaf.pid').read_text()):
                         self.assertIsNone(proc.poll())
                         self.assertLess(time.monotonic(), deadline)
                         time.sleep(.01)
