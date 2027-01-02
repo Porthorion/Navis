@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor, Value;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1384,8 +1385,9 @@ void main() {
       String button = 'Find Match',
       _Handler? handler,
       AppNoticeController? notices,
+      _HeldSearch? search,
     }) async {
-      final (database, serverId) = await _seedServer();
+      final (database, serverId) = await _seedServer(interceptor: search);
       for (final (id, title) in [('a', 'Alpha'), ('b', 'Beta')]) {
         await _song(database, id, title, tombstoned: true, liked: true);
         await database.librarySyncDao.recordRecoveryReview(
@@ -1407,6 +1409,7 @@ void main() {
         handler: handler,
         notices: notices,
       );
+      search?.gate = Completer<void>();
       await press(tester, button);
       return (database, serverId);
     }
@@ -1449,6 +1452,20 @@ void main() {
         await _tearDown(tester);
       });
     }
+
+    testWidgets('a row rebuilt during the search still gets its picker', (
+      tester,
+    ) async {
+      final search = _HeldSearch();
+      final (database, _) = await openPicker(tester, search: search);
+      await dropUpperRow(tester, database);
+      search.gate!.complete();
+      await tester.pumpAndSettle();
+      await press(tester, 'Beta');
+      await press(tester, 'Relink');
+      expect(await relinked(database), ['b-new']);
+      await _tearDown(tester);
+    });
 
     for (final gone in ['server', 'sign-in', 'database', 'page']) {
       testWidgets('no dialog when the $gone changed under the picker', (
@@ -1675,8 +1692,25 @@ class _Handler extends InertPlaybackHandler {
   }
 }
 
-Future<(NavisDatabase, int)> _seedServer() async {
-  final database = createTestDatabase();
+/// Holds the song search until [gate] completes.
+class _HeldSearch extends QueryInterceptor {
+  Completer<void>? gate;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (statement.contains('song_search_text')) await gate?.future;
+    return await executor.runSelect(statement, args);
+  }
+}
+
+Future<(NavisDatabase, int)> _seedServer({
+  QueryInterceptor? interceptor,
+}) async {
+  final database = createTestDatabase(interceptor: interceptor);
   addTearDown(database.close);
   final serverId = await database
       .into(database.serverConfigTable)

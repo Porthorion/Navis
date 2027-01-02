@@ -611,6 +611,15 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     CachedTracksTableData? oldCache;
     CachedTracksTableData? canonicalCache;
     var cacheChoice = const _CacheChoice(winner: null, losingFilePaths: []);
+    // The player moves its current item later, so it may still name an id
+    // renamed before (or be ahead, after a sync that rolled back). Resolved
+    // before this rename is stored.
+    final playsEither =
+        playingSongId != null &&
+        <String>[
+          playingSongId,
+          await resolveCanonicalId(playingSongId),
+        ].any((id) => id == oldId || id == canonicalId);
     final restoredLike = await _remapIdentity(
       _IdentityKind.song,
       oldId,
@@ -659,18 +668,18 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       },
     );
 
-    // The player reads the file of the id it plays. Only a rolling copy of the
-    // new id stays: the sweep removes it later, and nothing would ever remove a
-    // download left without its row.
-    final retainedPath = playingSongId == oldId
-        ? oldCache?.filePath
-        : playingSongId == canonicalId &&
-              canonicalCache?.cacheType == CacheType.rolling
-        ? canonicalCache?.filePath
-        : null;
+    // Under either id every losing rolling copy stays for the sweep to remove.
+    // A download stays only for the old id itself: nothing would ever remove
+    // one left without its row.
+    final retainedPaths = <String>{
+      if (playingSongId == oldId) ?oldCache?.filePath,
+      if (playsEither)
+        for (final row in [oldCache, canonicalCache])
+          if (row != null && row.cacheType == CacheType.rolling) row.filePath,
+    };
     final losingPaths = <String>[
       for (final path in cacheChoice.losingFilePaths)
-        if (path != retainedPath) path,
+        if (!retainedPaths.contains(path)) path,
     ];
     if (deferredFileDeletions != null) {
       deferredFileDeletions.addAll(losingPaths);

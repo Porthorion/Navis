@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:drift/drift.dart'
     show DatabaseConnection, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/song_identity_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -1125,30 +1126,34 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    for (final playing in ['ext-deezer-song-8086130', 'lib']) {
-      test('the playing $playing keeps its cache file', () async {
-        final remotePlays = playing != 'lib';
+    for (final (playing, remoteType, libraryType) in [
+      ('ext-deezer-song-8086130', CacheType.rolling, CacheType.permanent),
+      ('ext-deezer-song-8086130', CacheType.permanent, CacheType.permanent),
+      ('lib', CacheType.permanent, CacheType.rolling),
+    ]) {
+      test('$playing plays, ${remoteType.name} and ${libraryType.name}: both '
+          'files stay', () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
         final directory = await Directory.systemTemp.createTemp(
           'navis-relink-',
         );
         addTearDown(() => directory.delete(recursive: true));
-        final remoteFile = File('${directory.path}/remote.audio')
+        // Only a download in app storage is ever deleted.
+        const paths = MethodChannel('plugins.flutter.io/path_provider');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(paths, (_) async => directory.path);
+        addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+        Directory('${directory.path}/audio').createSync();
+        final remoteFile = File('${directory.path}/audio/remote.audio')
           ..writeAsBytesSync(<int>[1, 2, 3]);
-        final libraryFile = File('${directory.path}/library.audio')
+        final libraryFile = File('${directory.path}/audio/library.audio')
           ..writeAsBytesSync(<int>[4, 5, 6, 7]);
         await insert(library());
         await insert(remote());
         for (final (id, file, type) in [
-          (
-            'ext-deezer-song-8086130',
-            remoteFile,
-            remotePlays ? CacheType.rolling : CacheType.permanent,
-          ),
-          (
-            'lib',
-            libraryFile,
-            remotePlays ? CacheType.permanent : CacheType.rolling,
-          ),
+          ('ext-deezer-song-8086130', remoteFile, remoteType),
+          ('lib', libraryFile, libraryType),
         ]) {
           await database.cacheDao.upsertCachedTrack(
             CachedTracksTableCompanion.insert(
@@ -1164,9 +1169,12 @@ void main() {
         }
         await database.libraryDao.scheduleSongSearchIndexRefresh();
 
+        // The player moves to the new id once told.
+        var active = playing;
         final linked = await SongIdentityReconciler(
           database.songIdentityDao,
-          readActiveSongId: () => playing,
+          readActiveSongId: () => active,
+          onBeforeRemap: (aliases) async => active = aliases[active] ?? active,
         ).relinkExternalCopies(<String>['ext-deezer-song-8086130']);
 
         expect(linked, hasLength(1));

@@ -989,6 +989,83 @@ void main() {
     expect(unfinished.existsSync(), isFalse);
   }, skip: !sqliteAvailable);
 
+  // The player moves its current item later: it can still name the old id.
+  for (final (rename, from, to) in [
+    ('another song onto the target', 'other-song', 'server-song'),
+    ('the target onward', 'server-song', 'next-song'),
+  ]) {
+    test('$rename keeps the file a lagging player reads', () async {
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: 'next-song', title: 'Next'),
+      ]);
+      final played = audio('played.audio');
+      await putCache('remote-song', played.path, type: CacheType.rolling);
+      await putCache(
+        from == 'server-song' ? to : from,
+        audio('download.audio').path,
+        type: CacheType.permanent,
+      );
+
+      await database.transaction(() async {
+        for (final (oldId, newId) in [
+          ('remote-song', 'server-song'),
+          (from, to),
+        ]) {
+          await database.songIdentityDao.remapSongIdentity(
+            oldSongId: oldId,
+            canonicalSongId: newId,
+            matchReason: 'recordingMbid',
+            playingSongId: 'remote-song',
+          );
+        }
+      });
+
+      expect(played.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+  }
+
+  test(
+    'a sync run again after a rollback keeps the file the player reads',
+    () async {
+      final played = audio('played.audio');
+      await putCache('remote-song', played.path, type: CacheType.rolling);
+      await putCache(
+        'server-song',
+        audio('download.audio').path,
+        type: CacheType.permanent,
+      );
+      var playing = 'remote-song';
+      Future<void> sync({required bool fails}) async {
+        final canonical = await database.libraryDao.getSongById('server-song');
+        final deferred = <String>[];
+        await database.transaction(() async {
+          final session =
+              SongIdentityReconciler(
+                database.songIdentityDao,
+                readActiveSongId: () => playing,
+                onBeforeRemap: (aliases) async =>
+                    playing = aliases[playing] ?? playing,
+                deferredFileDeletions: deferred,
+              ).startSession(
+                provisionalSongs: await database.songIdentityDao
+                    .getProvisionalSongs(serverId: null),
+              );
+          await session.reconcile(<SongsTableData>[canonical!]);
+          await session.finalize();
+          if (fails) throw StateError('a later step');
+        });
+        await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+      }
+
+      await expectLater(sync(fails: true), throwsStateError);
+      await sync(fails: false);
+
+      expect(playing, 'server-song');
+      expect(played.existsSync(), isTrue);
+    },
+    skip: !sqliteAvailable,
+  );
+
   test('a permanent download still in progress does not beat a complete '
       'rolling copy', () async {
     final rolling = audio('rolling.audio');
