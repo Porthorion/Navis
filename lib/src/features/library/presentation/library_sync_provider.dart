@@ -408,6 +408,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       <String, Future<LibrarySyncState>>{};
   Future<void>? _startupSyncTask;
   bool _retryStartupWhenEngineReady = false;
+
+  /// The [_startupSyncEpoch] of the running startup pass while it has not
+  /// started its check; null once it has.
+  int? _waitingStartupEpoch;
   String? _startupSyncDoneFingerprint;
   String? _capabilityRecheckFingerprint;
 
@@ -1405,12 +1409,17 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   }
 
   void _scheduleStartupSync() {
-    if (_startupSyncSuppressed ||
-        _startupSyncTask != null ||
-        _standDownForDamage()) {
+    if (_startupSyncSuppressed || _standDownForDamage()) return;
+    final epoch = _startupSyncEpoch;
+    if (_startupSyncTask != null) {
+      // A pass of an earlier session that still waits ends without a check:
+      // run one after it.
+      if (_waitingStartupEpoch != null && _waitingStartupEpoch != epoch) {
+        _retryStartupWhenEngineReady = true;
+      }
       return;
     }
-    final epoch = _startupSyncEpoch;
+    _waitingStartupEpoch = epoch;
     final task = _maybeRunStartupSync(epoch).onError<Object>((error, stack) {
       if (!_standDownForDamage(error)) {
         Error.throwWithStackTrace(error, stack);
@@ -1531,6 +1540,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       return;
     }
     final generation = _sessionGeneration;
+    _waitingStartupEpoch = null;
     final result = await (repairing
         ? _runSync(
             force: true,
