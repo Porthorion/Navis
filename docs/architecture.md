@@ -9644,7 +9644,22 @@ just before `remapSongIdentity` rewrites the rows (including the saved
 queue's); waiting there for queue work deadlocked the database and the queue
 lane whenever the lane held work that read the database, or the edit's own
 save. Deferred songs are read by canonical id, so a song remapped before the
-queue caught up still resolves.
+queue caught up still resolves. Rows a running fill (or the iOS preloaded next
+song) read before the relink are read again once the relink has deleted them,
+and a fill row whose lookup fails is looked up again through the stored renames,
+because a relink can commit before the player is told of it. A relink of remote
+copies (`relinkExternalCopies`) reads, tells the player and renames in one
+transaction, so no rename can land between what it read and what it says.
+The system queue keeps the radio station while radio plays.
+
+The newest rename of a song id wins: renaming B back to A drops A's own older
+rename, in the player and in the stored row, which first points older renames
+that meant A (an id the server now gives to another song) at where A's song
+went. Cycles stored by older versions
+are broken when read (`getAliases`, `resolveCanonicalId`): the id with the only
+live, not server-deleted song row is the current one, and with none or several
+the cycle renames nothing. `getAliasesFor` answers the end of a rename chain,
+never a half-way id, because the player takes each answer as the newest.
 
 Phase 2 resolves sources concurrently within a batch (8 songs first, then 64)
 and applies each batch with one `addAudioSources`/`insertAudioSources` call:

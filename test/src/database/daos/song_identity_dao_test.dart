@@ -7,6 +7,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/data/entity_identity_reconciler.dart';
 import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
 
+import '../../../helpers/damaged_database_fakes.dart';
 import '../../../helpers/test_database.dart';
 
 void main() {
@@ -2276,6 +2277,189 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  group('alias cycles (#1850)', () {
+    Future<void> song(String id, {bool gone = false}) async {
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: id, title: id),
+      ]);
+      // An upsert is a sighting on the server, so the mark goes on after it.
+      if (gone) {
+        await database.customStatement(
+          'UPDATE songs SET server_deleted_at = 1 WHERE id = ?',
+          [id],
+        );
+      }
+    }
+
+    Future<void> stored(String old, String target) => database
+        .into(database.entityIdentityAliasTable)
+        .insert(
+          EntityIdentityAliasTableCompanion.insert(
+            entityType: 'song',
+            oldId: old,
+            newId: target,
+            matchReason: 'recordingMbid',
+            matchedAt: DateTime.utc(2026),
+          ),
+        );
+    Future<void> rename(String old, String target) =>
+        database.songIdentityDao.remapSongIdentity(
+          oldSongId: old,
+          canonicalSongId: target,
+          matchReason: 'manualReview',
+        );
+    Future<Map<String, String>> aliases() async => {
+      for (final alias in await database.songIdentityDao.getAliases())
+        alias.oldSongId: alias.canonicalSongId,
+    };
+
+    test('a rename back removes the reverse alias', () async {
+      await song('a');
+      await song('b');
+      await rename('a', 'b');
+      await song('a');
+      await rename('b', 'a');
+      expect(await aliases(), {'b': 'a'});
+    }, skip: !sqliteAvailable);
+
+    test('an id that comes back after two renames has no alias left', () async {
+      await song('a');
+      await song('b');
+      await rename('a', 'b');
+      await song('c');
+      await rename('b', 'c');
+      await song('a');
+      await rename('c', 'a');
+      expect(await aliases(), {'b': 'c', 'c': 'a'});
+      expect(await database.songIdentityDao.resolveCanonicalId('b'), 'a');
+    }, skip: !sqliteAvailable);
+
+    // Stored by an earlier version: the row order must not decide.
+    for (final reversed in [false, true]) {
+      for (final (name, a, b, expected) in [
+        ('a is live', false, null, {'b': 'a'}),
+        ('b is live', null, false, {'a': 'b'}),
+        ('a left the server', true, false, {'a': 'b'}),
+        ('both are live', false, false, <String, String>{}),
+        ('neither has a row', null, null, <String, String>{}),
+      ]) {
+        test('a stored cycle, $name${reversed ? ', reversed' : ''}', () async {
+          if (a != null) await song('a', gone: a);
+          if (b != null) await song('b', gone: b);
+          final rows = [('a', 'b'), ('b', 'a')];
+          for (final (old, target) in reversed ? rows.reversed : rows) {
+            await stored(old, target);
+          }
+          expect(await aliases(), expected);
+          for (final id in ['a', 'b']) {
+            expect(
+              await database.songIdentityDao.resolveCanonicalId(id),
+              expected[id] ?? id,
+            );
+          }
+          expect(
+            await database.songIdentityDao.getAliasesFor(['a', 'b']),
+            expected,
+          );
+        }, skip: !sqliteAvailable);
+      }
+    }
+
+    Future<Map<String, String>> storedRows() async => {
+      for (final row
+          in await database.select(database.entityIdentityAliasTable).get())
+        row.oldId: row.newId,
+    };
+
+    test('a rename back stores no reverse row', () async {
+      await song('a');
+      await song('b');
+      await rename('a', 'b');
+      await song('a');
+      await rename('b', 'a');
+      expect(await storedRows(), {'b': 'a'});
+    }, skip: !sqliteAvailable);
+
+    test('a plain rename back leaves older rows as they are', () async {
+      await song('z');
+      await song('a');
+      await rename('z', 'a');
+      await song('b');
+      await rename('a', 'b');
+      await song('a');
+      await rename('b', 'a');
+      expect(await storedRows(), {'z': 'a', 'b': 'a'});
+    }, skip: !sqliteAvailable);
+
+    test('an id given to another song leaves older renames of it', () async {
+      await song('a');
+      await song('b');
+      await rename('a', 'b');
+      await song('c');
+      await rename('b', 'c');
+      await song('b'); // Another song now has the id.
+      await song('x');
+      await rename('x', 'b');
+      expect(await storedRows(), {'a': 'c', 'x': 'b'});
+    }, skip: !sqliteAvailable);
+
+    test('a rename back over two renames ends at the returned id', () async {
+      await song('a');
+      await song('b');
+      await rename('a', 'b');
+      await song('c');
+      await rename('b', 'c');
+      await song('b');
+      await rename('c', 'b');
+      expect(await aliases(), {'a': 'b', 'c': 'b'});
+      expect(await database.songIdentityDao.resolveCanonicalId('a'), 'b');
+    }, skip: !sqliteAvailable);
+
+    test('stored cycles cost no query each', () async {
+      Future<(int, int)> queries(int cycles) async {
+        final counter = StatementCounter();
+        final counted = createTestDatabase(interceptor: counter);
+        addTearDown(counted.close);
+        for (var i = 0; i < cycles; i++) {
+          await counted.libraryDao.upsertSongs([
+            SongsTableCompanion.insert(id: 'a$i', title: 'Song'),
+          ]);
+          for (final (old, target) in [('a$i', 'b$i'), ('b$i', 'a$i')]) {
+            await counted
+                .into(counted.entityIdentityAliasTable)
+                .insert(
+                  EntityIdentityAliasTableCompanion.insert(
+                    entityType: 'song',
+                    oldId: old,
+                    newId: target,
+                    matchReason: 'recordingMbid',
+                    matchedAt: DateTime.utc(2026),
+                  ),
+                );
+          }
+        }
+        counter.count = 0;
+        final all = await counted.songIdentityDao.getAliases();
+        final forAll = counter.count;
+        counter.count = 0;
+        final some = await counted.songIdentityDao.getAliasesFor([
+          for (var i = 0; i < cycles; i++) 'b$i',
+        ]);
+        expect(all, hasLength(cycles));
+        expect(some, {for (var i = 0; i < cycles; i++) 'b$i': 'a$i'});
+        return (forAll, counter.count);
+      }
+
+      expect(await queries(30), await queries(3));
+    }, skip: !sqliteAvailable);
+
+    test('getAliasesFor follows a chain to its end', () async {
+      await stored('a', 'b');
+      await stored('b', 'c');
+      expect(await database.songIdentityDao.getAliasesFor(['a']), {'a': 'c'});
+    }, skip: !sqliteAvailable);
+  });
 
   test('parent evidence outlives the like only while a write is queued, and '
       'reads where the songs are now', () async {

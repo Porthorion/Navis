@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show DatabaseConnection, Value, driftRuntimeOptions;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/song_identity_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -802,6 +805,141 @@ void main() {
       );
 
       expect(result, isA<SongIdentityMatched>());
+    }, skip: !sqliteAvailable);
+  });
+
+  // #1850: a relink that starts while sync renames its target reads the state
+  // before the rename (a read pool answers during a write transaction).
+  group('a relink beside an open sync rename', () {
+    const ext = 'ext-deezer-song-1';
+    const mbid = '11111111-1111-4111-8111-111111111111';
+    late Directory directory;
+    late NavisDatabase files;
+    // The player's map: newest rename of an id wins.
+    final player = <String, String>{};
+    String canonical(String id) {
+      final seen = <String>{};
+      var current = id;
+      while (seen.add(current)) {
+        current = player[current] ?? current;
+      }
+      return current;
+    }
+
+    Future<void> tell(Map<String, String> aliases) async {
+      for (final target in aliases.values) {
+        if (!aliases.containsKey(target)) player.remove(target);
+      }
+      player.addAll(aliases);
+      for (final key in player.keys.toList()) {
+        player[key] = canonical(player[key]!);
+      }
+    }
+
+    setUp(() async {
+      player.clear();
+      directory = await Directory.systemTemp.createTemp('relink_race_');
+      // A file of its own beside the outer setUp's database.
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(
+        () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false,
+      );
+      files = NavisDatabase(
+        DatabaseConnection(
+          NativeDatabase.createInBackground(
+            File('${directory.path}/navis.db'),
+            setup: (raw) {
+              registerSearchFoldFunction(raw);
+              raw.execute('PRAGMA journal_mode = WAL');
+            },
+            readPool: 2,
+          ),
+          closeStreamsSynchronously: true,
+        ),
+      );
+      await files.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'b',
+          title: 'Track',
+          recordingMbid: const Value(mbid),
+        ),
+        SongsTableCompanion.insert(id: 'c', title: 'Track'),
+      ]);
+      await files.libraryDao.scheduleSongSearchIndexRefresh();
+    });
+
+    tearDown(() async {
+      await files.close();
+      await directory.delete(recursive: true);
+    });
+
+    /// Runs [relink] while a sync transaction has told the player about
+    /// b to c but not committed it.
+    Future<void> besideRename(Future<void> Function() relink) async {
+      final held = Completer<void>();
+      final release = Completer<void>();
+      final sync = files.transaction(() async {
+        await tell({'b': 'c'});
+        await files.songIdentityDao.remapSongIdentity(
+          oldSongId: 'b',
+          canonicalSongId: 'c',
+          matchReason: 'sync',
+        );
+        held.complete();
+        await release.future;
+      });
+      await held.future;
+      final relinked = relink();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      release.complete();
+      await sync;
+      await relinked;
+    }
+
+    test('a new relink does not make the player forget it', () async {
+      await files.libraryDao.upsertProvisionalSongs([
+        SongsTableCompanion.insert(
+          id: ext,
+          title: 'Track',
+          isExternal: const Value(true),
+          recordingMbid: const Value(mbid),
+        ),
+      ]);
+
+      await besideRename(
+        () => SongIdentityReconciler(
+          files.songIdentityDao,
+          onBeforeRemap: tell,
+        ).relinkExternalCopies([ext]),
+      );
+
+      expect(canonical('b'), 'c');
+      expect([ext, 'c'], contains(canonical(ext)));
+    }, skip: !sqliteAvailable);
+
+    test('a stored rename told again ends at the new id', () async {
+      await files
+          .into(files.entityIdentityAliasTable)
+          .insert(
+            EntityIdentityAliasTableCompanion.insert(
+              entityType: 'song',
+              oldId: ext,
+              newId: 'b',
+              matchReason: 'recordingMbid',
+              matchedAt: DateTime.utc(2026),
+            ),
+          );
+      await tell({ext: 'b'});
+
+      await besideRename(
+        () => SongIdentityReconciler(
+          files.songIdentityDao,
+          onBeforeRemap: tell,
+        ).relinkExternalCopies([ext]),
+      );
+
+      expect(canonical('b'), 'c');
+      expect(canonical(ext), 'c');
     }, skip: !sqliteAvailable);
   });
 

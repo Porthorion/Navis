@@ -373,19 +373,46 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     return [for (final row in rows) songsTable.map(row.data)];
   }
 
-  /// The recorded song aliases (old id to library id) for [oldIds].
+  /// The library id for each of [oldIds] that has a recorded song alias.
+  ///
+  /// The end of a chain of renames: the player takes each answer as the newest
+  /// rename, so a half-way id would undo the later one. The same answers as
+  /// [resolveCanonicalId], in two queries however many ids.
   Future<Map<String, String>> getAliasesFor(Iterable<String> oldIds) async {
+    final ids = oldIds.toSet();
+    // UNION drops an edge already seen, so a stored cycle ends the recursion.
     final rows = await customSelect(
-      "SELECT old_id, new_id FROM entity_identity_aliases "
+      'WITH RECURSIVE chain(old_id, new_id) AS ('
+      'SELECT old_id, new_id FROM entity_identity_aliases '
       "WHERE entity_type = 'song' "
-      'AND old_id IN (SELECT value FROM json_each(?))',
-      variables: [Variable<String>(jsonEncode(oldIds.toSet().toList()))],
+      'AND old_id IN (SELECT value FROM json_each(?)) '
+      'UNION '
+      'SELECT a.old_id, a.new_id FROM chain c '
+      'CROSS JOIN entity_identity_aliases a '
+      "ON a.entity_type = 'song' AND a.old_id = c.new_id"
+      ') SELECT old_id, new_id FROM chain',
+      variables: [Variable<String>(jsonEncode(ids.toList()))],
       readsFrom: {entityIdentityAliasTable},
     ).get();
-    return {
+    final next = {
       for (final row in rows)
         row.read<String>('old_id'): row.read<String>('new_id'),
     };
+    final liveIn = <String, String?>{
+      for (final (cycle, live) in await _cycles(next))
+        for (final id in cycle) id: live,
+    };
+    final aliases = <String, String>{};
+    for (final oldId in ids) {
+      var songId = oldId;
+      final visited = <String>{};
+      while (visited.add(songId)) {
+        songId = next[songId] ?? songId;
+      }
+      songId = liveIn[songId] ?? songId;
+      if (songId != oldId) aliases[oldId] = songId;
+    }
+    return aliases;
   }
 
   /// Present library rows whose indexed match title (`normalizeMetadata`
@@ -423,7 +450,57 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   Future<bool> isLibraryMatchIndexCurrent() =>
       attachedDatabase.libraryDao.isSongSearchIndexCurrent();
 
-  Future<List<SongIdentityAlias>> getAliases() => _songAliases().get();
+  /// Every song alias, without cycles: an older version kept A to B when B
+  /// was later renamed back to A (see [_cycles]).
+  Future<List<SongIdentityAlias>> getAliases() async {
+    final aliases = await _songAliases().get();
+    final dropped = <String>{};
+    for (final (cycle, live) in await _cycles({
+      for (final alias in aliases) alias.oldSongId: alias.canonicalSongId,
+    })) {
+      dropped.addAll(live == null ? cycle : [live]);
+    }
+    return [
+      for (final alias in aliases)
+        if (!dropped.contains(alias.oldSongId)) alias,
+    ];
+  }
+
+  /// The cycles of [next] (old id to new id), each with the one id of it that
+  /// the library still has: the others lead to it. Null when none or several
+  /// do, and then the cycle renames nothing. One query for all of them.
+  Future<List<(List<String>, String?)>> _cycles(
+    Map<String, String> next,
+  ) async {
+    final cycles = <List<String>>[];
+    final seen = <String>{};
+    for (final start in next.keys) {
+      final path = <String>[];
+      String? current = start;
+      while (current != null && seen.add(current)) {
+        path.add(current);
+        current = next[current];
+      }
+      final from = current == null ? -1 : path.indexOf(current);
+      if (from >= 0) cycles.add(path.sublist(from));
+    }
+    if (cycles.isEmpty) return const [];
+    final live = await _liveSongIds(cycles.expand((cycle) => cycle));
+    return [
+      for (final cycle in cycles)
+        (cycle, cycle.where(live.contains).singleOrNull),
+    ];
+  }
+
+  Future<Set<String>> _liveSongIds(Iterable<String> ids) async {
+    final rows = await customSelect(
+      'SELECT id FROM songs WHERE id IN (SELECT value FROM json_each(?)) '
+      'AND server_deleted_at IS NULL',
+      variables: [Variable<String>(jsonEncode(ids.toList()))],
+      readsFrom: {songsTable},
+    ).get();
+    return {for (final row in rows) row.read<String>('id')};
+  }
 
   Selectable<SongIdentityAlias> _songAliases({
     DateTime? matchedSince,
@@ -480,13 +557,16 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
 
   Future<String> resolveCanonicalId(String songId) async {
     var current = songId;
-    final visited = <String>{};
-    while (visited.add(current)) {
+    final visited = <String>[];
+    while (!visited.contains(current)) {
+      visited.add(current);
       final row = await _songAliases(oldId: current).getSingleOrNull();
       if (row == null || row.canonicalSongId == current) return current;
       current = row.canonicalSongId;
     }
-    return current;
+    final cycle = visited.sublist(visited.indexOf(current));
+    final live = await _liveSongIds(cycle);
+    return live.length == 1 ? live.single : current;
   }
 
   Future<void> markCanonical(String songId) async {
@@ -1008,6 +1088,37 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
           ],
         ),
       );
+      // The song renamed to is current again: its own older rename is void.
+      // Older ids that meant it (A to B, B to C, and now B is renamed to) are
+      // pointed at C first, or they would lead to the song that took B.
+      if (kind == _IdentityKind.song) {
+        final own = await _songAliases(oldId: canonicalId).getSingleOrNull();
+        if (own != null) {
+          // A plain rename back (A to B, B to A) needs no update: rows that
+          // meant A already name it.
+          if (own.canonicalSongId != oldId) {
+            // ponytail: no index on new_id, so a scan of the aliases for each
+            // reused id. Index it if that is ever many in one sync.
+            await (update(entityIdentityAliasTable)..where(
+                  (row) =>
+                      row.entityType.equals(kind.name) &
+                      row.newId.equals(canonicalId) &
+                      row.oldId.isNotIn([oldId, own.canonicalSongId]),
+                ))
+                .write(
+                  EntityIdentityAliasTableCompanion(
+                    newId: Value(own.canonicalSongId),
+                  ),
+                );
+          }
+          await (delete(entityIdentityAliasTable)..where(
+                (row) =>
+                    row.entityType.equals(kind.name) &
+                    row.oldId.equals(canonicalId),
+              ))
+              .go();
+        }
+      }
       await afterAlias?.call();
       await forgetParentMoves(kind.name, [oldId]);
       // The item resolved: its pending review row has nothing left to decide.

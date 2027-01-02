@@ -16941,6 +16941,350 @@ void main() {
       );
     }
 
+    test(
+      'a relink during radio leaves the station published (#1850)',
+      () async {
+        final directory = await Directory.systemTemp.createTemp('relink-');
+        final (handler, _, database) = await createHandler(directory, 4);
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        final rows = await database.libraryDao.getSongsByIds([
+          'song-0',
+          'song-1',
+          'song-2',
+        ]);
+        await handler.replaceQueueWithData(
+          rows,
+          startIndex: 1,
+          expandMatchFlows: false,
+          autoPlay: false,
+        );
+        await Future<void>.delayed(const Duration(seconds: 1));
+        await handler.playRadioStream(
+          stationId: 'fixture',
+          stationName: 'Fixture',
+          streamUrl: 'https://radio.example.invalid/live',
+        );
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final station = [for (final item in handler.queue.value) item.id];
+        expect(station, hasLength(1));
+
+        await database.songIdentityDao.remapSongIdentity(
+          oldSongId: 'song-1',
+          canonicalSongId: 'song-3',
+          matchReason: 'manualReview',
+        );
+        await handler.applySongIdentityAliases({'song-1': 'song-3'});
+        await Future<void>.delayed(const Duration(seconds: 1));
+        expect([for (final item in handler.queue.value) item.id], station);
+
+        // Leaving the station brings the saved queue back, under the new id.
+        await handler.stopRadio();
+        await Future<void>.delayed(const Duration(seconds: 3));
+        expect(await saved(database), ['song-0', 'song-3', 'song-2']);
+        expect(
+          [for (final item in handler.queue.value) item.id],
+          ['song-0', 'song-3', 'song-2'],
+        );
+      },
+    );
+
+    test('a queue fill goes on when the stored renames cannot be read '
+        '(#1850)', () async {
+      final directory = await Directory.systemTemp.createTemp('relink-');
+      final (handler, _, database) = await createHandler(
+        directory,
+        12,
+        wrapResolver: (base) =>
+            GatedSourceResolver(base)..goneSongId = 'song-10',
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      final ids = [for (var i = 0; i < 12; i++) 'song-$i'];
+      final rows = await database.libraryDao.getSongsByIds(ids);
+      await database.customStatement('DROP TABLE entity_identity_aliases');
+      await handler.replaceQueueWithData(
+        rows,
+        expandMatchFlows: false,
+        autoPlay: false,
+      );
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(handler.snapshot.queueSongIds, [...ids]..removeAt(10));
+    });
+
+    for (final committed in [true, false]) {
+      test('a row relinked while the queue fills stays queued'
+          '${committed ? '' : ', the player not told yet'} (#1850)', () async {
+        final directory = await Directory.systemTemp.createTemp('relink-');
+        final (handler, player, database) = await createHandler(directory, 13);
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        // The usual relinked song: gone from the server, queued for its download.
+        final download = File('${directory.path}/song-10.mp3');
+        await download.writeAsBytes(const [1, 2, 3]);
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-10',
+            filePath: download.path,
+            fileSize: 3,
+            format: 'mp3',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime.now(),
+          ),
+        );
+        await database.customStatement(
+          "UPDATE songs SET server_deleted_at = 1 WHERE id = 'song-10'",
+        );
+        final ids = [for (var i = 0; i < 12; i++) 'song-$i'];
+        final rows = await database.libraryDao.getSongsByIds(ids);
+        final gate = Completer<void>();
+        final entered = Completer<void>();
+        player
+          ..appendGate = gate
+          ..appendEntered = entered;
+        final replacing = handler.replaceQueueWithData(
+          rows,
+          expandMatchFlows: false,
+          autoPlay: false,
+        );
+        await entered.future;
+        Future<void> remap() => database.songIdentityDao.remapSongIdentity(
+          oldSongId: 'song-10',
+          canonicalSongId: 'song-12',
+          matchReason: 'manualReview',
+        );
+        if (committed) {
+          await remap();
+          await handler.applySongIdentityAliases({'song-10': 'song-12'});
+          gate.complete();
+        } else {
+          // The review screen: the batch resolves while the remap is open, and
+          // the player hears of it after the commit.
+          await database.transaction(() async {
+            await remap();
+            gate.complete();
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          });
+          await replacing;
+          await handler.applySongIdentityAliases({'song-10': 'song-12'});
+        }
+        await replacing;
+        await Future<void>.delayed(const Duration(seconds: 3));
+        final expected = [...ids]..[10] = 'song-12';
+        expect(handler.snapshot.queueSongIds, expected);
+        expect(await saved(database), expected);
+      });
+    }
+
+    test('a remote copy relinked while the queue fills keeps its row '
+        '(#1850)', () async {
+      final directory = await Directory.systemTemp.createTemp('relink-');
+      final (handler, player, database) = await createHandler(directory, 13);
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      const copy = 'ext-deezer-song-1';
+      final rows = await database.libraryDao.getSongsByIds([
+        for (var i = 0; i < 12; i++) 'song-$i',
+      ]);
+      await database.libraryDao.upsertProvisionalSongs([
+        SongsTableCompanion.insert(
+          id: copy,
+          title: 'Remote copy',
+          duration: const Value(180),
+          isExternal: const Value(true),
+        ),
+      ]);
+      rows[10] = (await database.libraryDao.getSongById(copy))!;
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      player
+        ..appendGate = gate
+        ..appendEntered = entered;
+      final replacing = handler.replaceQueueWithData(
+        rows,
+        expandMatchFlows: false,
+        autoPlay: false,
+      );
+      await entered.future;
+      await database.customStatement("DELETE FROM songs WHERE id = '$copy'");
+      // The fixture has no server, so the copy plays from a file.
+      final download = File('${directory.path}/copy.mp3');
+      await download.writeAsBytes(const [1, 2, 3]);
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: copy,
+          filePath: download.path,
+          fileSize: 3,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime.now(),
+        ),
+      );
+      await handler.applySongIdentityAliases({copy: 'song-12'});
+      gate.complete();
+      await replacing;
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(handler.queue.value[10].id, 'song-12');
+      expect(handler.queue.value[10].title, 'Remote copy');
+    });
+
+    test('the iOS preloaded next song follows a relink (#1850)', () async {
+      final directory = await Directory.systemTemp.createTemp('relink-');
+      final (handler, player, database) = await createHandler(
+        directory,
+        4,
+        iosRuntimeOverride: true,
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      final rows = await database.libraryDao.getSongsByIds([
+        'song-0',
+        'song-1',
+        'song-2',
+      ]);
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'song-1',
+        canonicalSongId: 'song-3',
+        matchReason: 'manualReview',
+      );
+      // The player hears of it once the rows are already taken in.
+      final replacing = handler.replaceQueueWithData(
+        rows,
+        expandMatchFlows: false,
+        autoPlay: false,
+      );
+      await handler.applySongIdentityAliases({'song-1': 'song-3'});
+      await replacing;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      // Start and next loaded together: the next song's file is found.
+      expect(player.lastSetAudioSourcesCount, 2);
+      expect(handler.snapshot.queueSongIds, ['song-0', 'song-3', 'song-2']);
+    });
+
+    test('a restart with a stored cycle plays the song the library has '
+        '(#1850)', () async {
+      final directory = await Directory.systemTemp.createTemp('relink-');
+      final (handler, _, database) = await createHandler(directory, 4);
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      // As an older version stored a rename and then the rename back. The
+      // retired id sorts last, the order that lost the live one.
+      for (final (old, target) in [('song-1', 'zz-b'), ('zz-b', 'song-1')]) {
+        await database
+            .into(database.entityIdentityAliasTable)
+            .insert(
+              EntityIdentityAliasTableCompanion.insert(
+                entityType: 'song',
+                oldId: old,
+                newId: target,
+                matchReason: 'manualReview',
+                matchedAt: DateTime.utc(2026),
+              ),
+            );
+      }
+      // What the app's start feeds the player.
+      await handler.applySongIdentityAliases({
+        for (final alias in await database.songIdentityDao.getAliases())
+          alias.oldSongId: alias.canonicalSongId,
+      });
+      final rows = await database.libraryDao.getSongsByIds(['song-1']);
+      await handler.replaceQueueWithData(
+        rows,
+        expandMatchFlows: false,
+        autoPlay: false,
+      );
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(await saved(database), ['song-1']);
+    });
+
+    // #1850: the newest rename of an id wins.
+    for (final (name, renames, plays) in [
+      (
+        'an id renamed and then back',
+        [
+          {'song-1': 'gone-b'},
+          {'gone-b': 'song-1'},
+        ],
+        'song-1',
+      ),
+      (
+        'an id renamed back, asked for under the retired one,',
+        [
+          {'song-1': 'gone-b'},
+          {'gone-b': 'song-1'},
+        ],
+        'gone-b',
+      ),
+      (
+        'an id that comes back after two renames',
+        [
+          {'song-1': 'gone-b'},
+          {'gone-b': 'gone-c'},
+          {'gone-c': 'song-1'},
+        ],
+        'song-1',
+      ),
+      (
+        'a chain applied at once, its later rename first',
+        [
+          {'gone-b': 'song-1', 'gone-a': 'gone-b'},
+        ],
+        'gone-a',
+      ),
+      (
+        'a chain over an older rename, its earlier rename first',
+        [
+          {'gone-b': 'gone-a'},
+          {'gone-a': 'gone-b', 'gone-b': 'song-1'},
+        ],
+        'gone-a',
+      ),
+    ]) {
+      test('$name plays the song the library has', () async {
+        final directory = await Directory.systemTemp.createTemp('relink-');
+        final (handler, _, database) = await createHandler(directory, 4);
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        for (final aliases in renames) {
+          await handler.applySongIdentityAliases(aliases);
+        }
+        final row = (await database.libraryDao.getSongById('song-1'))!;
+        await handler.replaceQueueWithData(
+          [row.copyWith(id: plays)],
+          startIndex: 0,
+          expandMatchFlows: false,
+          autoPlay: false,
+        );
+        await Future<void>.delayed(const Duration(seconds: 3));
+        expect(handler.snapshot.currentSongId, 'song-1');
+        expect(await saved(database), ['song-1']);
+      });
+    }
+
     for (final scrobbled in [false, true]) {
       test('the playing song is ${scrobbled ? 'not sent twice' : 'finished'} '
           'under the new id', () async {
