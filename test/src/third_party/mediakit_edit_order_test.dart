@@ -72,9 +72,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   Media media(String name) => Media('https://stream.example.invalid/$name');
 
-  for (final insert in [true, false]) {
-    test('the index has followed ${insert ? 'an insert' : 'a removal'} in '
-        'front once the edit returns (#1898)', () async {
+  for (final (edit, expected) in [
+    ('an insert in front', (song: 's5', row: 4, seconds: 60, jumps: 0)),
+    ('a removal in front', (song: 's5', row: 2, seconds: 60, jumps: 0)),
+    // The next song takes over the index: nothing of the old one may stay.
+    ('the removal of the song', (song: 's6', row: 3, seconds: 0, jumps: 1)),
+    ('a removal as it ends', (song: 's6', row: 3, seconds: 0, jumps: 1)),
+  ]) {
+    test('$edit has reached the player once it returns (#1898)', () async {
       registerFallbackValue(Playlist([media('x')]));
       registerFallbackValue(media('x'));
       registerFallbackValue(Duration.zero);
@@ -85,6 +90,7 @@ void main() {
       final duration = StreamController<Duration>.broadcast();
       var state = const PlayerState(duration: Duration(minutes: 2));
       Media? playing;
+      final moves = expected.jumps > 0;
       when(() => native.stream).thenReturn(streams);
       when(() => native.state).thenAnswer((_) => state);
       when(() => streams.audioParams).thenAnswer((_) => const Stream.empty());
@@ -143,6 +149,11 @@ void main() {
           [...state.playlist.medias]
             ..removeAt(call.positionalArguments.single as int),
         );
+        if (moves) {
+          playing = state.playlist.medias.firstWhere(
+            (media) => media.uri.endsWith('/s6'),
+          );
+        }
         await tick();
       });
 
@@ -164,23 +175,31 @@ void main() {
         handleInterruptions: false,
         handleAudioSessionActivation: false,
       );
-      AudioSource source(String name) =>
-          AudioSource.uri(Uri.parse('https://stream.example.invalid/$name'));
+      AudioSource source(String name) => AudioSource.uri(
+        Uri.parse('https://stream.example.invalid/$name'),
+        positionOffset: Duration(seconds: name == 's5' ? 60 : 0),
+      );
       await player.setAudioSources([
         for (final name in ['s2', 's3', 's4', 's5', 's6', 's7']) source(name),
       ], initialIndex: 3);
       await pumpEventQueue();
-      if (insert) {
-        await player.insertAudioSource(1, source('s2file'));
-      } else {
-        await player.removeAudioSourceAt(0);
-      }
+      var jumps = 0;
+      player.positionDiscontinuityStream.listen((_) => jumps++);
+
+      await switch (edit) {
+        'an insert in front' => player.insertAudioSource(1, source('s2file')),
+        'the removal of the song' => player.removeAudioSourceAt(3),
+        _ => player.removeAudioSourceAt(0),
+      };
+
       final row = player.currentIndex!;
-      expect(
-        (player.sequence[row] as UriAudioSource).uri.pathSegments.last,
-        's5',
-      );
-      expect(row, insert ? 4 : 2);
+      final song = player.sequence[row] as UriAudioSource;
+      expect((
+        song: song.uri.pathSegments.last,
+        row: row,
+        seconds: player.position.inSeconds,
+        jumps: jumps,
+      ), expected);
     });
   }
 }
