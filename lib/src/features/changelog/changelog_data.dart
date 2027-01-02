@@ -258,6 +258,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Jumping to another song no longer adds a song you never heard to your listening history or shows it as now playing.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Signing in right after the app starts no longer skips the first library check.',
         type: ChangelogEntryType.fix,
       ),

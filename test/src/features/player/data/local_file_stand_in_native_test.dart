@@ -136,6 +136,7 @@ class _Rig {
 
   late NavisAudioHandler handler;
   late NavisDatabase database;
+  final scrobbles = NoopScrobbleService();
   late bool _crossfade;
   late Directory directory;
   late HttpServer server;
@@ -221,6 +222,7 @@ class _Rig {
       createLibraryDao: (database) =>
           _LibraryDao(database, () async => await onLookup?.call()),
       deckFactory: _deck,
+      scrobbleService: scrobbles,
       crossfadeDeckFactory: _deck,
       seed: (database) async {
         if (saved != null) return;
@@ -546,6 +548,84 @@ void main() {
       done.completeError(error, stack);
     });
     return done.future;
+  }
+
+  /// Song 0 streams and now has a file, so a jump away swaps the file in
+  /// behind it. Returns every title shown from here on.
+  Future<List<String?>> streamingWithAFile() async {
+    await rig.database.cacheDao.removeCachedTrack('song-0');
+    if (rig.file(0).existsSync()) rig.file(0).deleteSync();
+    await rig.handler.replaceQueue(rig.songs);
+    expect(
+      await rig.until(() => rig.file(0).existsSync() && rig.heard.isNotEmpty),
+      isTrue,
+    );
+    expect(rig.kind, 'directStream');
+    await rig.rest();
+    final named = <String?>[];
+    final items = rig.handler.mediaItem.listen((item) => named.add(item?.id));
+    addTearDown(items.cancel);
+    return named;
+  }
+
+  Future<List<String>> history() async => [
+    for (final row
+        in await rig.database.select(rig.database.playHistoryTable).get())
+      row.songId,
+  ]..sort();
+
+  /// Exactly [songs] were written, sent as now playing and shown, once each.
+  Future<void> expectListened(List<String?> named, List<String> songs) async =>
+      expect(
+        (await history(), rig.scrobbles.nowPlaying, named.toSet()).toString(),
+        (songs, songs, songs.toSet()).toString(),
+      );
+
+  run('a jump while the song left becomes its file names no other song '
+      '(#1898)', () async {
+    final named = await streamingWithAFile();
+
+    await rig.handler.playFromIndex(3);
+    await rig.expectPlays('song-3');
+
+    await expectListened(named, ['song-0', 'song-3']);
+    rig.expectQueue();
+  });
+
+  run('the song jumped to ends right after the swap: the next one counts once '
+      '(#1898)', () async {
+    final named = await streamingWithAFile();
+
+    await rig.handler.playFromIndex(3);
+    await rig.handler.seek(_nearEnd);
+    await rig.expectPlays('song-4');
+
+    await expectListened(named, ['song-0', 'song-3', 'song-4']);
+    rig.expectQueue();
+  });
+
+  for (final overtaking in [false, true]) {
+    final name = overtaking ? 'one overtaking the other' : 'in a row';
+    run('two quick jumps $name name no other song (#1898)', () async {
+      final named = await streamingWithAFile();
+
+      final first = rig.handler.playFromIndex(3);
+      if (!overtaking) await first;
+      await rig.handler.playFromIndex(5);
+      await first;
+      await rig.expectPlays('song-5');
+
+      // Whether the song in between got as far as a listen depends on timing.
+      final written = await history();
+      expect(written, containsAll(['song-0', 'song-5']));
+      for (final songs in [written, rig.scrobbles.nowPlaying]) {
+        expect(songs.toSet(), hasLength(songs.length), reason: '$songs');
+      }
+      for (final songs in [written, rig.scrobbles.nowPlaying, named]) {
+        expect(songs, everyElement(isIn(['song-0', 'song-3', 'song-5'])));
+      }
+      rig.expectQueue();
+    });
   }
 
   final commands = <String, Future<void> Function()>{
