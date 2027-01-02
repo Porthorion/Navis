@@ -16992,7 +16992,76 @@ void main() {
       },
     );
 
-    test('a row relinked while the queue fills stays queued (#1850)', () async {
+    for (final committed in [true, false]) {
+      test('a row relinked while the queue fills stays queued'
+          '${committed ? '' : ', the player not told yet'} (#1850)', () async {
+        final directory = await Directory.systemTemp.createTemp('relink-');
+        final (handler, player, database) = await createHandler(directory, 13);
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        // The usual relinked song: gone from the server, queued for its download.
+        final download = File('${directory.path}/song-10.mp3');
+        await download.writeAsBytes(const [1, 2, 3]);
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-10',
+            filePath: download.path,
+            fileSize: 3,
+            format: 'mp3',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime.now(),
+          ),
+        );
+        await database.customStatement(
+          "UPDATE songs SET server_deleted_at = 1 WHERE id = 'song-10'",
+        );
+        final ids = [for (var i = 0; i < 12; i++) 'song-$i'];
+        final rows = await database.libraryDao.getSongsByIds(ids);
+        final gate = Completer<void>();
+        final entered = Completer<void>();
+        player
+          ..appendGate = gate
+          ..appendEntered = entered;
+        final replacing = handler.replaceQueueWithData(
+          rows,
+          expandMatchFlows: false,
+          autoPlay: false,
+        );
+        await entered.future;
+        Future<void> remap() => database.songIdentityDao.remapSongIdentity(
+          oldSongId: 'song-10',
+          canonicalSongId: 'song-12',
+          matchReason: 'manualReview',
+        );
+        if (committed) {
+          await remap();
+          await handler.applySongIdentityAliases({'song-10': 'song-12'});
+          gate.complete();
+        } else {
+          // The review screen: the batch resolves while the remap is open, and
+          // the player hears of it after the commit.
+          await database.transaction(() async {
+            await remap();
+            gate.complete();
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          });
+          await replacing;
+          await handler.applySongIdentityAliases({'song-10': 'song-12'});
+        }
+        await replacing;
+        await Future<void>.delayed(const Duration(seconds: 3));
+        final expected = [...ids]..[10] = 'song-12';
+        expect(handler.snapshot.queueSongIds, expected);
+        expect(await saved(database), expected);
+      });
+    }
+
+    test('a remote copy relinked while the queue fills keeps its row '
+        '(#1850)', () async {
       final directory = await Directory.systemTemp.createTemp('relink-');
       final (handler, player, database) = await createHandler(directory, 13);
       addTearDown(() async {
@@ -17000,25 +17069,19 @@ void main() {
         await database.close();
         await directory.delete(recursive: true);
       });
-      // The usual relinked song: gone from the server, queued for its download.
-      final download = File('${directory.path}/song-10.mp3');
-      await download.writeAsBytes(const [1, 2, 3]);
-      await database.cacheDao.upsertCachedTrack(
-        CachedTracksTableCompanion.insert(
-          songId: 'song-10',
-          filePath: download.path,
-          fileSize: 3,
-          format: 'mp3',
-          cacheType: CacheType.permanent,
-          downloadStatus: DownloadStatus.complete,
-          lastAccessedAt: DateTime.now(),
+      const copy = 'ext-deezer-song-1';
+      final rows = await database.libraryDao.getSongsByIds([
+        for (var i = 0; i < 12; i++) 'song-$i',
+      ]);
+      await database.libraryDao.upsertProvisionalSongs([
+        SongsTableCompanion.insert(
+          id: copy,
+          title: 'Remote copy',
+          duration: const Value(180),
+          isExternal: const Value(true),
         ),
-      );
-      await database.customStatement(
-        "UPDATE songs SET server_deleted_at = 1 WHERE id = 'song-10'",
-      );
-      final ids = [for (var i = 0; i < 12; i++) 'song-$i'];
-      final rows = await database.libraryDao.getSongsByIds(ids);
+      ]);
+      rows[10] = (await database.libraryDao.getSongById(copy))!;
       final gate = Completer<void>();
       final entered = Completer<void>();
       player
@@ -17030,18 +17093,27 @@ void main() {
         autoPlay: false,
       );
       await entered.future;
-      await database.songIdentityDao.remapSongIdentity(
-        oldSongId: 'song-10',
-        canonicalSongId: 'song-12',
-        matchReason: 'manualReview',
+      await database.customStatement("DELETE FROM songs WHERE id = '$copy'");
+      // The fixture has no server, so the copy plays from a file.
+      final download = File('${directory.path}/copy.mp3');
+      await download.writeAsBytes(const [1, 2, 3]);
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: copy,
+          filePath: download.path,
+          fileSize: 3,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime.now(),
+        ),
       );
-      await handler.applySongIdentityAliases({'song-10': 'song-12'});
+      await handler.applySongIdentityAliases({copy: 'song-12'});
       gate.complete();
       await replacing;
       await Future<void>.delayed(const Duration(seconds: 3));
-      final expected = [...ids]..[10] = 'song-12';
-      expect(handler.snapshot.queueSongIds, expected);
-      expect(await saved(database), expected);
+      expect(handler.queue.value[10].id, 'song-12');
+      expect(handler.queue.value[10].title, 'Remote copy');
     });
 
     test('the iOS preloaded next song follows a relink (#1850)', () async {
@@ -17129,6 +17201,14 @@ void main() {
           {'gone-b': 'song-1'},
         ],
         'song-1',
+      ),
+      (
+        'an id renamed back, asked for under the retired one,',
+        [
+          {'song-1': 'gone-b'},
+          {'gone-b': 'song-1'},
+        ],
+        'gone-b',
       ),
       (
         'an id that comes back after two renames',

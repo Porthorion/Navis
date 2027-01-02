@@ -2297,8 +2297,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     batch = await _relinkedRows(batch);
     var from = 0;
     var to = batch.length;
-    var resolved = await Future.wait([
-      for (var i = 0; i < batch.length; i++)
+    Future<_PreparedQueueItem?> prepare(int i) =>
         _prepareSingleItemForQueueFill(
           batch[i],
           onRetryLater: !keepUnavailable
@@ -2306,8 +2305,31 @@ extension _NavisQueueLoading on NavisAudioHandler {
               : before
               ? () => from = math.max(from, i + 1)
               : () => to = math.min(to, i),
-        ),
+        );
+    var resolved = await Future.wait([
+      for (var i = 0; i < batch.length; i++) prepare(i),
     ]);
+    // A relink may have committed during the lookups and not reached the
+    // player yet: the database knows where a song it cannot find went.
+    final failed = [
+      for (var i = from; i < to; i++)
+        if (resolved[i] == null && !batch[i].isExternal) i,
+    ];
+    if (failed.isNotEmpty) {
+      final rows = [for (final i in failed) batch[i]];
+      final reread = await _relinkedRows(
+        rows,
+        await _libraryDao.attachedDatabase.songIdentityDao.getAliasesFor([
+          for (final row in rows) row.id,
+        ]),
+      );
+      batch = [...batch];
+      for (var j = 0; j < failed.length; j++) {
+        if (identical(reread[j], rows[j])) continue;
+        batch[failed[j]] = reread[j];
+        resolved[failed[j]] = await prepare(failed[j]);
+      }
+    }
     _queueFillResolveMs += resolveWatch.elapsedMilliseconds;
     final ended = to - from < batch.length;
     if (ended) {
