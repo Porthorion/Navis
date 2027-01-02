@@ -525,6 +525,60 @@ void main() {
       expect(await confirmed(), 200);
     }, skip: !sqliteAvailable);
 
+    Future<int?> markerAfter({
+      int version = epoch,
+      bool refilled = true,
+      LibrarySyncStatus? status = LibrarySyncStatus.succeeded,
+      bool readable = true,
+      bool repair = false,
+    }) async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final repository = await seedSyncSession(database);
+      final server = (await repository.getActiveServer())!;
+      final versions = database.cacheSystemStateDao;
+      await versions.markVersion(version);
+      await versions.markVersion(epoch, id: marker);
+      if (refilled) {
+        await database
+            .into(database.albumsTable)
+            .insert(
+              AlbumsTableCompanion.insert(
+                id: 'al1',
+                serverId: Value(server.id),
+                name: 'One',
+              ),
+            );
+      }
+      final container = _container(
+        StubLibrarySyncEngine((request, {onProgress}) async {
+          if (status == null) throw Exception('check failed');
+          return LibrarySyncState(
+            status: status,
+            stage: LibrarySyncStage.completed,
+          );
+        }),
+        database: database,
+        server: server,
+        extra: [
+          libraryCacheEpochProvider.overrideWith(
+            (ref) async => readable ? epoch : null,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(librarySyncControllerProvider, (_, _) {});
+      final sync = container.read(librarySyncControllerProvider.notifier);
+      final check = repair ? sync.repairLibrary() : sync.syncNow();
+      if (status == null) {
+        await expectLater(check, throwsException);
+      } else {
+        await check;
+      }
+      await pumpEventQueue();
+      return versions.getVersion(id: marker);
+    }
+
     for (final (name, version, refilled, status, cleared) in [
       ('a succeeded one', epoch, true, LibrarySyncStatus.succeeded, true),
       ('a deferred one', epoch, true, LibrarySyncStatus.deferred, true),
@@ -537,50 +591,35 @@ void main() {
       ('erased since', epoch, false, LibrarySyncStatus.succeeded, false),
     ]) {
       test('the marker after $name', () async {
-        final database = createTestDatabase();
-        addTearDown(database.close);
-        final repository = await seedSyncSession(database);
-        final server = (await repository.getActiveServer())!;
-        final versions = database.cacheSystemStateDao;
-        await versions.markVersion(version);
-        await versions.markVersion(epoch, id: marker);
-        if (refilled) {
-          await database
-              .into(database.albumsTable)
-              .insert(
-                AlbumsTableCompanion.insert(
-                  id: 'al1',
-                  serverId: Value(server.id),
-                  name: 'One',
-                ),
-              );
-        }
-        final container = _container(
-          StubLibrarySyncEngine((request, {onProgress}) async {
-            if (status == null) throw Exception('check failed');
-            return LibrarySyncState(
-              status: status,
-              stage: LibrarySyncStage.completed,
-            );
-          }),
-          database: database,
-          server: server,
-          extra: [overEpoch],
+        expect(
+          await markerAfter(
+            version: version,
+            refilled: refilled,
+            status: status,
+          ),
+          cleared ? isNull : epoch,
         );
-        addTearDown(container.dispose);
-        container.listen(librarySyncControllerProvider, (_, _) {});
-        final check = container
-            .read(librarySyncControllerProvider.notifier)
-            .syncNow();
-        if (status == null) {
-          await expectLater(check, throwsException);
-        } else {
-          await check;
-        }
-        await pumpEventQueue();
-        expect(await versions.getVersion(id: marker), cleared ? isNull : epoch);
       }, skip: !sqliteAvailable);
     }
+
+    for (final (name, version, cleared) in [
+      ('a reset goes', epoch, true),
+      ('a due update stays', 1003, false),
+    ]) {
+      test('with the app version unreadable the marker of $name', () async {
+        expect(
+          await markerAfter(version: version, readable: false),
+          cleared ? isNull : epoch,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a repair that failed keeps the marker', () async {
+      expect(
+        await markerAfter(status: LibrarySyncStatus.failed, repair: true),
+        epoch,
+      );
+    }, skip: !sqliteAvailable);
   });
 
   TestWidgetsFlutterBinding.ensureInitialized();

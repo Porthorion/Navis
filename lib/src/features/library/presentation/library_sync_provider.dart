@@ -2491,11 +2491,15 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         return;
       }
       final epoch = await ref.read(libraryCacheEpochProvider.future);
-      if (!ref.mounted || epoch == null) return;
+      if (!ref.mounted) return;
       await database.transaction(() async {
+        // With the app version unreadable, a marker equal to the stored
+        // version is a reset's own: a due update's names a newer one.
         // An erase leaves no confirmed album: one made since this run ended
         // keeps its marker.
-        if (await versions.getVersion() == epoch &&
+        final due = epoch ?? await versions.getVersion(id: marker);
+        if (due != null &&
+            await versions.getVersion() == due &&
             await database.libraryDao.hasConfirmedAlbum(serverId: serverId)) {
           await versions.clearVersion(id: marker);
         }

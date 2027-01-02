@@ -4243,8 +4243,8 @@ void main() {
         );
       }
 
-      // A manual check raises the generation. An automatic one does not, and
-      // its deletion is still approved by itself (#1854, open).
+      // A manual check raises the generation. An automatic one does not: it
+      // ends the cut-off reset instead (library_sync_provider_test, #1854).
       test(
         'a deletion from a library a manual check refilled stays held',
         () => timers.run(() async {
