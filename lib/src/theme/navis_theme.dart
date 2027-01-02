@@ -520,21 +520,29 @@ ThemeData _buildNavisTheme(
             ),
           )
         : null,
-    switchTheme: whiteControls
-        ? SwitchThemeData(
-            thumbColor: WidgetStateProperty.resolveWith(
-              (states) =>
-                  states.contains(WidgetState.disabled) ? null : Colors.white,
-            ),
-            trackColor: WidgetStateProperty.resolveWith(
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return null;
+        if (!states.contains(WidgetState.selected)) {
+          return whiteControls ? Colors.white : null;
+        }
+        // The knob must stand off the accent track. White is below 3:1 on a
+        // pale accent, and Material's touched thumb (primaryContainer) can be
+        // the accent itself.
+        return whiteControls && colorScheme.primary.computeLuminance() <= 0.3
+            ? Colors.white
+            : colorScheme.onPrimary;
+      }),
+      trackColor: whiteControls
+          ? WidgetStateProperty.resolveWith(
               (states) =>
                   states.contains(WidgetState.disabled) ||
                       !states.contains(WidgetState.selected)
                   ? null
                   : colorScheme.primary,
-            ),
-          )
-        : null,
+            )
+          : null,
+    ),
     textButtonTheme: TextButtonThemeData(
       style: ButtonStyle(shape: controlShape),
     ),

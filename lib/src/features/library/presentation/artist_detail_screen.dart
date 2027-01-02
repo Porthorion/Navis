@@ -1219,14 +1219,12 @@ class _ArtistImageHeader extends ConsumerWidget {
           );
           final riseStart = (nameTop - 0.2).clamp(0.0, mid);
           final rise = nameAlpha / (nameTop - riseStart);
-          final fall = alphas.first / mid;
-          final meet = (alphas.first + rise * riseStart) / (rise + fall);
-          alphas = <int>[
-            alphas.first,
-            (alphas.first - fall * meet).round(),
-            nameAlpha,
-            0xF2,
-          ];
+          // The top vignette is for the app bar: without one over the photo
+          // nothing lies up there, so it goes.
+          final top = topInset > 0 ? alphas.first : 0;
+          final fall = top / mid;
+          final meet = (top + rise * riseStart) / (rise + fall);
+          alphas = <int>[top, (top - fall * meet).round(), nameAlpha, 0xF2];
           stops = <double>[0, meet, nameTop, 1];
           if (nameStart < nameTop) {
             // The text fills the photo: half black from the very top.
@@ -1259,8 +1257,8 @@ class _ArtistImageHeader extends ConsumerWidget {
                   return const SizedBox.shrink();
                 },
               ),
-              // Dual gradient: slight top vignette + heavy bottom scrim. Kept
-              // under Flat: it is what keeps the name readable.
+              // Dual gradient: slight top vignette + heavy bottom scrim. The
+              // bottom stays under Flat: it is what keeps the name readable.
               ArtworkScrim(alphas: alphas, stops: stops),
               // Artist name (bottom-left) + heart (bottom-right) overlaid
               Positioned(

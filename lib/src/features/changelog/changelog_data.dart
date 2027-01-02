@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'A switch that is on shows its knob with White Controls, and keeps it while you hover over or press it.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Rating an album on a phone now opens a small window, so the stars no longer run past the edge of the screen.',
         type: ChangelogEntryType.fix,
       ),
