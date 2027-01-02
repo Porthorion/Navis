@@ -1279,7 +1279,12 @@ confirmation of Apply Library Repair; liked, rated, queued and downloaded items
 stay, live or in Unavailable Items. A set that grew, or a running scan, is
 approved by the next timed try. Once a catalog was committed since the erase (a
 higher generation, or for an upgrade the current epoch stamp) the hold is not
-approved: the app opens and Settings > Sync shows it. Without a recorded
+approved: the app opens and Settings > Sync shows it. An ordinary check can also
+refill an erased library without raising the generation. Once one succeeds with
+no upgrade due, the sync controller removes the renewal marker (#1854), so no
+rebuild screen comes up and Settings > Sync asks about a later hold. Until then,
+for instance while it still fetches song details in batches, the rows are not
+only the erase's kept ones, yet a rebuild screen would still approve. Without a recorded
 generation it is approved only while the renewal marker is set and no album is
 confirmed. A first setup never approves anything.
 

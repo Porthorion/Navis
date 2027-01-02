@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/utils/latest_value_throttle.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -2277,6 +2278,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       );
       if (!ref.mounted) return result;
     }
+    if (!forceFull && result.status == LibrarySyncStatus.succeeded) {
+      await _endCutOffReset(result.planKind);
+      if (!ref.mounted) return result;
+    }
     if (result.status == LibrarySyncStatus.succeeded &&
         result.startedAt != null) {
       final aliases = await ref
@@ -2463,6 +2468,33 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     while (_priorityAlbumIds.length > _maxPriorityAlbums) {
       _priorityAlbumIds.removeLast();
     }
+  }
+
+  /// An ordinary check that brought albums back ends a cut-off reset: the next
+  /// start shows no rebuild page, which would approve a held deletion by itself,
+  /// and Settings > Sync asks (#1854). An update still due keeps its marker.
+  Future<void> _endCutOffReset(LibrarySyncPlanKind? plan) async {
+    if (plan != LibrarySyncPlanKind.deltaReconcile &&
+        plan != LibrarySyncPlanKind.catalogSnapshot) {
+      return;
+    }
+    final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
+    final database = ref.read(navisDatabaseProvider);
+    final versions = database.cacheSystemStateDao;
+    const marker = CacheSystemStateDao.renewalStartedId;
+    if (serverId == null || await versions.getVersion(id: marker) == null) {
+      return;
+    }
+    final epoch = await ref.read(libraryCacheEpochProvider.future);
+    if (!ref.mounted || epoch == null) return;
+    await database.transaction(() async {
+      // An erase leaves no confirmed album: one made since this run succeeded
+      // keeps its marker.
+      if (await versions.getVersion() == epoch &&
+          await database.libraryDao.hasConfirmedAlbum(serverId: serverId)) {
+        await versions.clearVersion(id: marker);
+      }
+    });
   }
 
   Future<LibrarySyncState> _executeSync({

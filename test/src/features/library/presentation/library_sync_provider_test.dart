@@ -5,6 +5,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
+import 'package:navis/src/features/library/data/sync_lease_process.dart';
+import 'package:navis/src/features/cache/data/cache_system_upgrade_service.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -386,6 +390,187 @@ LibrarySyncState _done() => LibrarySyncState(
 );
 
 void main() {
+  group('an ordinary check and a cut-off reset (#1854)', () {
+    const epoch = 1004;
+    const marker = CacheSystemStateDao.renewalStartedId;
+    final overEpoch = libraryCacheEpochProvider.overrideWith(
+      (ref) async => epoch,
+    );
+
+    test('a refill ends it, so a later large deletion is asked', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final repository = await seedSyncSession(database);
+      final server = (await repository.getActiveServer())!;
+      final api = FakeLibrarySyncApi()
+        ..artists.add(const Artist(id: 'a1', name: 'A1'));
+      void albums(int count) {
+        api.fastPathPages[0] = [
+          for (var i = 1; i <= count; i++)
+            Album(id: 'al$i', name: 'N$i', artist: 'A1', artistId: 'a1'),
+        ];
+        api.artistDetails['a1'] = Artist(
+          id: 'a1',
+          name: 'A1',
+          albumCount: count,
+          albums: api.fastPathPages[0]!,
+        );
+        for (var i = 1; i <= count; i++) {
+          api.albumDetails['al$i'] = Album(
+            id: 'al$i',
+            name: 'N$i',
+            songs: [Song(id: 's$i', title: 's$i', albumId: 'al$i')],
+          );
+        }
+      }
+
+      final coordinator = AdaptiveLibrarySyncCoordinator(
+        executor: serialDriftEngine(
+          api: api,
+          database: database,
+          repository: repository,
+          scanSettlePollInterval: const Duration(milliseconds: 1),
+        ),
+        database: database,
+        serverConfigRepository: repository,
+        networkType: NetworkType.wifi,
+        staleAfter: const Duration(hours: 1),
+        readHasActivePlayback: () => false,
+      )..leaseProcess = SyncLeaseProcess(() async => '', singleProcess: true);
+      final upgrade = CacheSystemUpgradeService(
+        database: database,
+        cacheResetService: LibraryCacheResetService(database: database),
+        currentEpoch: () async => epoch,
+        hasCommittedCatalog: () async => true,
+        triggerFullLibraryScan: () async => false,
+      );
+      Future<int> confirmed() async =>
+          (await database
+                  .customSelect(
+                    'SELECT COUNT(*) AS n FROM albums WHERE is_provisional = 0',
+                  )
+                  .getSingle())
+              .read<int>('n');
+
+      albums(200);
+      await coordinator.requestSync(
+        const LibrarySyncRequest(
+          intent: SyncRunIntent.repairLibrary,
+          origin: SyncRunOrigin.interaction,
+        ),
+      );
+      await upgrade.markCurrentVersionAfterSuccessfulScan();
+      // The reset's erase, cut off before its rebuild.
+      await upgrade.markEraseDue();
+      await upgrade.resetRecoverableCache(epoch);
+      expect(await confirmed(), 0);
+      expect(await upgrade.needsReset(), isTrue);
+
+      // A window that did not know of the reset checks as usual.
+      final container = _container(
+        coordinator,
+        database: database,
+        server: server,
+        interval: _hourlyInterval,
+        extra: [
+          overEpoch,
+          requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(librarySyncControllerProvider, (_, _) {});
+      final controller = container.read(librarySyncControllerProvider.notifier);
+      // Song details come in batches: the check succeeds after the last one.
+      for (var i = 0; i < 10 && await upgrade.needsReset(); i++) {
+        // Stale, and the weekly verification not due: a plain check.
+        await database.librarySyncDao.writeState(
+          LibrarySyncStateTableCompanion(
+            serverId: Value(server.id!),
+            nextAutomaticCheckAt: Value(DateTime.utc(2000)),
+            lastCheckedAt: Value(DateTime.utc(2000)),
+            lastCatalogSyncedAt: Value(DateTime.utc(2000)),
+            lastAuditAt: Value(DateTime.now()),
+            nextEligibleAt: const Value(null),
+          ),
+        );
+        await controller.syncIfStale();
+        await controller.waitForActiveCatalogSync();
+      }
+      expect(await confirmed(), 200);
+      // No commit: nothing raised the generation.
+      expect(
+        (await database.librarySyncDao.getOrCreateState(server.id!))
+            .currentGeneration,
+        await database.cacheSystemStateDao.getVersion(
+          id: CacheSystemStateDao.erasedGenerationId,
+        ),
+      );
+      // The next start shows no rebuild page.
+      expect(await upgrade.needsReset(), isFalse);
+
+      // The server then lists far less: the next full comparison, unconfirmed
+      // now that no rebuild page approves it, holds the deletion.
+      albums(3);
+      await coordinator.requestSync(
+        const LibrarySyncRequest(
+          intent: SyncRunIntent.repairLibrary,
+          origin: SyncRunOrigin.interaction,
+        ),
+      );
+      final state = await database.librarySyncDao.getOrCreateState(server.id!);
+      expect(state.candidateStatus, 'awaitingDeletionConfirmation');
+      expect(state.deletionCandidateCount, greaterThanOrEqualTo(197));
+      expect(await confirmed(), 200);
+    }, skip: !sqliteAvailable);
+
+    for (final (name, version, refilled, status, cleared) in [
+      ('a finished one', epoch, true, LibrarySyncStatus.succeeded, true),
+      ('an update due', 1003, true, LibrarySyncStatus.succeeded, false),
+      // The erase came after the check had succeeded.
+      ('erased since', epoch, false, LibrarySyncStatus.succeeded, false),
+      ('cancelled', epoch, true, LibrarySyncStatus.cancelled, false),
+      ('deferred', epoch, true, LibrarySyncStatus.deferred, false),
+      ('partial', epoch, true, LibrarySyncStatus.partial, false),
+    ]) {
+      test('the marker after $name', () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final repository = await seedSyncSession(database);
+        final server = (await repository.getActiveServer())!;
+        final versions = database.cacheSystemStateDao;
+        await versions.markVersion(version);
+        await versions.markVersion(epoch, id: marker);
+        if (refilled) {
+          await database
+              .into(database.albumsTable)
+              .insert(
+                AlbumsTableCompanion.insert(
+                  id: 'al1',
+                  serverId: Value(server.id),
+                  name: 'One',
+                ),
+              );
+        }
+        final container = _container(
+          StubLibrarySyncEngine.returning(
+            LibrarySyncState(
+              status: status,
+              stage: LibrarySyncStage.completed,
+              planKind: LibrarySyncPlanKind.deltaReconcile,
+            ),
+          ),
+          database: database,
+          server: server,
+          extra: [overEpoch],
+        );
+        addTearDown(container.dispose);
+        container.listen(librarySyncControllerProvider, (_, _) {});
+        await container.read(librarySyncControllerProvider.notifier).syncNow();
+        expect(await versions.getVersion(id: marker), cleared ? isNull : epoch);
+      }, skip: !sqliteAvailable);
+    }
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   for (final kind in [
