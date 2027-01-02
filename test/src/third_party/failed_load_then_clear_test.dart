@@ -48,6 +48,43 @@ void main() {
     },
   );
 
+  // The order `ControllableAudioPlayer.staleIndexOnRemove` imitates (#1851).
+  for (final failed in [true, false]) {
+    test('a removal in front lists the shorter sequence before the index '
+        'follows, ${failed ? 'failed' : 'playing'} player', () async {
+      final player = AudioPlayer(activateAudioSession: (_) async => true);
+      addTearDown(player.dispose);
+      await player.setAudioSources([
+        for (var i = 0; i < 6; i++) song(i),
+      ], initialIndex: 2);
+      final seen = <String>[];
+      player.currentIndexStream.listen((i) async {
+        await Future<void>.value();
+        if (i == null || i != player.currentIndex) return;
+        final path = (player.sequence[i] as UriAudioSource).uri.path;
+        seen.add('$i$path of ${player.sequence.length}');
+      });
+      await pumpEventQueue();
+      if (failed) {
+        native.players.last.emit(
+          platform.ProcessingStateMessage.idle,
+          index: 2,
+          error: 1,
+        );
+      } else {
+        native.edits = true;
+      }
+      await pumpEventQueue();
+      await player.insertAudioSource(1, song(9));
+      seen.clear();
+      await player.removeAudioSourceAt(0);
+      await pumpEventQueue();
+      // Index 3 names song 3 for a moment, then song 2 again.
+      expect(seen.first, '3/3 of 6');
+      expect(seen.last, '2/2 of 6');
+    });
+  }
+
   test('the idle player still reports a seek after that clear', () async {
     final player = await failThenClear();
     await player.setAudioSources([song(2), song(3)], preload: false);
@@ -61,6 +98,7 @@ void main() {
 
 class FailingPlatform extends platform.JustAudioPlatform {
   bool refuse = false;
+  bool edits = false;
   Duration teardown = const Duration(milliseconds: 20);
   final players = <FailingPlayer>[];
 
@@ -150,6 +188,7 @@ class FailingPlayer extends platform.AudioPlayerPlatform {
     platform.ConcatenatingInsertAllRequest request,
   ) async {
     songs.insertAll(request.index, _uris(request.children));
+    if (owner.edits) emit(platform.ProcessingStateMessage.ready, index: 3);
     return platform.ConcatenatingInsertAllResponse();
   }
 
@@ -158,6 +197,7 @@ class FailingPlayer extends platform.AudioPlayerPlatform {
     platform.ConcatenatingRemoveRangeRequest request,
   ) async {
     songs.removeRange(request.startIndex, request.endIndex);
+    if (owner.edits) emit(platform.ProcessingStateMessage.ready, index: 2);
     return platform.ConcatenatingRemoveRangeResponse();
   }
 

@@ -1124,6 +1124,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     final deckInSync =
         deck != null && deck.sequence.length == _queueItems.length;
     final player = _player;
+    final playing = player.currentIndex;
     final inserted = await _applyMaterialisedInsert(
       prepared,
       at: at + 1,
@@ -1160,6 +1161,11 @@ extension _NavisQueueEditing on NavisAudioHandler {
         'Offset repair rolled back: ${item.id} became current or a fade '
         'target.',
       );
+    }
+    // A removal in front of the playing row: the index follows it late (#1851).
+    // Not pinned if the index has not followed the insert yet.
+    if (playing != null && playing > at && player.currentIndex == playing + 1) {
+      _anchorPlayingRow((row) => _rowAfterMove(row, dropAt, null));
     }
     final removed = _queueItems.removeAt(dropAt);
     await _timedQueueEdit(

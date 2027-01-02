@@ -2778,6 +2778,84 @@ void main() {
       expect(requests, isEmpty);
     }
 
+    // Row 0's swap is held at its native insert until row 2 has been refused,
+    // and the network check until the swap is done.
+    Future<void> refusedJumpDuringSwap({required bool sidecarDone}) async {
+      final answer = Completer<void>();
+      sidecar = BridgeSidecar();
+      await setUpHandler(
+        prefetch: true,
+        desktop: true,
+        sidecarStreams: true,
+        localIds: ids.toSet(),
+        sidecar: sidecar,
+        wrapResolver: (base) => probe = SwapProbeResolver(base),
+        reconcileNetwork: () async {
+          await answer.future;
+          return (connected: true, serverReachable: true);
+        },
+      );
+      await settleQueue(handler);
+      if (sidecarDone) await finishSidecarOf('song-0');
+      final loads = player.sourceLoads;
+      final gate = Completer<void>();
+      player
+        ..insertGate = gate
+        ..insertEntered = Completer<void>()
+        ..staleIndexOnRemove = true;
+      await handler.playFromIndex(2);
+      await until(() => player.index == 2, reason: 'landed');
+      if (sidecarDone) await player.insertEntered!.future;
+      player
+        ..state = ProcessingState.idle
+        ..errorCode = 1;
+      player.playbackEvents.add(player.playbackEvent);
+      await pumpEventQueue();
+      gate.complete();
+      await pumpEventQueue();
+      await settleQueue(handler);
+      expect(isFile(0), sidecarDone);
+      answer.complete();
+      await pumpEventQueue();
+      await settleQueue(handler);
+      expect(player.sourceLoads, loads + 1);
+      expect(player.state, ProcessingState.ready);
+      expect(handler.snapshot.currentSongId, 'song-2');
+    }
+
+    test(
+      'a refused jump target recovers while the song left is swapped for '
+      'its file (#1851)',
+      () => refusedJumpDuringSwap(sidecarDone: true),
+    );
+
+    test(
+      'a refused jump target recovers with no finished sidecar behind it',
+      () => refusedJumpDuringSwap(sidecarDone: false),
+    );
+
+    test('the swap of an earlier row never names another song', () async {
+      await setUpDesktop();
+      final gate = Completer<void>();
+      player
+        ..insertGate = gate
+        ..insertEntered = Completer<void>();
+      await finishSidecarOf('song-0');
+      await handler.playFromIndex(2);
+      await until(() => player.index == 2, reason: 'landed');
+      await player.insertEntered!.future;
+      final named = <String?>[];
+      final items = handler.mediaItem.listen((item) => named.add(item?.id));
+      addTearDown(items.cancel);
+      player.staleIndexOnRemove = true;
+      gate.complete();
+      await pumpEventQueue();
+      await settleQueue(handler);
+      expect(isFile(0), isTrue);
+      expect(player.sequence, hasLength(ids.length));
+      expect(named.toSet(), {'song-2'});
+    });
+
     test('the finished next song is a file; Next plays it with no rebuild '
         'and no stream request', () async {
       await setUpDesktop();
