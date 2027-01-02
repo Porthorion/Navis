@@ -7010,6 +7010,58 @@ void main() {
   // On Android (ExoPlayer; a2-r4b transport trace seq 523-532) the seek to
   // index 0 is first reported as `completed` at index 0, position 0, and only
   // then as `buffering`.
+  // just_audio still gives a new listener the failed player's last event, and
+  // repeats it on a seek (#1907).
+  group('a tap at the moment a jump failed', () {
+    for (final stream in [false, true]) {
+      test(
+        stream
+            ? 'a failed stream is left to its retry'
+            : 'a failed file is loaded again and plays',
+        () async {
+          final directory = await Directory.systemTemp.createTemp('navis-tap-');
+          final (handler, player, database) = await createHandler(
+            directory,
+            2,
+            sidecarStreams: stream,
+          );
+          addTearDown(() async {
+            await handler.disposeHandler();
+            await database.close();
+            await directory.delete(recursive: true);
+          });
+          await handler.replaceQueue(
+            ['song-0', 'song-1'],
+            startIndex: 1,
+            expandMatchFlows: false,
+          );
+          await handler.play();
+          await pumpEventQueue();
+          player
+            ..state = ProcessingState.idle
+            ..errorCode = 2;
+          player.playbackEvents.add(player.playbackEvent);
+          await pumpEventQueue();
+          final loads = player.sourceLoads;
+          final seeks = player.seekCalls;
+          // A native seek answers after the replayed failure is delivered.
+          final answer = player.seekGate = Completer<void>();
+          addTearDown(() {
+            if (!answer.isCompleted) answer.complete();
+          });
+
+          await handler.skipToQueueItem(1);
+          await pumpEventQueue();
+
+          // A file is loaded by the tap, a stream by its retry.
+          expect(player.seekCalls, seeks + 1);
+          expect(player.sourceLoads, loads + 1);
+          expect(player.audibleSongId, 'song-1');
+        },
+      );
+    }
+  });
+
   group('Play on a completed queue (#374)', () {
     Future<(NavisAudioHandler, ControllableAudioPlayer)> finished({
       int count = 2,
