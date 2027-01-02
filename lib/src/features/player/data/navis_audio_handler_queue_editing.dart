@@ -1242,7 +1242,10 @@ extension _NavisQueueEditing on NavisAudioHandler {
     if (_currentMediaItem != null) {
       _setCurrentMediaItem(remap(_currentMediaItem!));
     }
-    queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    // Radio publishes the station as the queue, over emptied rows.
+    if (_radioStation == null) {
+      queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    }
     _emitSnapshot();
     _scheduleQueueItemsPersistence(context: 'song identity alias update');
   }

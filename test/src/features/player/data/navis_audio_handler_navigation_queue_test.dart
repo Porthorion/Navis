@@ -16941,6 +16941,57 @@ void main() {
       );
     }
 
+    test(
+      'a relink during radio leaves the station published (#1850)',
+      () async {
+        final directory = await Directory.systemTemp.createTemp('relink-');
+        final (handler, _, database) = await createHandler(directory, 4);
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        final rows = await database.libraryDao.getSongsByIds([
+          'song-0',
+          'song-1',
+          'song-2',
+        ]);
+        await handler.replaceQueueWithData(
+          rows,
+          startIndex: 1,
+          expandMatchFlows: false,
+          autoPlay: false,
+        );
+        await Future<void>.delayed(const Duration(seconds: 1));
+        await handler.playRadioStream(
+          stationId: 'fixture',
+          stationName: 'Fixture',
+          streamUrl: 'https://radio.example.invalid/live',
+        );
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final station = [for (final item in handler.queue.value) item.id];
+        expect(station, hasLength(1));
+
+        await database.songIdentityDao.remapSongIdentity(
+          oldSongId: 'song-1',
+          canonicalSongId: 'song-3',
+          matchReason: 'manualReview',
+        );
+        await handler.applySongIdentityAliases({'song-1': 'song-3'});
+        await Future<void>.delayed(const Duration(seconds: 1));
+        expect([for (final item in handler.queue.value) item.id], station);
+
+        // Leaving the station brings the saved queue back, under the new id.
+        await handler.stopRadio();
+        await Future<void>.delayed(const Duration(seconds: 3));
+        expect(await saved(database), ['song-0', 'song-3', 'song-2']);
+        expect(
+          [for (final item in handler.queue.value) item.id],
+          ['song-0', 'song-3', 'song-2'],
+        );
+      },
+    );
+
     // #1850: the newest rename of an id wins.
     for (final (name, renames, plays) in [
       (
