@@ -85,6 +85,24 @@ void main() {
     });
   }
 
+  // Where the handler's release of its pin reads the index (#1851).
+  for (final (reported, name) in [(2, 'its row'), (3, 'a merged advance')]) {
+    test('the index shows $name as soon as the removal returns', () async {
+      final player = AudioPlayer(activateAudioSession: (_) async => true);
+      addTearDown(player.dispose);
+      await player.setAudioSources([
+        for (var i = 0; i < 6; i++) song(i),
+      ], initialIndex: 2);
+      await pumpEventQueue();
+      native
+        ..edits = true
+        ..removalIndex = reported;
+      await player.insertAudioSource(1, song(9));
+      await player.removeAudioSourceAt(0);
+      expect(player.currentIndex, reported);
+    });
+  }
+
   test('the idle player still reports a seek after that clear', () async {
     final player = await failThenClear();
     await player.setAudioSources([song(2), song(3)], preload: false);
@@ -99,6 +117,7 @@ void main() {
 class FailingPlatform extends platform.JustAudioPlatform {
   bool refuse = false;
   bool edits = false;
+  int removalIndex = 2;
   Duration teardown = const Duration(milliseconds: 20);
   final players = <FailingPlayer>[];
 
@@ -197,7 +216,9 @@ class FailingPlayer extends platform.AudioPlayerPlatform {
     platform.ConcatenatingRemoveRangeRequest request,
   ) async {
     songs.removeRange(request.startIndex, request.endIndex);
-    if (owner.edits) emit(platform.ProcessingStateMessage.ready, index: 2);
+    if (owner.edits) {
+      emit(platform.ProcessingStateMessage.ready, index: owner.removalIndex);
+    }
     return platform.ConcatenatingRemoveRangeResponse();
   }
 

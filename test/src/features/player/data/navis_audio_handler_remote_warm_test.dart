@@ -11,6 +11,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/player/data/scrobble_service.dart';
 import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
@@ -146,6 +147,7 @@ void main() {
     bool startAgain = false,
     Future<NetworkReconciliation> Function()? reconcileNetwork,
     Duration lockCacheFailureCooldown = const Duration(seconds: 30),
+    ScrobbleService? scrobbleService,
   }) async {
     final previousHttp = HttpOverrides.current;
     HttpOverrides.global = null;
@@ -243,6 +245,7 @@ void main() {
       readApiClient: () => api,
       reconcileNetwork: reconcileNetwork,
       lockCacheFailureCooldown: lockCacheFailureCooldown,
+      scrobbleService: scrobbleService,
       readNextSongPrefetchAllowed: () => prefetchAllowed,
       // Unset means Android on its direct-stream path: the host platform would
       // make these tests desktop, which does no warm (#681).
@@ -2739,9 +2742,17 @@ void main() {
     late BridgeSidecar sidecar;
     late SwapProbeResolver probe;
 
-    Future<void> setUpDesktop({bool crossfade = false}) async {
+    Future<void> setUpDesktop({
+      bool crossfade = false,
+      Set<String> localIds = const {},
+      Future<NetworkReconciliation> Function()? reconcileNetwork,
+      ScrobbleService? scrobbles,
+    }) async {
       sidecar = BridgeSidecar();
       await setUpHandler(
+        localIds: localIds,
+        reconcileNetwork: reconcileNetwork,
+        scrobbleService: scrobbles,
         prefetch: true,
         desktop: true,
         crossfade: crossfade,
@@ -2854,6 +2865,127 @@ void main() {
       expect(isFile(0), isTrue);
       expect(player.sequence, hasLength(ids.length));
       expect(named.toSet(), {'song-2'});
+    });
+
+    // Row 2 plays; row 0's swap is held at its native insert.
+    Future<Completer<void>> holdSwapBehindSong2() async {
+      final gate = Completer<void>();
+      player
+        ..insertGate = gate
+        ..insertEntered = Completer<void>();
+      await finishSidecarOf('song-0');
+      await handler.playFromIndex(2);
+      await until(() => player.index == 2, reason: 'landed');
+      await player.insertEntered!.future;
+      return gate;
+    }
+
+    /// Runs the held swap; the player reports [reports] while row 0 leaves.
+    Future<void> swapReporting(Completer<void> gate, List<int> reports) async {
+      player.removalReports = reports;
+      gate.complete();
+      await pumpEventQueue();
+      await settleQueue(handler);
+      expect(player.removalReports, isNull);
+      expect(player.sequence, hasLength(ids.length));
+    }
+
+    void expectShown(String id, int row) {
+      expect(handler.mediaItem.value?.id, id);
+      expect(handler.snapshot.currentSongId, id);
+      expect(handler.playbackState.value.queueIndex, row);
+    }
+
+    test('a song that ends while an earlier row is swapped gives way to the '
+        'next (#1851)', () async {
+      await setUpDesktop();
+      final gate = await holdSwapBehindSong2();
+      // The removal and the advance in one report: the index stays where the
+      // insert put it.
+      await swapReporting(gate, [3]);
+      expectShown('song-3', 3);
+    });
+
+    test('a submitted song that ends during the swap is not counted again '
+        '(#1851)', () async {
+      final scrobbles = NoopScrobbleService();
+      await setUpDesktop(scrobbles: scrobbles);
+      final gate = await holdSwapBehindSong2();
+      player.simulatedPosition =
+          player.simulatedDuration - const Duration(seconds: 1);
+      player.playbackEvents.add(player.playbackEvent);
+      await until(
+        () => scrobbles.submissions.contains('song-2'),
+        reason: 'song-2 submitted',
+      );
+      // A slow removal: the next song is past the second that tells a replay.
+      player.removalReportPosition = const Duration(seconds: 2);
+      await swapReporting(gate, [3]);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final history = await database.select(database.playHistoryTable).get();
+      bool counted(String id) => id == 'song-2' || id == 'song-3';
+      expect(
+        [
+          scrobbles.nowPlaying.where(counted).toList(),
+          history.map((row) => row.songId).where(counted).toList(),
+        ],
+        [
+          ['song-2', 'song-3'],
+          ['song-2', 'song-3'],
+        ],
+      );
+    });
+
+    test('an advance reported before the removal never names the song after '
+        'next (#1851)', () async {
+      final scrobbles = NoopScrobbleService();
+      await setUpDesktop(scrobbles: scrobbles);
+      final gate = await holdSwapBehindSong2();
+      final named = <String?>[];
+      final items = handler.mediaItem.listen((item) => named.add(item?.id));
+      addTearDown(items.cancel);
+      // The advance over the old rows first, then the removal.
+      await swapReporting(gate, [4, 3]);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final history = await database.select(database.playHistoryTable).get();
+      expect(named.toSet(), {'song-2', 'song-3'});
+      expect(history.map((row) => row.songId), isNot(contains('song-4')));
+      expect(scrobbles.nowPlaying, isNot(contains('song-4')));
+      expectShown('song-3', 3);
+    });
+
+    test('a player that fails during the swap keeps its song and its recovery '
+        '(#1851)', () async {
+      final answer = Completer<void>();
+      await setUpDesktop(
+        localIds: ids.toSet(),
+        reconcileNetwork: () async {
+          await answer.future;
+          return (connected: true, serverReachable: true);
+        },
+      );
+      addTearDown(() {
+        if (!answer.isCompleted) answer.complete();
+      });
+      final gate = await holdSwapBehindSong2();
+      final removal = Completer<void>();
+      player
+        ..removeGate = removal
+        ..removeEntered = Completer<void>();
+      gate.complete();
+      await player.removeEntered!.future;
+      player
+        ..state = ProcessingState.idle
+        ..errorCode = 1;
+      // The index never follows the removal.
+      await swapReporting(removal, [3]);
+      // Not queueIndex: it is the player's own index, here the stale one.
+      expect(handler.mediaItem.value?.id, 'song-2');
+      expect(handler.snapshot.currentSongId, 'song-2');
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.buffering,
+      );
     });
 
     test('the finished next song is a file; Next plays it with no rebuild '

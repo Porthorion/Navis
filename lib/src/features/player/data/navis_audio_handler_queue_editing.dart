@@ -1168,11 +1168,17 @@ extension _NavisQueueEditing on NavisAudioHandler {
       _anchorPlayingRow((row) => _rowAfterMove(row, dropAt, null));
     }
     final removed = _queueItems.removeAt(dropAt);
-    await _timedQueueEdit(
-      'remove queue item',
-      (player) => player.removeAudioSourceAt(dropAt),
-      songId: removed.id,
-    );
+    _rowSwapInFlight = true;
+    try {
+      await _timedQueueEdit(
+        'remove queue item',
+        (player) => player.removeAudioSourceAt(dropAt),
+        songId: removed.id,
+      );
+    } finally {
+      _rowSwapInFlight = false;
+    }
+    _releaseSwapPin();
     if (deckInSync && !becameCurrent) {
       final mirrored = await _mirrorInsertOnDeck(
         deck,
