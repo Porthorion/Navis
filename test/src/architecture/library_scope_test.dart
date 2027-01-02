@@ -253,6 +253,7 @@ const _reasons = <String, String>{
   'ServerDao.clearServer': 'step6',
   'SongIdentityDao._hasSomethingToLose': 'byId',
   'SongIdentityDao._identityTable': 'byId',
+  'SongIdentityDao._liveSongIds': 'byId',
   'SongIdentityDao._plainReferences': 'byId',
   'SongIdentityDao.garbageCollectUnreferencedProvisionalMetadata': 'global',
   'SongIdentityDao.getExternalProvisionalSongs': 'byId',
