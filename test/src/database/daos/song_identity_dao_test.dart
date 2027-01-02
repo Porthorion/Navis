@@ -2381,6 +2381,17 @@ void main() {
       expect(await storedRows(), {'b': 'a'});
     }, skip: !sqliteAvailable);
 
+    test('a plain rename back leaves older rows as they are', () async {
+      await song('z');
+      await song('a');
+      await rename('z', 'a');
+      await song('b');
+      await rename('a', 'b');
+      await song('a');
+      await rename('b', 'a');
+      expect(await storedRows(), {'z': 'a', 'b': 'a'});
+    }, skip: !sqliteAvailable);
+
     test('an id given to another song leaves older renames of it', () async {
       await song('a');
       await song('b');
@@ -2401,7 +2412,7 @@ void main() {
       await rename('b', 'c');
       await song('b');
       await rename('c', 'b');
-      expect(await aliases(), {'a': 'c', 'c': 'b'});
+      expect(await aliases(), {'a': 'b', 'c': 'b'});
       expect(await database.songIdentityDao.resolveCanonicalId('a'), 'b');
     }, skip: !sqliteAvailable);
 

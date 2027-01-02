@@ -1094,19 +1094,23 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       if (kind == _IdentityKind.song) {
         final own = await _songAliases(oldId: canonicalId).getSingleOrNull();
         if (own != null) {
-          // ponytail: no index on new_id, so a scan of the aliases for each
-          // id that comes back. Index it if a large rename back is slow.
-          await (update(entityIdentityAliasTable)..where(
-                (row) =>
-                    row.entityType.equals(kind.name) &
-                    row.newId.equals(canonicalId) &
-                    row.oldId.isNotIn([oldId, own.canonicalSongId]),
-              ))
-              .write(
-                EntityIdentityAliasTableCompanion(
-                  newId: Value(own.canonicalSongId),
-                ),
-              );
+          // A plain rename back (A to B, B to A) needs no update: rows that
+          // meant A already name it.
+          if (own.canonicalSongId != oldId) {
+            // ponytail: no index on new_id, so a scan of the aliases for each
+            // reused id. Index it if that is ever many in one sync.
+            await (update(entityIdentityAliasTable)..where(
+                  (row) =>
+                      row.entityType.equals(kind.name) &
+                      row.newId.equals(canonicalId) &
+                      row.oldId.isNotIn([oldId, own.canonicalSongId]),
+                ))
+                .write(
+                  EntityIdentityAliasTableCompanion(
+                    newId: Value(own.canonicalSongId),
+                  ),
+                );
+          }
           await (delete(entityIdentityAliasTable)..where(
                 (row) =>
                     row.entityType.equals(kind.name) &
