@@ -754,12 +754,3 @@ when a new native player is active, or after dispose.
 `concatenatingRemoveRange` in `AudioPlayer.m` compared rows of the old list with `_index` while the same loop lowered it.
 With more than about half of the rows before the playing song removed in one call (the trim of a long queue does that)
 it stopped too early, and another song started. It now compares with the index from before the removal.
-
-### A playlist edit returns once its index event has arrived (#1898)
-media_kit sends the index event of an edit before it answers, but the event has to pass async streams before
-`currentIndex` reads it. An edit awaited by the app therefore returned with the old index over the new list, and a jump
-on desktop wrote a song never heard into the history. `add`/`insert` (`_insert`), `removeAt`, `removeRange`, `move` and
-`clear` now wait one event-loop turn (`_letEditEventArrive`) after `_sequenceEditsInFlight` is lowered. The wait comes
-after it on purpose: an event handled while the counter is up keeps the old song where the index did not change, so the
-next song would start with the old position and length. For the same reason the adapter must not wait at the end of
-`_editPlaylist`.

@@ -386,13 +386,6 @@ class AudioPlayer {
   IndexedAudioSource? _lastEventSource;
   int? _lastEventIndex;
 
-  // Navis (#1898): a backend may send an edit's index event before it answers,
-  // and it still has to pass async streams to reach [currentIndex]. An edit
-  // therefore returns one event-loop turn later. Only after
-  // [_sequenceEditsInFlight] is lowered: an event that arrives while it is up
-  // keeps the old song where the index did not change.
-  Future<void> _letEditEventArrive() => Future<void>.delayed(Duration.zero);
-
   /// Navis: the item [event] plays. play(), pause() and setSpeed() repeat the
   /// old index over the list an edit has already changed; unless the edit
   /// removed it, that index still means the old item.
@@ -3466,7 +3459,6 @@ class ConcatenatingAudioSource extends AudioSource {
     } finally {
       player._sequenceEditsInFlight--;
     }
-    await player._letEditEventArrive();
   }
 
   /// Dynamically removes an [AudioSource] at [index] after this
@@ -3492,7 +3484,6 @@ class ConcatenatingAudioSource extends AudioSource {
         } finally {
           player._sequenceEditsInFlight--;
         }
-        await player._letEditEventArrive();
       }
     });
   }
@@ -3521,7 +3512,6 @@ class ConcatenatingAudioSource extends AudioSource {
         } finally {
           player._sequenceEditsInFlight--;
         }
-        await player._letEditEventArrive();
       }
     });
   }
@@ -3548,7 +3538,6 @@ class ConcatenatingAudioSource extends AudioSource {
         } finally {
           player._sequenceEditsInFlight--;
         }
-        await player._letEditEventArrive();
       }
     });
   }
@@ -3577,7 +3566,6 @@ class ConcatenatingAudioSource extends AudioSource {
         } finally {
           player._sequenceEditsInFlight--;
         }
-        await player._letEditEventArrive();
       }
     });
   }
