@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Rating an album on a phone now opens a small window, so the stars no longer run past the edge of the screen.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'If Navis is closed during Reset Caches & Rebuild, it finishes the rebuild the next time it opens.',
         type: ChangelogEntryType.fix,
       ),

@@ -1,11 +1,14 @@
 import 'dart:ui' show Tristate;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/library/presentation/library_browse_models.dart';
 import 'package:navis/src/common_widgets/album_download_badge.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
@@ -126,7 +129,15 @@ void main() {
     double railInset = 0,
     Set<String> downloaded = const <String>{},
     AlbumTileDownloadState? albumDownload,
+    AppNoticeController? notices,
+    bool secondaryClicks = false,
   }) async {
+    final page = Row(
+      children: <Widget>[
+        SizedBox(width: railInset),
+        const Expanded(child: AlbumDetailScreen(albumId: 'album-1')),
+      ],
+    );
     setAdaptiveTestViewport(tester, size);
     await tester.pumpWidget(
       ProviderScope(
@@ -158,17 +169,21 @@ void main() {
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(textScale)),
-            child: child!,
+            child: notices == null
+                ? child!
+                : AppNoticeScope(notifier: notices, child: child!),
           ),
           // The shell's rail narrows the page without changing the window.
           home: AdaptiveContextScope(
             adaptiveContext: context,
-            child: Row(
-              children: <Widget>[
-                SizedBox(width: railInset),
-                const Expanded(child: AlbumDetailScreen(albumId: 'album-1')),
-              ],
-            ),
+            child: secondaryClicks
+                ? AdaptiveInputPolicyScope(
+                    policy: resolveAdaptiveInputPolicy(
+                      adaptiveContext: context,
+                    ),
+                    child: page,
+                  )
+                : page,
           ),
         ),
       ),
@@ -567,6 +582,298 @@ void main() {
     }
   });
 
+  // #1852: on a portrait phone Rate opens a dialog; expanding in the row ran
+  // past the screen edge.
+  group('phone album rating', () {
+    final rate = find.byTooltip('Rating');
+    final dialog = find.byType(AlertDialog);
+    Finder star(int i) => find.descendant(
+      of: dialog,
+      matching: find.bySemanticsLabel(RegExp('^Rate $i star')),
+    );
+
+    Future<void> seed(int? rating) async {
+      await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
+        // No artist row in this database, so no foreign key to it.
+        _album().album.toCompanion(true).copyWith(artistId: const Value(null)),
+      ]);
+      await database.libraryDao.setEntityRating('album', 'album-1', rating);
+    }
+
+    Future<int?> stored() async =>
+        (await database.select(database.albumsTable).getSingle()).userRating;
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      // Long enough for a page transition to leave the old page offstage.
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    Future<void> open(WidgetTester tester) async {
+      await tester.tap(rate);
+      await settle(tester);
+    }
+
+    for (final width in const <double>[320, 360, 390, 430]) {
+      for (final scale in const <double>[1, 1.3, 2]) {
+        testWidgets('$width at text scale $scale: dialog, nothing past edge', (
+          tester,
+        ) async {
+          await seed(3);
+          await pump(
+            tester,
+            size: Size(width, 844),
+            context: _phone,
+            textScale: scale,
+          );
+          await tester.pump();
+          for (final button in <Finder>[
+            rate,
+            find.byTooltip('Show menu').first,
+          ]) {
+            expect(tester.getRect(button).right, lessThanOrEqualTo(width));
+          }
+          await open(tester);
+          expect(dialog, findsOneWidget);
+          for (var i = 1; i <= 5; i++) {
+            expect(tester.getRect(star(i)).right, lessThanOrEqualTo(width));
+          }
+          expect(tester.takeException(), isNull);
+          await dispose(tester);
+        });
+      }
+    }
+
+    testWidgets('320: icon-only, 48 px, name and rating announced', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await seed(3);
+      await pump(tester, size: const Size(320, 844), context: _phone);
+      await tester.pump();
+      expect(find.text('3/5'), findsNothing);
+      // The tap target, which is larger than the drawn button.
+      final target = tester.getSize(
+        find.ancestor(of: rate, matching: find.byType(IconButton)),
+      );
+      expect(target.width, greaterThanOrEqualTo(48));
+      expect(target.height, greaterThanOrEqualTo(48));
+      final data = tester
+          .getSemantics(find.byIcon(Icons.star_rounded).first)
+          .getSemanticsData();
+      expect(data.label, 'Rating');
+      expect(data.value, '3/5');
+      handle.dispose();
+      await dispose(tester);
+    });
+
+    testWidgets('a choice saves and closes; the same star clears', (
+      tester,
+    ) async {
+      await seed(null);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      await open(tester);
+      await tester.tap(star(4));
+      await settle(tester);
+      expect(dialog, findsNothing);
+      expect(await stored(), 4);
+      expect(find.text('4/5'), findsOneWidget);
+
+      await open(tester);
+      await tester.tap(star(4));
+      await settle(tester);
+      expect(await stored(), isNull);
+      await dispose(tester);
+    });
+
+    testWidgets('Cancel and back leave the rating alone', (tester) async {
+      await seed(2);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      await open(tester);
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(dialog, findsNothing);
+
+      await open(tester);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(dialog, findsNothing);
+      expect(find.byType(AlbumDetailScreen), findsOneWidget);
+      expect(await stored(), 2);
+      await dispose(tester);
+    });
+
+    testWidgets('a double tap neither pops the page nor clears', (
+      tester,
+    ) async {
+      await seed(null);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      // The page must be poppable for a stray second pop to show.
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const AdaptiveContextScope(
+            adaptiveContext: _phone,
+            child: AlbumDetailScreen(albumId: 'album-1'),
+          ),
+        ),
+      );
+      await settle(tester);
+      await open(tester);
+      await tester.tap(star(4));
+      // The dialog is leaving, so this one lands on nothing.
+      await tester.tap(star(4), warnIfMissed: false);
+      await settle(tester);
+      expect(dialog, findsNothing);
+      expect(navigator.canPop(), isTrue);
+      expect(await stored(), 4);
+      await dispose(tester);
+    });
+
+    testWidgets('a change while the dialog is open shows in it', (
+      tester,
+    ) async {
+      await seed(1);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      await open(tester);
+      await database.libraryDao.setEntityRating('album', 'album-1', 5);
+      await settle(tester);
+      expect(
+        find.descendant(of: dialog, matching: find.byIcon(Icons.star)),
+        findsNWidgets(5),
+      );
+      await dispose(tester);
+    });
+
+    testWidgets('a choice after the page closed still saves', (tester) async {
+      await seed(null);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      final page = MaterialPageRoute<void>(
+        builder: (_) => const AdaptiveContextScope(
+          adaptiveContext: _phone,
+          child: AlbumDetailScreen(albumId: 'album-1'),
+        ),
+      );
+      navigator.push(page);
+      await settle(tester);
+      await open(tester);
+      navigator.removeRoute(page);
+      await settle(tester);
+      await tester.tap(star(3));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(dialog, findsNothing);
+      expect(await stored(), 3);
+      await dispose(tester);
+    });
+
+    for (final (label, size, context)
+        in const <(String, Size, AdaptiveContext)>[
+          ('portrait tablet', Size(600, 960), _touch),
+          ('landscape phone', Size(568, 320), _phone),
+        ]) {
+      testWidgets('$label still rates in the row', (tester) async {
+        await seed(null);
+        await pump(tester, size: size, context: context);
+        // Below the fold in a short window, so not built yet.
+        await tester.dragUntilVisible(
+          rate,
+          find.byType(CustomScrollView).first,
+          const Offset(0, -80),
+        );
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.tap(rate);
+        await settle(tester);
+        expect(dialog, findsNothing);
+        expect(find.byIcon(Icons.close), findsOneWidget);
+        await dispose(tester);
+      });
+    }
+
+    for (final (label, start, end) in const <(String, Size, Size)>[
+      ('a split screen wider than tall', Size(390, 380), Size(390, 380)),
+      ('turning with the stars open', Size(590, 380), Size(380, 590)),
+    ]) {
+      testWidgets('$label ends in a row that fits', (tester) async {
+        await seed(null);
+        await pump(tester, size: start, context: _phone);
+        await tester.dragUntilVisible(
+          rate,
+          find.byType(CustomScrollView).first,
+          const Offset(0, -80),
+        );
+        await tester.pump(const Duration(milliseconds: 600));
+        if (start != end) {
+          await tester.tap(rate);
+          await settle(tester);
+          expect(find.byIcon(Icons.close), findsOneWidget);
+          tester.view.physicalSize = end * tester.view.devicePixelRatio;
+          await settle(tester);
+        }
+        expect(find.byIcon(Icons.close), findsNothing);
+        await tester.ensureVisible(rate);
+        await settle(tester);
+        await tester.tap(rate);
+        await settle(tester);
+        expect(dialog, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await dispose(tester);
+      });
+    }
+
+    testWidgets('a rating cleared elsewhere shows cleared and can be set', (
+      tester,
+    ) async {
+      await seed(3);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      await open(tester);
+      await database.libraryDao.setEntityRating('album', 'album-1', null);
+      await settle(tester);
+      expect(
+        find.descendant(of: dialog, matching: find.byIcon(Icons.star)),
+        findsNothing,
+      );
+      await tester.tap(star(3));
+      await settle(tester);
+      expect(await stored(), 3);
+      await dispose(tester);
+    });
+
+    testWidgets('a failed save says so', (tester) async {
+      await seed(2);
+      await database.customStatement(
+        'CREATE TRIGGER no_rating BEFORE UPDATE ON albums '
+        "BEGIN SELECT RAISE(ABORT, 'no'); END",
+      );
+      final notices = AppNoticeController();
+      addTearDown(notices.dispose);
+      await pump(
+        tester,
+        size: const Size(390, 844),
+        context: _phone,
+        notices: notices,
+      );
+      await open(tester);
+      await tester.tap(star(4));
+      await settle(tester);
+      expect(dialog, findsNothing);
+      expect(notices.notice?.message, 'Could not update rating.');
+      expect(await stored(), 2);
+      await dispose(tester);
+    });
+
+    testWidgets('wide layout still rates in the row', (tester) async {
+      await seed(null);
+      await pump(tester, size: const Size(1280, 800), context: _desktop);
+      await tester.tap(rate);
+      await settle(tester);
+      expect(dialog, findsNothing);
+      expect(find.byIcon(Icons.close), findsOneWidget);
+      await dispose(tester);
+    });
+  });
+
   // N6 P2b: the song menu opens as an anchored popover on tablets, the bottom
   // sheet on phones.
   group('song menu', () {
@@ -605,6 +912,109 @@ void main() {
       await tester.longPress(find.text('Wide Track 1'));
       await tester.pump(const Duration(seconds: 1));
       expectPopover();
+      await dispose(tester);
+    });
+
+    Future<void> settleDialog(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    Future<void> openSongRating(
+      WidgetTester tester, {
+      int? rating,
+      AppNoticeController? notices,
+    }) async {
+      // The song row alone: no album row here for its foreign key.
+      await database
+          .into(database.songsTable)
+          .insert(
+            _songs.first
+                .toCompanion(true)
+                .copyWith(
+                  albumId: const Value(null),
+                  userRating: Value(rating),
+                ),
+          );
+      // The desktop context menu is the song route that opens the dialog;
+      // the tablet popover and phone sheet have inline stars.
+      await pump(
+        tester,
+        size: const Size(1280, 800),
+        context: _desktop,
+        notices: notices,
+        secondaryClicks: true,
+      );
+      await tester.tap(find.text('Wide Track 1'), buttons: kSecondaryButton);
+      await settleDialog(tester);
+      await tester.tap(find.text('Rating'));
+      await settleDialog(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      // One more frame so the stars are in the semantics tree.
+      await settleDialog(tester);
+    }
+
+    Future<int?> songRating() async =>
+        (await database.select(database.songsTable).getSingle()).userRating;
+
+    Finder star3() => find.bySemanticsLabel('Rate 3 stars');
+
+    testWidgets(
+      'desktop: Rating opens the dialog; a star saves and closes it',
+      (tester) async {
+        await openSongRating(tester);
+        await tester.tap(star3());
+        // The dialog is leaving, so this one lands on nothing.
+        await tester.tap(star3(), warnIfMissed: false);
+        await settleDialog(tester);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(AlbumDetailScreen), findsOneWidget);
+        expect(await songRating(), 3);
+        await dispose(tester);
+      },
+    );
+
+    testWidgets('song rating: Cancel keeps it', (tester) async {
+      await openSongRating(tester, rating: 2);
+      await tester.tap(find.text('Cancel'));
+      await settleDialog(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(await songRating(), 2);
+      await dispose(tester);
+    });
+
+    testWidgets('song rating cleared elsewhere can be set again', (
+      tester,
+    ) async {
+      await openSongRating(tester, rating: 3);
+      await database.libraryDao.setEntityRating('song', 'song-1', null);
+      await settleDialog(tester);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byIcon(Icons.star),
+        ),
+        findsNothing,
+      );
+      await tester.tap(star3());
+      await settleDialog(tester);
+      expect(await songRating(), 3);
+      await dispose(tester);
+    });
+
+    testWidgets('a failed song rating says so', (tester) async {
+      await database.customStatement(
+        'CREATE TRIGGER no_rating BEFORE UPDATE ON songs '
+        "BEGIN SELECT RAISE(ABORT, 'no'); END",
+      );
+      final notices = AppNoticeController();
+      addTearDown(notices.dispose);
+      await openSongRating(tester, rating: 2, notices: notices);
+      await tester.tap(star3());
+      await settleDialog(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(notices.notice?.message, 'Could not update rating.');
+      expect(await songRating(), 2);
       await dispose(tester);
     });
 
