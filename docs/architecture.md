@@ -1918,7 +1918,8 @@ target-selection rules.
     `controlEdge` supplies an accent hairline at 25% opacity in
     Light, otherwise null. Plain icons retain readable scheme ink.
     The shared builder themes Slider (white track/thumb, inset 2 dp accent
-    ring, Highest inactive track), Switch, NavigationBar, FilledButton,
+    ring, Highest inactive track), Switch (the on knob is white where that has
+    3:1 on the track, else `onPrimary`), NavigationBar, FilledButton,
     selected SegmentedButton/Chip and FAB colours. Flutter's one
     FilledButtonTheme cannot distinguish solid and tonal constructors:
     the UI must route tonal buttons through the tonal API explicitly.
