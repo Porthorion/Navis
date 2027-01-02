@@ -957,6 +957,27 @@ void main() {
     expect(readable.existsSync(), isTrue);
   }, skip: !sqliteAvailable);
 
+  test('a stored rename of the id played does not hide it', () async {
+    await database.customStatement(
+      'INSERT INTO entity_identity_aliases (entity_type, old_id, new_id, '
+      "match_reason, matched_at) VALUES ('song', 'server-song', 'zzz', 'x', 0)",
+    );
+    final played = audio('played.audio');
+    await putCache('remote-song', played.path, type: CacheType.rolling);
+    await putCache(
+      'server-song',
+      audio('d.audio').path,
+      type: CacheType.permanent,
+    );
+    await database.songIdentityDao.remapSongIdentity(
+      oldSongId: 'remote-song',
+      canonicalSongId: 'server-song',
+      matchReason: 'recordingMbid',
+      playingSongId: 'server-song',
+    );
+    expect(played.existsSync(), isTrue);
+  }, skip: !sqliteAvailable);
+
   test('the playing new id keeps no unfinished download', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     const paths = MethodChannel('plugins.flutter.io/path_provider');
