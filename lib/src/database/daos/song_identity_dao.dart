@@ -337,9 +337,8 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   /// references survived) so a later server scan that re-issues their content
   /// under a new ID can still relink them.
   /// [leaveWaitingDownloads] drops rows that wait for the rebuild after a reset
-  /// and own a finished download. For a caller that sees one album or playlist:
-  /// a copy there would claim the row before the row's own id was seen, and the
-  /// losing download file is deleted (#1833).
+  /// and own a finished download. Such a row is not matched to another song
+  /// until a sync that did not see it has set it aside (#1833).
   Future<List<SongsTableData>> getProvisionalSongs({
     required int? serverId,
     bool leaveWaitingDownloads = false,

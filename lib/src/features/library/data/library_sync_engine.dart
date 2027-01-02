@@ -4242,55 +4242,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     return listed;
   }
 
-  /// Ids of the downloads waiting since a library reset whose song this run
-  /// neither staged nor can call gone. `unlisted` are those only missing from
-  /// the artist pages, as every old album id is once the server changed them.
-  Future<({Set<String> held, Set<String> unlisted})> _unseenWaitingDownloads(
-    List<SongsTableData> provisionalSongs, {
-    required int serverId,
-    required int generation,
-    required Set<String>? artistPageAlbumIds,
-    required _SyncRunMetrics metrics,
-  }) async {
-    const none = (held: <String>{}, unlisted: <String>{});
-    if (provisionalSongs.isEmpty) return none;
-    final free = {
-      for (final song in await _database.songIdentityDao.getProvisionalSongs(
-        serverId: serverId,
-        leaveWaitingDownloads: true,
-      ))
-        song.id,
-    };
-    final waiting = [
-      for (final song in provisionalSongs)
-        if (!free.contains(song.id)) song,
-    ];
-    if (waiting.isEmpty) return none;
-    final staged = await _database.librarySyncCandidateDao.getSongIds(
-      serverId: serverId,
-      generation: generation,
-    );
-    final unread = (await _database.librarySyncCandidateDao.getPendingAlbumIds(
-      serverId: serverId,
-      generation: generation,
-    )).toSet();
-    final held = <String>{};
-    final unlisted = <String>{};
-    for (final song in waiting) {
-      if (staged.contains(song.id)) continue;
-      if (unread.contains(song.albumId) ||
-          // A believed short answer does not free a download.
-          metrics.believedShortAlbumIds.contains(song.albumId) ||
-          metrics.listedSongIds.contains(song.id)) {
-        held.add(song.id);
-      } else if (artistPageAlbumIds != null &&
-          !artistPageAlbumIds.contains(song.albumId)) {
-        unlisted.add(song.id);
-      }
-    }
-    return (held: held, unlisted: unlisted);
-  }
-
   /// Leaves the candidate collecting (or held) and logs why promotion waits.
   Future<void> _deferPromotion({
     required int serverId,
@@ -4554,31 +4505,21 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final deferredCacheFiles = <String>[];
     final provisionalSongs = await _database.songIdentityDao
         .getProvisionalSongs(serverId: serverId);
-    // A copy would take a waiting download whose own song this run did not
-    // see, so a [held] row is not offered to the session and an [unlisted] one
-    // only to its own album name (#1833). Both stay in [provisionalSongs],
-    // which keeps the late pass off them.
-    final unseen = await _unseenWaitingDownloads(
-      provisionalSongs,
+    // A download waiting since a library reset is not matched to another song.
+    // The upsert revives it under its own id; otherwise it is set aside below,
+    // and the next sync matches it like any song that is gone (#1833).
+    final matchable = await _database.songIdentityDao.getProvisionalSongs(
       serverId: serverId,
-      generation: generation,
-      artistPageAlbumIds: artistPageAlbumIds,
-      metrics: metrics,
+      leaveWaitingDownloads: true,
     );
-    final identitySession = provisionalSongs.isEmpty
+    final identitySession = matchable.isEmpty
         ? null
         : SongIdentityReconciler(
             _database.songIdentityDao,
             onBeforeRemap: onBeforeSongIdentityRemap,
             readActiveSongId: readActiveSongId,
             deferredFileDeletions: deferredCacheFiles,
-          ).startSession(
-            provisionalSongs: [
-              for (final song in provisionalSongs)
-                if (!unseen.held.contains(song.id)) song,
-            ],
-            sameAlbumOnlyIds: unseen.unlisted,
-          );
+          ).startSession(provisionalSongs: matchable);
     final analysis = await LibraryCatalogDiffAnalyzer(
       _database,
       readActivePlayback: () =>
@@ -7736,6 +7677,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           deferredFileDeletions: metrics.identityDeletions,
         ).startSession(
           // One batch does not show every copy: the full sync links these.
+          downloadMerge: DownloadMerge.never,
           provisionalSongs: await _database.songIdentityDao.getProvisionalSongs(
             serverId: metrics.serverId,
             leaveWaitingDownloads: true,

@@ -86,6 +86,10 @@ class SongIdentityReconciliationSummary {
   final List<SongIdentityAmbiguous> ambiguousCases;
 }
 
+/// Whether two songs that both own a finished download may be merged, which
+/// deletes one of the two files (#1833).
+enum DownloadMerge { never, sameAlbumName, always }
+
 class SongIdentityReconciler {
   const new(
     this._identityDao, {
@@ -142,7 +146,7 @@ class SongIdentityReconciler {
     // An external copy is named after its remote release: it still merges.
     final session = startSession(
       provisionalSongs: copies,
-      keepDownloadsApart: false,
+      downloadMerge: DownloadMerge.always,
     );
     await session.reconcile(candidates);
     await session.finalize();
@@ -167,7 +171,7 @@ class SongIdentityReconciler {
         final single = startSession(
           provisionalSongs: remaining,
           allowSingleCopy: true,
-          keepDownloadsApart: false,
+          downloadMerge: DownloadMerge.always,
         );
         await single.reconcile(singleCandidates);
         await single.finalize();
@@ -195,16 +199,14 @@ class SongIdentityReconciler {
   SongIdentityReconciliationSession startSession({
     required List<SongsTableData> provisionalSongs,
     bool allowSingleCopy = false,
-    bool keepDownloadsApart = true,
-    Set<String> sameAlbumOnlyIds = const <String>{},
+    DownloadMerge downloadMerge = DownloadMerge.sameAlbumName,
   }) => SongIdentityReconciliationSession._(
     this,
-    keepDownloadsApart,
+    downloadMerge,
     _ProvisionalIdentityIndex(
       this,
       provisionalSongs,
       allowSingleCopy: allowSingleCopy,
-      sameAlbumOnlyIds: sameAlbumOnlyIds,
     ),
   );
 
@@ -260,14 +262,12 @@ class SongIdentityReconciler {
 /// ambiguous for every claimant regardless of page arrival order, instead of
 /// silently honoring whichever row streamed first.
 class SongIdentityReconciliationSession {
-  new _(this._reconciler, this._keepDownloadsApart, this._index);
+  new _(this._reconciler, this._downloadMerge, this._index);
 
   final SongIdentityReconciler _reconciler;
   final _ProvisionalIdentityIndex _index;
 
-  /// Merging deletes one of two download files, so rows of differently named
-  /// albums that both own one stay two songs (#1833).
-  final bool _keepDownloadsApart;
+  final DownloadMerge _downloadMerge;
   final List<SongIdentityAlias> _aliases = <SongIdentityAlias>[];
   final List<SongIdentityAmbiguous> _ambiguousCases = <SongIdentityAmbiguous>[];
   final List<_ClaimDecision> _claims = <_ClaimDecision>[];
@@ -292,16 +292,6 @@ class SongIdentityReconciliationSession {
       final result = _index.match(canonicalSong);
       switch (result) {
         case SongIdentityMatched():
-          // Never merge two downloads into a row we only could not see.
-          final id = result.provisionalSong.id;
-          if (result.reason != SongIdentityMatchReason.sameId &&
-              _index.sameAlbumOnlyIds.contains(id) &&
-              await _reconciler._identityDao.bothDownloaded(
-                id,
-                canonicalSong.id,
-              )) {
-            break;
-          }
           _claims.add(
             _ClaimDecision(
               canonical: canonicalSong,
@@ -373,8 +363,12 @@ class SongIdentityReconciliationSession {
     } else {
       final oldSongId = decision.provisional.id;
       // Left as an unmatched row: no review entry, nothing counted.
-      if (_keepDownloadsApart &&
-          !_reconciler._sameAlbumName(canonicalSong, decision.provisional) &&
+      if (_downloadMerge != DownloadMerge.always &&
+          (_downloadMerge == DownloadMerge.never ||
+              !_reconciler._sameAlbumName(
+                canonicalSong,
+                decision.provisional,
+              )) &&
           await _reconciler._identityDao.bothDownloaded(
             oldSongId,
             canonicalSong.id,
@@ -431,7 +425,6 @@ class _ProvisionalIdentityIndex {
     this._reconciler,
     Iterable<SongsTableData> songs, {
     this.allowSingleCopy = false,
-    this.sameAlbumOnlyIds = const <String>{},
   }) {
     for (final song in songs) {
       _remaining[song.id] = song;
@@ -453,8 +446,6 @@ class _ProvisionalIdentityIndex {
   final SongIdentityReconciler _reconciler;
   final bool allowSingleCopy;
 
-  /// Rows that only a song of the same album name, or their own id, may claim.
-  final Set<String> sameAlbumOnlyIds;
   final Map<String, SongsTableData> _remaining = <String, SongsTableData>{};
   final Map<String, List<SongsTableData>> _byMbid =
       <String, List<SongsTableData>>{};
@@ -583,8 +574,6 @@ class _ProvisionalIdentityIndex {
         .where(
           (song) =>
               _remaining.containsKey(song.id) &&
-              (!sameAlbumOnlyIds.contains(song.id) ||
-                  _reconciler._sameAlbumName(canonical, song)) &&
               (owner == null ||
                   song.serverId == null ||
                   song.serverId == owner),

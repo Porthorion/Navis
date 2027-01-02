@@ -239,6 +239,16 @@ void downloadRelinkTests() {
   ];
   Future<void> reset() => database.libraryDao.clearLibraryData();
 
+  /// The first sync after an id change only sets the old row aside, with or
+  /// without a reset: its file, row and Downloads entry are all still there.
+  Future<void> setAsideSync(File file, [String id = 'p']) async {
+    await sync();
+    expect((await downloads())[id], file.path);
+    expect(file.existsSync(), isTrue);
+    expect(await songIds(), contains(id));
+    expect(await aliases(), isEmpty);
+  }
+
   for (final resetFirst in [false, true]) {
     for (final liked in [false, true]) {
       test('a downloaded song follows its new id, reset=$resetFirst, '
@@ -248,9 +258,8 @@ void downloadRelinkTests() {
         final file = await download('p');
         serve([_song('n1', liked: liked)]);
         if (resetFirst) await reset();
+        await setAsideSync(file);
         await sync();
-        // Without a reset the link comes one sync late, as for any song.
-        if (!resetFirst) await sync();
 
         expect(await downloads(), {'n1': file.path});
         expect(file.existsSync(), isTrue);
@@ -267,6 +276,7 @@ void downloadRelinkTests() {
       final second = await download('p2');
       serve([_song('n1')]);
       if (resetFirst) await reset();
+      await sync();
       await sync();
 
       expect(await aliases(), isEmpty);
@@ -285,8 +295,8 @@ void downloadRelinkTests() {
         final own = await download('n1', onDisk: newOnDisk);
         serve([_song('n1')]);
         if (resetFirst) await reset();
+        await setAsideSync(old);
         await sync();
-        if (!resetFirst) await sync();
 
         final rows = await downloads();
         expect(rows.keys, ['n1']);
@@ -469,6 +479,7 @@ void downloadRelinkTests() {
         await open(entry, renamed);
         expect(await downloads(), {'p': file.path});
         expect(await songIds(), ['n1', 'p']);
+        await setAsideSync(file);
         await sync();
 
         expect(await downloads(), {'n1': file.path});
@@ -488,9 +499,23 @@ void downloadRelinkTests() {
     final file = await download('p');
     serve([_song('n1', mbid: 'm')]);
     await reset();
+    await setAsideSync(file);
     await sync();
 
     expect(await downloads(), {'n1': file.path});
+    final row = await database.libraryDao.getSongById('n1');
+    expect(row?.starred, isNotNull);
+  }, skip: !sqliteAvailable);
+
+  test('a liked song without a download follows its new id at the first sync '
+      'after a reset', () async {
+    serve([_song('p', mbid: 'm', liked: true)]);
+    await sync();
+    serve([_song('n1', mbid: 'm')]);
+    await reset();
+    await sync();
+
+    expect(await songIds(), ['n1']);
     final row = await database.libraryDao.getSongById('n1');
     expect(row?.starred, isNotNull);
   }, skip: !sqliteAvailable);
@@ -525,23 +550,21 @@ void downloadRelinkTests() {
     skip: !sqliteAvailable,
   );
 
-  // As for an unchanged or a liked song: the row follows the song, and the
-  // download integrity pass deals with the missing file.
-  test(
-    'a download whose file is gone follows a new id after a reset',
-    () async {
+  for (final resetFirst in [false, true]) {
+    test('a download whose file is gone goes with its old id, '
+        'reset=$resetFirst', () async {
       serve([_song('p')]);
       await sync();
-      final file = await download('p', onDisk: false);
+      await download('p', onDisk: false);
       serve([_song('n1')]);
-      await reset();
+      if (resetFirst) await reset();
+      await sync();
       await sync();
 
       expect(await songIds(), ['n1']);
-      expect(await downloads(), {'n1': file.path});
-    },
-    skip: !sqliteAvailable,
-  );
+      expect(await downloads(), isEmpty);
+    }, skip: !sqliteAvailable);
+  }
 
   // A download's file is never deleted, and a download never moves, because
   // one run did not see its song. p has a copy c on a compilation.
@@ -570,6 +593,7 @@ void downloadRelinkTests() {
 
   final bad = <String, (bool, void Function())>{
     'no reset, p omitted': (false, () => serveHeaders([c, ...rest])),
+    'reset, p omitted': (true, () => serveHeaders([c, ...rest])),
     'reset, album timeout': (
       true,
       () => api.albumErrors['album'] = TimeoutException('t'),
@@ -615,8 +639,11 @@ void downloadRelinkTests() {
       (true, false, 2),
       (false, false, 2),
     ]) {
-      // Two omissions without a reset are a removal, as on dev (below).
-      if (!resetFirst && times == 2) continue;
+      // Two omissions are a removal, with or without a reset (below).
+      if (times == 2 &&
+          (!resetFirst || const ['reset, p omitted'].contains(name))) {
+        continue;
+      }
       test('$name, $times time(s), copy downloaded=$copyDownloaded, '
           'liked=$liked: the downloads stay', () async {
         final original = p.copyWith(starred: liked ? DateTime.utc(2026) : null);
@@ -674,27 +701,30 @@ void downloadRelinkTests() {
     }
   }
 
-  // Dev parity: the second omission is a removal, and the copy takes over a
-  // download it does not have itself. The file stays.
-  for (final copyDownloaded in [true, false]) {
-    test('no reset, p omitted twice, copy downloaded=$copyDownloaded: no file '
-        'is deleted', () async {
-      serve([p, c, ...rest]);
-      await sync();
-      final files = [await download('p')];
-      if (copyDownloaded) files.add(await download('c'));
-      serve([c, ...rest]);
-      await sync();
-      await sync();
-      serve([p, c, ...rest]);
-      await sync();
+  // The second omission is a removal, and the copy takes over a download it
+  // does not have itself. The file stays. A reset changes nothing here.
+  for (final resetFirst in [false, true]) {
+    for (final copyDownloaded in [true, false]) {
+      test('p omitted twice, reset=$resetFirst, copy '
+          'downloaded=$copyDownloaded: no file is deleted', () async {
+        serve([p, c, ...rest]);
+        await sync();
+        final files = [await download('p')];
+        if (copyDownloaded) files.add(await download('c'));
+        serve([c, ...rest]);
+        if (resetFirst) await reset();
+        await setAsideSync(files.first);
+        await sync();
+        serve([p, c, ...rest]);
+        await sync();
 
-      expect(files.every((file) => file.existsSync()), isTrue);
-      expect(
-        (await downloads()).keys,
-        unorderedEquals(copyDownloaded ? ['p', 'c'] : ['c']),
-      );
-    }, skip: !sqliteAvailable);
+        expect(files.every((file) => file.existsSync()), isTrue);
+        expect(
+          (await downloads()).keys,
+          unorderedEquals(copyDownloaded ? ['p', 'c'] : ['c']),
+        );
+      }, skip: !sqliteAvailable);
+    }
   }
 
   for (final (name, albumName, newDownloaded) in [
@@ -702,7 +732,7 @@ void downloadRelinkTests() {
     ('same album name, new id downloaded', 'Name album', true),
     ('renamed album', 'Renamed', false),
   ]) {
-    test('new song and album ids after a reset, $name: linked at the first '
+    test('new song and album ids after a reset, $name: linked at the second '
         'sync', () async {
       serve([p]);
       await sync();
@@ -710,6 +740,7 @@ void downloadRelinkTests() {
       final own = newDownloaded ? await download('n1') : null;
       serve([_song('n1', album: 'a2', albumName: albumName, mbid: 'm')]);
       await reset();
+      await setAsideSync(old);
       await sync();
 
       expect(await songIds(), ['n1']);
@@ -727,56 +758,20 @@ void downloadRelinkTests() {
   }
 
   // The old album id is never listed again once the server changed its ids.
-  final n1 = _song('n1', album: 'a2', albumName: 'Name album', mbid: 'm');
-  for (final liked in [false, true]) {
-    test('new song and album ids, artist pages, liked=$liked: linked at the '
-        'first sync', () async {
-      final star = liked ? DateTime.utc(2026) : null;
-      serve([p.copyWith(starred: star)]);
-      await sync();
-      final file = await download('p');
-      // The server did not move the star: only the link can keep the like.
-      serve([n1]);
-      artistPages(['a2']);
-      await reset();
-      await sync();
-
-      expect(await songIds(), ['n1']);
-      expect(await downloads(), {'n1': file.path});
-      expect(file.existsSync(), isTrue);
-      final row = (await database.libraryDao.getSongById('n1'))!;
-      expect(row.starred, liked ? isNotNull : isNull);
-    }, skip: !sqliteAvailable);
-  }
-
-  test('new ids, artist pages: a copy on another album does not get the '
-      'download', () async {
+  test('new song and album ids after a reset, artist pages: the download goes '
+      'on waiting, file and Downloads entry kept', () async {
     serve([p]);
     await sync();
     final file = await download('p');
-    serve([n1, c]);
-    artistPages(['a2', 'comp']);
+    serve([_song('n1', album: 'a2', albumName: 'Name album', mbid: 'm')]);
+    artistPages(['a2']);
     await reset();
-    await sync();
+    await setAsideSync(file);
+    await setAsideSync(file);
 
-    expect(await downloads(), {'n1': file.path});
-    expect(await entries(), isEmpty);
-  }, skip: !sqliteAvailable);
-
-  test('new ids, artist pages: two downloads of one recording each follow '
-      'their album name', () async {
-    serve([p, c]);
-    await sync();
-    final first = await download('p');
-    final second = await download('c');
-    serve([n1, _song('n2', album: 'comp2', albumName: 'Name comp', mbid: 'm')]);
-    artistPages(['a2', 'comp2']);
-    await reset();
-    await sync();
-
-    expect(await downloads(), {'n1': first.path, 'n2': second.path});
-    expect(first.existsSync() && second.existsSync(), isTrue);
-    expect(await entries(), isEmpty);
+    final row = (await database.libraryDao.getSongById('p'))!;
+    expect(row.catalogAvailability, CatalogAvailability.pendingRebuild.name);
+    expect(row.serverDeletedAt, isNull);
   }, skip: !sqliteAvailable);
 
   test('artist pages omit the album, an edition of the same name is listed, '
@@ -797,6 +792,89 @@ void downloadRelinkTests() {
     expect(first.existsSync() && second.existsSync(), isTrue);
     expect(await aliases(), isEmpty);
   }, skip: !sqliteAvailable);
+
+  test('two downloads, same album name, one omission after a reset', () async {
+    final e = _song('e', album: 'edition', albumName: 'Name album', mbid: 'm');
+    serve([p, e, ...rest]);
+    await sync();
+    final first = await download('p');
+    await download('e');
+    await reset();
+    await open('playlist', e);
+    serve([e, ...rest]);
+    await sync();
+    expect(first.existsSync(), isTrue);
+
+    serve([p, e, ...rest]);
+    await sync();
+    expect((await downloads()).keys, unorderedEquals(['p', 'e']));
+    expect(await aliases(), isEmpty);
+  }, skip: !sqliteAvailable);
+
+  test('a playlist opened after one omission does not delete a download of a '
+      'same-named edition', () async {
+    final e = _song('e', album: 'edition', albumName: 'Name album', mbid: 'm');
+    serve([p, e, ...rest]);
+    await sync();
+    final first = await download('p');
+    final second = await download('e');
+    await reset();
+    serve([e, ...rest]);
+    await sync();
+    await open('playlist', e);
+
+    expect(first.existsSync() && second.existsSync(), isTrue);
+    expect(await downloads(), {'p': first.path, 'e': second.path});
+  }, skip: !sqliteAvailable);
+
+  test(
+    'an album like stays when one list omits the album after a reset',
+    () async {
+      final e = _song(
+        'e',
+        album: 'edition',
+        albumName: 'Name album',
+        mbid: 'm',
+      );
+      final fill = rest.skip(1).toList(); // not q, which is on album A
+      serve([p, e, ...fill]);
+      final a = api.albumDetails['album']!.copyWith(
+        starred: DateTime.utc(2026),
+        userRating: 4,
+      );
+      api.albumDetails['album'] = a;
+      api.fastPathPages[0] = [
+        for (final x in api.fastPathPages[0]!) x.id == 'album' ? a : x,
+      ];
+      api.starredContent = StarredContent(albums: [a]);
+      final listed = [...api.fastPathPages[0]!];
+      await sync();
+      await download('p');
+      await reset();
+      api.fastPathPages[0] = [
+        for (final x in api.fastPathPages[0]!)
+          if (x.id != 'album') x,
+      ];
+      await sync();
+      expect(await database.starSyncDao.getPendingActions(), isEmpty);
+      expect(
+        (await database.libraryDao.getAlbumById('edition'))!.starred,
+        isNull,
+      );
+
+      api.fastPathPages[0] = listed;
+      await sync();
+      final liked = (await database.libraryDao.getAlbumById('album'))!;
+      expect(liked.starred, isNotNull);
+      expect(liked.userRating, 4);
+      expect(
+        (await database.libraryDao.getAlbumById('edition'))!.starred,
+        isNull,
+      );
+      expect(await database.starSyncDao.getPendingActions(), isEmpty);
+    },
+    skip: !sqliteAvailable,
+  );
 
   test('signing out still removes a downloaded song', () async {
     serve([_song('p')]);

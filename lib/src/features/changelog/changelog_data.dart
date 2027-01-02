@@ -218,7 +218,7 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
-        'Downloaded songs now usually stay downloaded after a library reset when your server gives them new IDs.',
+        'A downloaded song is now usually found again after a library reset when your server gave it a new ID.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

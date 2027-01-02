@@ -420,11 +420,6 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
     required int generation,
   }) => _getIds(librarySyncCandidateAlbumsTable, serverId, generation);
 
-  Future<Set<String>> getSongIds({
-    required int serverId,
-    required int generation,
-  }) => _getIds(librarySyncCandidateSongsTable, serverId, generation);
-
   Future<Set<String>> _getIds(
     TableInfo<Table, Object?> table,
     int serverId,
