@@ -263,7 +263,7 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
-        'Tapping a song the moment a jump in it fails now plays it instead of doing nothing.',
+        'Tapping a song the moment a jump in it fails now tries it again instead of doing nothing.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
       ),
