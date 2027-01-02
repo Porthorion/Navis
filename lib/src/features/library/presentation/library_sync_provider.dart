@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/utils/latest_value_throttle.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -1983,15 +1984,24 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         : 0;
     return await _joinOrQueueCatalogSync(
       priority: priority,
-      start: () => _runSyncOnce(
-        priority: priority,
-        force: force,
-        tolerateUnavailableEngine: tolerateUnavailableEngine,
-        forceFull: forceFull,
-        allowMeteredBroadOverride: allowMeteredBroadOverride,
-        repairOrigin: repairOrigin,
-        confirmation: confirmation,
-      ),
+      start: () {
+        final session = _sessionGeneration;
+        return _runSyncOnce(
+          priority: priority,
+          force: force,
+          tolerateUnavailableEngine: tolerateUnavailableEngine,
+          forceFull: forceFull,
+          allowMeteredBroadOverride: allowMeteredBroadOverride,
+          repairOrigin: repairOrigin,
+          confirmation: confirmation,
+        ).whenComplete(() {
+          // However an ordinary check ends, also by throwing. Not awaited:
+          // the step rechecks what it needs in one transaction.
+          if (!forceFull && ref.mounted && session == _sessionGeneration) {
+            unawaited(_endCutOffReset());
+          }
+        });
+      },
     );
   }
 
@@ -2462,6 +2472,40 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     _priorityAlbumIds.addFirst(normalized);
     while (_priorityAlbumIds.length > _maxPriorityAlbums) {
       _priorityAlbumIds.removeLast();
+    }
+  }
+
+  /// An ordinary check ends a cut-off reset once the library holds an album:
+  /// it runs only where no rebuild page holds the app. The next start then
+  /// shows none, which would approve a held deletion by itself, and Settings >
+  /// Sync asks (#1854). An update still due keeps its marker. A process killed
+  /// during that first check keeps it too (accepted).
+  Future<void> _endCutOffReset() async {
+    // Never in place of the run's own result or error.
+    try {
+      final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
+      final database = ref.read(navisDatabaseProvider);
+      final versions = database.cacheSystemStateDao;
+      const marker = CacheSystemStateDao.renewalStartedId;
+      if (serverId == null || await versions.getVersion(id: marker) == null) {
+        return;
+      }
+      final epoch = await ref.read(libraryCacheEpochProvider.future);
+      if (!ref.mounted) return;
+      await database.transaction(() async {
+        // With the app version unreadable, a marker equal to the stored
+        // version is a reset's own: a due update's names a newer one.
+        // An erase leaves no confirmed album: one made since this run ended
+        // keeps its marker.
+        final due = epoch ?? await versions.getVersion(id: marker);
+        if (due != null &&
+            await versions.getVersion() == due &&
+            await database.libraryDao.hasConfirmedAlbum(serverId: serverId)) {
+          await versions.clearVersion(id: marker);
+        }
+      });
+    } on Object catch (error) {
+      AppLogger.warning('Ending a cut-off reset failed: ${error.runtimeType}.');
     }
   }
 

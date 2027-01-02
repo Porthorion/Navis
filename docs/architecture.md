@@ -1208,17 +1208,21 @@ connection, mobile data is agreed to and the server has just answered; until
 then nothing is deleted. The `online` status is not enough, because nothing asks
 an online server again until a request fails: the rebuild controller sends a
 new check right before the erase (skipped while the server is known to be
-offline, given up after three times `cacheUpgradeServerWaitProvider`). A cache
-upgrade additionally writes `CacheSystemStateDao.renewalStartedId` right before
-erasing (value 1), then, in the erase's own transaction, the epoch it erased
-for; the next epoch stamp removes it. A cache upgrade erases once per epoch: a
-start that finds the marker at the current epoch only rebuilds, and a marker
-still at 1 (killed before the erase committed) erases again. Nothing after that
-commit can lead to another erase: the cover-art clear runs before it and the
+offline, given up after three times `cacheUpgradeServerWaitProvider`). All
+three also write `CacheSystemStateDao.renewalStartedId` right before erasing
+(value 1), then, in the erase's own transaction, the epoch the library was erased
+for; the next epoch stamp removes it. While the marker is there the renewal is
+required, also with the stored version current, so a reset cut off after its
+erase comes back as the cache-upgrade rebuild at the next start. That start erases
+once per marker: one that finds it at the current epoch only rebuilds, and a
+marker still at 1 (killed before the erase committed) erases again. Nothing after
+that commit can lead to another erase: the cover-art clear runs before it and the
 integration-match clear after it, and either that fails is logged, not retried
-by erasing. A manual reset or playback recovery
-while an upgrade is due is that upgrade: it writes the marker, stamps the epoch
-and keeps its own route. It erases only if that upgrade has not already erased.
+by erasing. A manual reset or playback recovery keeps its own route, and while an
+upgrade is due it is that upgrade: it erases only if that upgrade has not already
+erased. With no upgrade due (the stored version is current), each newly asked
+reset erases, also past the marker a cut-off one left. With an unreadable app
+version a reset writes no marker.
 
 The cache upgrade's own erase also needs the sync lease and, while the old
 library is still whole, a server that reports no running library scan (no scan
@@ -1245,9 +1249,7 @@ automatic syncs while a required renewal is pending or a reset screen is open,
 and runs a held one once that is over, however the screen ends. The Android
 worker does nothing while the generation equals the recorded one. It checks
 before it asks the server, and again under the sync lease, before it records a
-run attempt or writes anything to the library. A plain reset killed after its
-erase has no marker: the app opens, and the ordinary foreground sync refills the library without raising the generation, so
-the worker stands down until the catalog next changes.
+run attempt or writes anything to the library.
 
 Once the library is erased, a rebuild screen that cannot finish heals itself and
 no screen erases a second time. It says that it is waiting and starts again after
@@ -1277,7 +1279,11 @@ confirmation of Apply Library Repair; liked, rated, queued and downloaded items
 stay, live or in Unavailable Items. A set that grew, or a running scan, is
 approved by the next timed try. Once a catalog was committed since the erase (a
 higher generation, or for an upgrade the current epoch stamp) the hold is not
-approved: the app opens and Settings > Sync shows it. Without a recorded
+approved: the app opens and Settings > Sync shows it. An ordinary check can also
+refill an erased library without raising the generation. When one ends, however
+it ends, and the library holds an album with no upgrade due, the sync controller
+removes the renewal marker (#1854): no rebuild screen comes up and Settings >
+Sync asks about a later hold. Without a recorded
 generation it is approved only while the renewal marker is set and no album is
 confirmed. A first setup never approves anything.
 

@@ -322,16 +322,12 @@ class RequiredLibraryRebuildController
   Future<void> _run() async {
     final runEpoch = _epoch;
     final allowMeteredBroadOverride = _allowMetered;
-    final renewsCache =
-        _reason == RequiredLibraryRebuildReason.cacheUpgrade ||
-        (_reason != RequiredLibraryRebuildReason.initialLogin &&
-            ref.read(cacheSystemUpgradeRequiredProvider) == true);
     // Nothing is erased before the server has answered and may be used.
     if (_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) {
       // A rebuild that committed already is done, with or without a server.
       final committed = await _committedSinceErase();
       if (!_isCurrent(runEpoch)) return;
-      if (committed) return await _complete(runEpoch, renewsCache: renewsCache);
+      if (committed) return await _complete(runEpoch);
       // The answer may have come during that read, when this run could not
       // be started again.
       if (_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) return;
@@ -380,7 +376,6 @@ class RequiredLibraryRebuildController
           }
         } else if (!await _eraseForReset(
           runEpoch,
-          renewsCache: renewsCache,
           allowMetered: allowMeteredBroadOverride,
         )) {
           return;
@@ -422,7 +417,7 @@ class RequiredLibraryRebuildController
       // confirmation the run would only collect it all again and hold again.
       final confirmation = _reason == RequiredLibraryRebuildReason.initialLogin
           ? null
-          : (await _heldDeletion(renewal: renewsCache))?.confirmation;
+          : (await _heldDeletion())?.confirmation;
       if (!_isCurrent(runEpoch) ||
           state.status == RequiredLibraryRebuildStatus.cancelling) {
         return;
@@ -465,24 +460,13 @@ class RequiredLibraryRebuildController
         }
         return await _complete(
           runEpoch,
-          renewsCache: renewsCache,
           usableIncompleteAlbums: usableIncompleteAlbums,
         );
       }
-      await _endUnfinished(
-        runEpoch,
-        result,
-        renewsCache: renewsCache,
-        confirmed: confirmation != null,
-      );
+      await _endUnfinished(runEpoch, result, confirmed: confirmation != null);
     } on Object catch (error) {
       AppLogger.warning('Library rebuild failed: ${error.runtimeType}.');
-      await _endUnfinished(
-        runEpoch,
-        null,
-        renewsCache: renewsCache,
-        thrown: error,
-      );
+      await _endUnfinished(runEpoch, null, thrown: error);
     }
   }
 
@@ -490,14 +474,14 @@ class RequiredLibraryRebuildController
   static bool _passes(Object error) =>
       isDatabaseLockTimeout(error) || error is SyncLeaseLostException;
 
-  /// Opens the app: stamps a renewal as done, or records the first setup.
+  /// Opens the app: stamps a renewal or reset as done, or records the first
+  /// setup.
   Future<void> _complete(
     int runEpoch, {
-    required bool renewsCache,
     bool usableIncompleteAlbums = false,
   }) async {
     final librarySync = ref.read(librarySyncControllerProvider.notifier);
-    if (renewsCache) {
+    if (_reason != RequiredLibraryRebuildReason.initialLogin) {
       await ref
           .read(cacheSystemUpgradeServiceProvider)
           .markCurrentVersionAfterSuccessfulScan();
@@ -548,7 +532,7 @@ class RequiredLibraryRebuildController
   /// null. `committed`: a catalog was promoted since the erase. Otherwise only
   /// the rows the erase kept are live, and `confirmation` approves the removal.
   Future<({bool committed, HeldDeletionConfirmation? confirmation})?>
-  _heldDeletion({required bool renewal}) async {
+  _heldDeletion() async {
     final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
     if (serverId == null) return null;
     final database = ref.read(navisDatabaseProvider);
@@ -558,15 +542,19 @@ class RequiredLibraryRebuildController
     final erasedAt = await versions.getVersion(
       id: CacheSystemStateDao.erasedGenerationId,
     );
-    // The current version proves a commit only for a renewal: a plain reset
-    // leaves it as it was.
+    // The current version proves a commit only without the erase's marker,
+    // which a stamp clears: a plain reset starts with the version current.
+    final epoch = await ref
+        .read(cacheSystemUpgradeServiceProvider)
+        .currentEpoch();
     final committed =
         (erasedAt != null && sync.currentGeneration > erasedAt) ||
-        (renewal &&
-            await versions.getVersion() ==
-                await ref
-                    .read(cacheSystemUpgradeServiceProvider)
-                    .currentEpoch());
+        (epoch != null &&
+            await versions.getVersion() == epoch &&
+            await versions.getVersion(
+                  id: CacheSystemStateDao.renewalStartedId,
+                ) ==
+                null);
     final onlyKeptRows =
         !committed &&
         (erasedAt != null
@@ -638,7 +626,6 @@ class RequiredLibraryRebuildController
   Future<void> _endUnfinished(
     int runEpoch,
     LibrarySyncState? result, {
-    required bool renewsCache,
     bool confirmed = false,
     Object? thrown,
   }) async {
@@ -673,7 +660,7 @@ class RequiredLibraryRebuildController
           await _committedSinceErase()) {
         if (superseded()) return;
         // A deletion it holds stays: Settings > Sync shows it.
-        return await _complete(runEpoch, renewsCache: renewsCache);
+        return await _complete(runEpoch);
       }
       if (superseded()) return;
       if (result != null &&
@@ -687,10 +674,10 @@ class RequiredLibraryRebuildController
                 .candidateStatus;
         if (superseded()) return;
         if (candidate == 'awaitingDeletionConfirmation') {
-          final held = await _heldDeletion(renewal: renewsCache);
+          final held = await _heldDeletion();
           if (superseded()) return;
           if (held != null && held.committed) {
-            return await _complete(runEpoch, renewsCache: renewsCache);
+            return await _complete(runEpoch);
           }
           if (held?.confirmation != null) {
             // At once for a new hold. A run that approved one and still holds
@@ -773,8 +760,9 @@ class RequiredLibraryRebuildController
         (marker != null || !await engine.isServerScanning())) {
       if (superseded()) return false;
       refused = !await engine.withSyncLease(() async {
-        // Another window may have finished this renewal: keep its library.
-        if (await versions.getVersion() != epoch) {
+        // Another window may have finished this renewal, which stamped the
+        // version and cleared the marker: keep its library.
+        if (await versions.getVersion() != epoch || await erasedFor() != null) {
           // The route may be gone (this run outlives it), or the gate may
           // have opened the app meanwhile. Unfenced: what a read or a state
           // change builds must outlive the lease.
@@ -817,10 +805,11 @@ class RequiredLibraryRebuildController
   /// The erase of a reset the person asked for: at once, but under the sync
   /// lease, so a worker that passed its own check before cannot write into the
   /// empty library. Without the lease nothing is erased and it is tried again.
+  /// The erase leaves the renewal's marker, so one cut off is rebuilt after a
+  /// restart; without a readable app version there is none.
   /// Whether the rebuild goes on.
   Future<bool> _eraseForReset(
     int runEpoch, {
-    required bool renewsCache,
     required bool allowMetered,
   }) async {
     bool superseded() =>
@@ -829,10 +818,9 @@ class RequiredLibraryRebuildController
     // want it, and a provider first built inside would keep the fence.
     final service = ref.read(cacheSystemUpgradeServiceProvider);
     final reset = ref.read(libraryCacheResetServiceProvider);
-    final epoch = renewsCache ? await service.currentEpoch() : null;
+    final epoch = await service.currentEpoch();
     // Signing out stays possible while this waits: erase nothing then.
     if (superseded()) return false;
-    if (renewsCache && epoch == null) throw StateError('No cache epoch.');
     // No engine means no client: handled like a refused lease.
     final engine = ref.read(librarySyncEngineProvider);
     var erased = false;
@@ -846,6 +834,10 @@ class RequiredLibraryRebuildController
       });
       if (!erase) return;
       if (epoch != null) {
+        // With no upgrade due, a marker is what an earlier, cut-off reset
+        // left: it must not skip this one.
+        final versions = ref.read(navisDatabaseProvider).cacheSystemStateDao;
+        if (await versions.getVersion() == epoch) await service.markEraseDue();
         await service.resetRecoverableCache(epoch);
       } else {
         await reset.reset();

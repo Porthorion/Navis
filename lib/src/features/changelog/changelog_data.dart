@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'If Navis is closed during Reset Caches & Rebuild, it finishes the rebuild the next time it opens.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Flat Surfaces now also removes the shadows, glows and gradients it missed, such as on the Genre and Radio tiles, the cast icon, sliders and the full cover on Now Playing.',
         type: ChangelogEntryType.fix,
       ),
