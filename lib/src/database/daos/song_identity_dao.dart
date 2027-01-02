@@ -591,7 +591,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     required String canonicalSongId,
     required String matchReason,
     DateTime? matchedAt,
-    bool retainOldCacheFile = false,
+    String? playingSongId,
     List<String>? deferredFileDeletions,
   }) async {
     final oldId = oldSongId.trim();
@@ -609,7 +609,17 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     // Read and chosen inside the transaction so a concurrent cache write
     // cannot slip between the choice and the remap.
     CachedTracksTableData? oldCache;
+    CachedTracksTableData? canonicalCache;
     var cacheChoice = const _CacheChoice(winner: null, losingFilePaths: []);
+    // The player moves its current item later, so it may still name an id
+    // renamed before (or be ahead, after a sync that rolled back). Resolved
+    // before this rename is stored.
+    final playsEither =
+        playingSongId != null &&
+        <String>[
+          playingSongId,
+          await resolveCanonicalId(playingSongId),
+        ].any((id) => id == oldId || id == canonicalId);
     final restoredLike = await _remapIdentity(
       _IdentityKind.song,
       oldId,
@@ -618,7 +628,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       timestamp,
       beforeReferences: () async {
         oldCache = await _cacheRow(oldId);
-        final canonicalCache = await _cacheRow(canonicalId);
+        canonicalCache = await _cacheRow(canonicalId);
         cacheChoice = await _chooseCacheWinner(
           oldCache: oldCache,
           canonicalCache: canonicalCache,
@@ -658,10 +668,18 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       },
     );
 
-    final retainedPath = retainOldCacheFile ? oldCache?.filePath : null;
+    // Under either id every losing rolling copy stays for the sweep to remove.
+    // A download stays only for the old id itself: nothing would ever remove
+    // one left without its row.
+    final retainedPaths = <String>{
+      if (playingSongId == oldId) ?oldCache?.filePath,
+      if (playsEither)
+        for (final row in [oldCache, canonicalCache])
+          if (row != null && row.cacheType == CacheType.rolling) row.filePath,
+    };
     final losingPaths = <String>[
       for (final path in cacheChoice.losingFilePaths)
-        if (path != retainedPath) path,
+        if (!retainedPaths.contains(path)) path,
     ];
     if (deferredFileDeletions != null) {
       deferredFileDeletions.addAll(losingPaths);

@@ -250,6 +250,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A replacement you pick in Unavailable Items counts even when a sync finishes while you choose, and the song that plays keeps its file.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Two downloaded copies of the same recording both keep their file after the library is rebuilt.',
         type: ChangelogEntryType.fix,
       ),
