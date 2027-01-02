@@ -931,7 +931,14 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
   /// How many more Plays fail that way after the current one; the song's
   /// loads keep succeeding until the last.
   int failOnPlayRepeats = 0;
-  StateError? loadErrorAfterApply;
+  Object? loadErrorAfterApply;
+
+  /// Loads that failed with [loadErrorAfterApply] so far.
+  int loadErrorsThrown = 0;
+
+  /// A [PlayerException] load error also reaches the event stream first, as
+  /// native reports a failed sink (#1428).
+  bool loadErrorEmitsEvent = false;
 
   @override
   PlaybackEvent get playbackEvent => PlaybackEvent(
@@ -1602,8 +1609,13 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
     // A reload after a failure reports its error-free state, as native does.
     if (clearedError && errorCode == null) playbackEvents.add(playbackEvent);
     if (loadErrorAfterApply case final error?) {
+      loadErrorsThrown++;
       loadErrorAfterApply = null;
       state = ProcessingState.idle;
+      if (loadErrorEmitsEvent && error is PlayerException) {
+        errorCode = error.code;
+        playbackEvents.add(playbackEvent);
+      }
       throw error;
     }
     if (loadedGate case final held?) {
