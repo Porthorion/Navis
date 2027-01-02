@@ -1720,6 +1720,9 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
       throw StateError('native seek failed');
     }
     await _hangIf('seek');
+    // just_audio's seek repeats the last event, a failure included, before
+    // the platform answers.
+    if (_failed) playbackEvents.add(playbackEvent);
     final gate = seekGate;
     seekGate = null;
     if (gate != null) {
@@ -1731,8 +1734,6 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
       if (call != seekCalls) return;
     }
     if (state == ProcessingState.loading) return;
-    // just_audio's seek repeats the last event, a failure included.
-    if (_failed) playbackEvents.add(playbackEvent);
     if (exoEndedSeek && state == ProcessingState.completed && index != null) {
       // ExoPlayer reports the new window while still STATE_ENDED, then
       // leaves ENDED (#374; a2-r4b transport trace seq 525 and 529).
