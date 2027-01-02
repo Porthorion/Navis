@@ -338,6 +338,7 @@ ProviderContainer _signInContainer(
   LibrarySyncEngine? engine, {
   ServerReachabilityStatus reachability = ServerReachabilityStatus.online,
   List<Override> extra = const [],
+  bool repairPending = false,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -353,7 +354,9 @@ ProviderContainer _signInContainer(
       ),
       noCacheRenewal,
       if (engine != null) librarySyncEngineProvider.overrideWithValue(engine),
-      requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
+      // A pending model repair is a check only the startup pass starts.
+      if (!repairPending)
+        requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
       ...extra,
     ],
   );
@@ -5201,6 +5204,85 @@ void main() {
     );
   });
 
+  group('a new session while the startup pass waits (#1836)', () {
+    /// Parks the first session's startup pass behind a running manual sync,
+    /// applies [sessions] and returns the requests made once the sync ends.
+    Future<List<LibrarySyncRequest>> requestsAfter(
+      List<ServerConfigModel? Function(ServerConfigModel)> sessions,
+    ) async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await _saveAuthenticatedServer(database);
+      await database.librarySyncDao.setNextAutomaticCheckAt(
+        serverId: config.id!,
+        nextAutomaticCheckAt: DateTime.now().add(const Duration(hours: 1)),
+      );
+      final release = Completer<LibrarySyncState>();
+      late final StubLibrarySyncEngine engine;
+      engine = StubLibrarySyncEngine(
+        (request, {onProgress}) async =>
+            engine.requests.length == 1 ? release.future : _done(),
+      );
+      final container = _signInContainer(
+        database,
+        engine,
+        reachability: ServerReachabilityStatus.offline,
+        repairPending: true,
+      );
+      await _setSession(container, config);
+      await _settle();
+      final manual = container
+          .read(librarySyncControllerProvider.notifier)
+          .syncNow();
+      await _until(() => engine.requests.isNotEmpty);
+      // The pass this starts waits for the manual sync.
+      (container.read(serverReachabilityControllerProvider.notifier)
+              as _MutableReachabilityController)
+          .setStatus(ServerReachabilityStatus.online);
+      await _settle();
+      expect(engine.requests, hasLength(1), reason: 'the pass is parked');
+
+      for (final session in sessions) {
+        await _setSession(container, session(config));
+      }
+      release.complete(_done());
+      await manual;
+      await _settle();
+      await _settle();
+      return engine.requests.sublist(1);
+    }
+
+    test('gets exactly one check after two sign-ins in a row', () async {
+      final requests = await requestsAfter([
+        (config) => config.copyWith(apiVersion: '1.16.2'),
+        (config) => config.copyWith(apiVersion: '1.16.3'),
+      ]);
+
+      expect(requests, hasLength(1));
+    });
+
+    test('gets its check when it is the first sign-in of the run', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await _saveAuthenticatedServer(database);
+      await database.librarySyncDao.setNextAutomaticCheckAt(
+        serverId: config.id!,
+        nextAutomaticCheckAt: DateTime.now().add(const Duration(hours: 1)),
+      );
+      final engine = StubLibrarySyncEngine.returning(_done());
+      final container = _signInContainer(database, engine, repairPending: true);
+      await _setSession(container, null);
+      await _setSession(container, config);
+      await _settle();
+
+      expect(engine.requests, hasLength(1));
+    });
+
+    test('gets no check after a sign-out', () async {
+      expect(await requestsAfter([(_) => null]), isEmpty);
+    });
+  });
+
   group('sign-in catch-up', () {
     Future<DateTime?> deadline(NavisDatabase db, ServerConfigModel c) async =>
         (await db.librarySyncDao.getOrCreateState(c.id!)).nextAutomaticCheckAt;
@@ -5267,10 +5349,11 @@ void main() {
         final engine = StubLibrarySyncEngine.returning(_done());
         final container = _signInContainer(database, engine);
         await _setSession(container, null);
-        await _setSession(container, config);
+        // The app's order: ServerConfigNotifier.save() asks before the session.
         container
             .read(librarySyncControllerProvider.notifier)
             .catchUpAfterSignIn();
+        await _setSession(container, config);
         await _settle();
 
         expect(engine.explicitCatalogRequests, [_manualRequest]);
