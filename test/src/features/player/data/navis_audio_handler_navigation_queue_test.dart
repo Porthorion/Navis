@@ -16941,6 +16941,57 @@ void main() {
       );
     }
 
+    // #1850: the newest rename of an id wins.
+    for (final (name, renames, plays) in [
+      (
+        'an id renamed and then back',
+        [
+          {'song-1': 'gone-b'},
+          {'gone-b': 'song-1'},
+        ],
+        'song-1',
+      ),
+      (
+        'an id that comes back after two renames',
+        [
+          {'song-1': 'gone-b'},
+          {'gone-b': 'gone-c'},
+          {'gone-c': 'song-1'},
+        ],
+        'song-1',
+      ),
+      (
+        'a chain applied at once, its later rename first',
+        [
+          {'gone-b': 'song-1', 'gone-a': 'gone-b'},
+        ],
+        'gone-a',
+      ),
+    ]) {
+      test('$name plays the song the library has', () async {
+        final directory = await Directory.systemTemp.createTemp('relink-');
+        final (handler, _, database) = await createHandler(directory, 4);
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        for (final aliases in renames) {
+          await handler.applySongIdentityAliases(aliases);
+        }
+        final row = (await database.libraryDao.getSongById('song-1'))!;
+        await handler.replaceQueueWithData(
+          [row.copyWith(id: plays)],
+          startIndex: 0,
+          expandMatchFlows: false,
+          autoPlay: false,
+        );
+        await Future<void>.delayed(const Duration(seconds: 3));
+        expect(handler.snapshot.currentSongId, 'song-1');
+        expect(await saved(database), ['song-1']);
+      });
+    }
+
     for (final scrobbled in [false, true]) {
       test('the playing song is ${scrobbled ? 'not sent twice' : 'finished'} '
           'under the new id', () async {

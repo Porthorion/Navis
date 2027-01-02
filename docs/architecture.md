@@ -9646,6 +9646,13 @@ lane whenever the lane held work that read the database, or the edit's own
 save. Deferred songs are read by canonical id, so a song remapped before the
 queue caught up still resolves.
 
+The newest rename of a song id wins: renaming B back to A drops A's own older
+rename, in the player and in the stored row. Cycles stored by older versions
+are broken when read (`getAliases`, `resolveCanonicalId`): the id with the only
+live, not server-deleted song row is the current one, and with none or several
+the cycle renames nothing. `getAliasesFor` answers the end of a rename chain,
+never a half-way id, because the player takes each answer as the newest.
+
 Phase 2 resolves sources concurrently within a batch (8 songs first, then 64)
 and applies each batch with one `addAudioSources`/`insertAudioSources` call:
 every native insert re-sends the whole (identity) shuffle order and rebuilds the player

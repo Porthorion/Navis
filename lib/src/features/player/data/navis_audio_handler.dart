@@ -4700,6 +4700,12 @@ class NavisAudioHandler extends BaseAudioHandler
     // it remaps the rows, which also rewrites the saved queue), so waiting
     // for queue work there deadlocked: the edit queued behind work that read
     // the database, or saved the queue itself, while the transaction held it.
+    // The newest rename of an id wins: an id renamed to is current again, so
+    // its own older rename goes (A to B, later B to A). Not one this batch
+    // renames on: a chain read back from the store comes in any row order.
+    for (final target in normalized.values) {
+      if (!normalized.containsKey(target)) _songIdentityAliases.remove(target);
+    }
     for (final entry in normalized.entries) {
       _songIdentityAliases[entry.key] = _canonicalSongId(entry.value);
     }

@@ -2277,6 +2277,101 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  group('alias cycles (#1850)', () {
+    Future<void> song(String id, {bool gone = false}) async {
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: id, title: id),
+      ]);
+      // An upsert is a sighting on the server, so the mark goes on after it.
+      if (gone) {
+        await database.customStatement(
+          'UPDATE songs SET server_deleted_at = 1 WHERE id = ?',
+          [id],
+        );
+      }
+    }
+
+    Future<void> stored(String old, String target) => database
+        .into(database.entityIdentityAliasTable)
+        .insert(
+          EntityIdentityAliasTableCompanion.insert(
+            entityType: 'song',
+            oldId: old,
+            newId: target,
+            matchReason: 'recordingMbid',
+            matchedAt: DateTime.utc(2026),
+          ),
+        );
+    Future<void> rename(String old, String target) =>
+        database.songIdentityDao.remapSongIdentity(
+          oldSongId: old,
+          canonicalSongId: target,
+          matchReason: 'manualReview',
+        );
+    Future<Map<String, String>> aliases() async => {
+      for (final alias in await database.songIdentityDao.getAliases())
+        alias.oldSongId: alias.canonicalSongId,
+    };
+
+    test('a rename back removes the reverse alias', () async {
+      await song('a');
+      await song('b');
+      await rename('a', 'b');
+      await song('a');
+      await rename('b', 'a');
+      expect(await aliases(), {'b': 'a'});
+    }, skip: !sqliteAvailable);
+
+    test('an id that comes back after two renames has no alias left', () async {
+      await song('a');
+      await song('b');
+      await rename('a', 'b');
+      await song('c');
+      await rename('b', 'c');
+      await song('a');
+      await rename('c', 'a');
+      expect(await aliases(), {'b': 'c', 'c': 'a'});
+      expect(await database.songIdentityDao.resolveCanonicalId('b'), 'a');
+    }, skip: !sqliteAvailable);
+
+    // Stored by an earlier version: the row order must not decide.
+    for (final reversed in [false, true]) {
+      for (final (name, a, b, expected) in [
+        ('a is live', false, null, {'b': 'a'}),
+        ('b is live', null, false, {'a': 'b'}),
+        ('a left the server', true, false, {'a': 'b'}),
+        ('both are live', false, false, <String, String>{}),
+        ('neither has a row', null, null, <String, String>{}),
+      ]) {
+        test('a stored cycle, $name${reversed ? ', reversed' : ''}', () async {
+          if (a != null) await song('a', gone: a);
+          if (b != null) await song('b', gone: b);
+          final rows = [('a', 'b'), ('b', 'a')];
+          for (final (old, target) in reversed ? rows.reversed : rows) {
+            await stored(old, target);
+          }
+          expect(await aliases(), expected);
+          for (final id in ['a', 'b']) {
+            expect(
+              await database.songIdentityDao.resolveCanonicalId(id),
+              expected[id] ?? id,
+            );
+          }
+          expect(
+            await database.songIdentityDao.getAliasesFor(['a', 'b']),
+            expected,
+          );
+        }, skip: !sqliteAvailable);
+      }
+    }
+
+    test('getAliasesFor follows a chain to its end', () async {
+      await stored('a', 'b');
+      await stored('b', 'c');
+      expect(await database.songIdentityDao.getAliasesFor(['a']), {'a': 'c'});
+    }, skip: !sqliteAvailable);
+  });
+
   test('parent evidence outlives the like only while a write is queued, and '
       'reads where the songs are now', () async {
     await database.libraryDao.upsertAlbums([
