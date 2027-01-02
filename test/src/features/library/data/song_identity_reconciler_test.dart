@@ -1125,41 +1125,55 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    test('the playing remote copy keeps its cache file', () async {
-      final directory = await Directory.systemTemp.createTemp('navis-relink-');
-      addTearDown(() => directory.delete(recursive: true));
-      final remoteFile = File('${directory.path}/remote.audio')
-        ..writeAsBytesSync(<int>[1, 2, 3]);
-      final libraryFile = File('${directory.path}/library.audio')
-        ..writeAsBytesSync(<int>[4, 5, 6, 7]);
-      await insert(library());
-      await insert(remote());
-      for (final (id, file, type) in [
-        ('ext-deezer-song-8086130', remoteFile, CacheType.rolling),
-        ('lib', libraryFile, CacheType.permanent),
-      ]) {
-        await database.cacheDao.upsertCachedTrack(
-          CachedTracksTableCompanion.insert(
-            songId: id,
-            filePath: file.path,
-            fileSize: file.lengthSync(),
-            format: 'mp3',
-            lastAccessedAt: DateTime.now(),
-            cacheType: type,
-            downloadStatus: DownloadStatus.complete,
-          ),
+    for (final playing in ['ext-deezer-song-8086130', 'lib']) {
+      test('the playing $playing keeps its cache file', () async {
+        final remotePlays = playing != 'lib';
+        final directory = await Directory.systemTemp.createTemp(
+          'navis-relink-',
         );
-      }
-      await database.libraryDao.scheduleSongSearchIndexRefresh();
+        addTearDown(() => directory.delete(recursive: true));
+        final remoteFile = File('${directory.path}/remote.audio')
+          ..writeAsBytesSync(<int>[1, 2, 3]);
+        final libraryFile = File('${directory.path}/library.audio')
+          ..writeAsBytesSync(<int>[4, 5, 6, 7]);
+        await insert(library());
+        await insert(remote());
+        for (final (id, file, type) in [
+          (
+            'ext-deezer-song-8086130',
+            remoteFile,
+            remotePlays ? CacheType.rolling : CacheType.permanent,
+          ),
+          (
+            'lib',
+            libraryFile,
+            remotePlays ? CacheType.permanent : CacheType.rolling,
+          ),
+        ]) {
+          await database.cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: id,
+              filePath: file.path,
+              fileSize: file.lengthSync(),
+              format: 'mp3',
+              lastAccessedAt: DateTime.now(),
+              cacheType: type,
+              downloadStatus: DownloadStatus.complete,
+            ),
+          );
+        }
+        await database.libraryDao.scheduleSongSearchIndexRefresh();
 
-      final linked = await SongIdentityReconciler(
-        database.songIdentityDao,
-        readActiveSongId: () => 'ext-deezer-song-8086130',
-      ).relinkExternalCopies(<String>['ext-deezer-song-8086130']);
+        final linked = await SongIdentityReconciler(
+          database.songIdentityDao,
+          readActiveSongId: () => playing,
+        ).relinkExternalCopies(<String>['ext-deezer-song-8086130']);
 
-      expect(linked, hasLength(1));
-      expect(remoteFile.existsSync(), isTrue);
-    }, skip: !sqliteAvailable);
+        expect(linked, hasLength(1));
+        expect(remoteFile.existsSync(), isTrue);
+        expect(libraryFile.existsSync(), isTrue);
+      }, skip: !sqliteAvailable);
+    }
 
     test('a batch of more than 1000 ids still relinks', () async {
       await insert(library());

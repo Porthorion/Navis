@@ -1520,55 +1520,63 @@ void main() {
       );
     }
 
-    testWidgets('the playing song keeps its cache file', (tester) async {
-      final directory = Directory.systemTemp.createTempSync('relink-');
-      addTearDown(() => directory.deleteSync(recursive: true));
-      const paths = MethodChannel('plugins.flutter.io/path_provider');
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        paths,
-        (_) async => directory.path,
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    for (final playing in ['b', 'b-new']) {
+      testWidgets('the playing $playing keeps its cache file', (tester) async {
+        final directory = Directory.systemTemp.createTempSync('relink-');
+        addTearDown(() => directory.deleteSync(recursive: true));
+        const paths = MethodChannel('plugins.flutter.io/path_provider');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           paths,
-          null,
-        ),
-      );
-      final handler = _Handler(playing: 'b');
-      final (database, _) = await openDialog(tester, handler: handler);
-      final rolling = Directory('${directory.path}/audio/rolling')
-        ..createSync(recursive: true);
-      final old = File('${rolling.path}/old.audio')..writeAsBytesSync([1]);
-      final replacement = File('${rolling.path}/new.audio')
-        ..writeAsBytesSync([1, 2]);
-      for (final (id, file, type) in [
-        ('b', old, CacheType.rolling),
-        ('b-new', replacement, CacheType.permanent),
-      ]) {
-        await database.cacheDao.upsertCachedTrack(
-          CachedTracksTableCompanion.insert(
-            songId: id,
-            filePath: file.path,
-            fileSize: file.lengthSync(),
-            format: 'mp3',
-            lastAccessedAt: DateTime(2026),
-            cacheType: type,
-            downloadStatus: DownloadStatus.complete,
+          (_) async => directory.path,
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            paths,
+            null,
           ),
         );
-      }
-      await tester.tap(find.text('Relink'));
-      // The cleanup looks at real files: let each step finish.
-      for (var step = 0; step < 40; step++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      expect(await relinked(database), ['b-new']);
-      expect(old.existsSync(), isTrue);
-      await _tearDown(tester);
-    });
+        final handler = _Handler(playing: playing);
+        final (database, _) = await openDialog(tester, handler: handler);
+        final rolling = Directory('${directory.path}/audio/rolling')
+          ..createSync(recursive: true);
+        final old = File('${rolling.path}/old.audio')..writeAsBytesSync([1]);
+        final replacement = File('${rolling.path}/new.audio')
+          ..writeAsBytesSync([1, 2]);
+        for (final (id, file, type) in [
+          // The rolling copy loses to the download, whichever id it has.
+          ('b', old, playing == 'b' ? CacheType.rolling : CacheType.permanent),
+          (
+            'b-new',
+            replacement,
+            playing == 'b' ? CacheType.permanent : CacheType.rolling,
+          ),
+        ]) {
+          await database.cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: id,
+              filePath: file.path,
+              fileSize: file.lengthSync(),
+              format: 'mp3',
+              lastAccessedAt: DateTime(2026),
+              cacheType: type,
+              downloadStatus: DownloadStatus.complete,
+            ),
+          );
+        }
+        await tester.tap(find.text('Relink'));
+        // The cleanup looks at real files: let each step finish.
+        for (var step = 0; step < 40; step++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(await relinked(database), ['b-new']);
+        expect(old.existsSync(), isTrue);
+        expect(replacement.existsSync(), isTrue);
+        await _tearDown(tester);
+      });
+    }
 
     for (final type in ['album', 'artist']) {
       testWidgets('an $type answer tells the player nothing', (tester) async {

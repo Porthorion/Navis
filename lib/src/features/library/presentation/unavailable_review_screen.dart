@@ -1079,13 +1079,11 @@ class _ReviewCard extends ConsumerWidget {
               oldSongId: entry.oldId,
               canonicalSongId: newId,
               matchReason: 'manualReview',
-              // The player may be reading the old song's cache file.
-              retainOldCacheFile:
-                  container
-                      .read(audioHandlerProvider)
-                      ?.snapshot
-                      .currentSongId ==
-                  entry.oldId,
+              // The player may be reading the song's cache file.
+              playingSongId: container
+                  .read(audioHandlerProvider)
+                  ?.snapshot
+                  .currentSongId,
               deferredFileDeletions: deferredFiles,
             );
         }

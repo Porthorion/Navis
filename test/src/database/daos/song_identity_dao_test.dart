@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value, Variable;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
@@ -956,6 +957,38 @@ void main() {
     expect(readable.existsSync(), isTrue);
   }, skip: !sqliteAvailable);
 
+  test('the playing new id keeps no unfinished download', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(paths, (_) async => tempDirectory.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+    final managed = Directory('${tempDirectory.path}/audio')..createSync();
+    final unfinished = File('${managed.path}/new.audio')..writeAsBytesSync([1]);
+    await putCache(
+      'remote-song',
+      audio('old.audio').path,
+      type: CacheType.permanent,
+    );
+    await putCache(
+      'server-song',
+      unfinished.path,
+      type: CacheType.permanent,
+      status: DownloadStatus.downloading,
+    );
+
+    await database.songIdentityDao.remapSongIdentity(
+      oldSongId: 'remote-song',
+      canonicalSongId: 'server-song',
+      matchReason: 'recordingMbid',
+      playingSongId: 'server-song',
+    );
+
+    // A download left without its row would never be removed.
+    expect(unfinished.existsSync(), isFalse);
+  }, skip: !sqliteAvailable);
+
   test('a permanent download still in progress does not beat a complete '
       'rolling copy', () async {
     final rolling = audio('rolling.audio');
@@ -1009,7 +1042,7 @@ void main() {
         oldSongId: 'remote-song',
         canonicalSongId: 'server-song',
         matchReason: 'recordingMbid',
-        retainOldCacheFile: true,
+        playingSongId: 'remote-song',
       );
 
       expect(remoteFile.existsSync(), isTrue);
