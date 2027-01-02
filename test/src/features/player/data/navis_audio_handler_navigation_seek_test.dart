@@ -7060,6 +7060,43 @@ void main() {
         },
       );
     }
+
+    test('a file that fails again is not loaded a second time', () async {
+      final directory = await Directory.systemTemp.createTemp('navis-tap-');
+      final (handler, player, database) = await createHandler(directory, 2);
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      await handler.replaceQueue(
+        ['song-0', 'song-1'],
+        startIndex: 1,
+        expandMatchFlows: false,
+      );
+      await handler.play();
+      await pumpEventQueue();
+      player
+        ..state = ProcessingState.idle
+        ..errorCode = 2;
+      player.playbackEvents.add(player.playbackEvent);
+      await pumpEventQueue();
+      final loads = player.sourceLoads;
+      player
+        ..loadErrorAfterApply = PlayerException(2, 'Source error', 1)
+        ..loadErrorEmitsEvent = true;
+      final answer = player.seekGate = Completer<void>();
+      addTearDown(answer.complete);
+
+      await handler.skipToQueueItem(1);
+      await pumpEventQueue();
+
+      expect(player.loadErrorsThrown, 1);
+      expect(player.sourceLoads, loads + 1);
+      expect(player.audibleSongId, isNull);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(handler.snapshot.isLoading, isFalse);
+    });
   });
 
   group('Play on a completed queue (#374)', () {
