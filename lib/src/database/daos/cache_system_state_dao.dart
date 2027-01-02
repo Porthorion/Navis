@@ -31,8 +31,8 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
   /// (value 1006). Same lifetime as [homeDefaultsId].
   static const int nowPlayingLayoutRetiredId = 6;
 
-  /// Row present from the moment a cache renewal erases the old library until
-  /// the next [singletonId] stamp, so a restart knows only a rebuild helps.
+  /// Row present from the moment a cache renewal or reset erases the old
+  /// library until the next [singletonId] stamp, so a restart knows only a rebuild helps.
   /// 1 while erasing, then the epoch the library was erased for.
   static const int renewalStartedId = 7;
 
@@ -45,7 +45,8 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
   Future<bool> nothingCommittedSinceErase(int generation) async =>
       await getVersion(id: erasedGenerationId) == generation;
 
-  /// Whether a cache renewal erased the library and no rebuild finished since.
+  /// Whether a renewal or reset erased the library and no rebuild finished
+  /// since.
   Stream<bool> watchRenewalUnfinished() =>
       (select(cacheSystemStateTable)
             ..where((table) => table.id.equals(renewalStartedId)))

@@ -2338,7 +2338,9 @@ void main() {
               ? RequiredLibraryRebuildStatus.complete
               : RequiredLibraryRebuildStatus.waitingForNetwork,
         );
-        expect(sync.resumes, 0);
+        // A finished reset resumes what its stamp releases.
+        final finished = end == 'completed' ? 1 : 0;
+        expect(sync.resumes, finished);
 
         // A sign-out leaves the route mounted for its exit transition.
         final session = container.read(_sessionProvider.notifier);
@@ -2355,7 +2357,7 @@ void main() {
           screen.close();
         }
         await drainMicrotasks(turns: 20);
-        expect(sync.resumes, 1);
+        expect(sync.resumes, finished + 1);
       }, skip: !sqliteAvailable);
     }
   }
@@ -2382,7 +2384,7 @@ void main() {
       await drainMicrotasks(turns: 20);
       final state = database.cacheSystemStateDao;
       expect(sync.calls, 1);
-      expect(await state.watchRenewalUnfinished().first, due);
+      expect(await state.watchRenewalUnfinished().first, isTrue);
 
       sync.result = const LibrarySyncState(
         status: LibrarySyncStatus.succeeded,
@@ -2394,8 +2396,8 @@ void main() {
         RequiredLibraryRebuildStatus.complete,
       );
       expect(await state.watchRenewalUnfinished().first, isFalse);
-      expect(await state.getVersion(), due ? 1004 : null);
-      expect(sync.resumes, due ? 1 : 0);
+      expect(await state.getVersion(), 1004);
+      expect(sync.resumes, 1);
     }, skip: !sqliteAvailable);
   }
 
@@ -2722,6 +2724,8 @@ void main() {
     Future<ProviderContainer> visit([
       RequiredLibraryRebuildReason reason = upgrade,
       Override? session,
+      Override? reachability,
+      Future<int?> Function()? upgradeEpoch,
     ]) async {
       final container = _setupContainer(
         database: database,
@@ -2730,6 +2734,8 @@ void main() {
         engine: engine,
         sync: newSync(),
         session: session,
+        reachability: reachability,
+        upgradeEpoch: upgradeEpoch,
         realGate: true,
       );
       addTearDown(container.dispose);
@@ -2901,6 +2907,115 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    group('a manual reset that was cut off', () {
+      const manual = RequiredLibraryRebuildReason.manualCacheReset;
+      const done = LibrarySyncState(
+        status: LibrarySyncStatus.succeeded,
+        stage: LibrarySyncStage.completed,
+      );
+      // A plain reset starts with the version current.
+      setUp(() async {
+        if (!sqliteAvailable) return;
+        await database.cacheSystemStateDao.markVersion(1004);
+      });
+
+      Future<int?> version() => database.cacheSystemStateDao.getVersion();
+      Future<int?> erasedFrom() => database.cacheSystemStateDao.getVersion(
+        id: CacheSystemStateDao.erasedGenerationId,
+      );
+
+      Future<void> finish(ProviderContainer container) async {
+        syncs.last.result = done;
+        await container
+            .read(requiredLibraryRebuildControllerProvider(upgrade).notifier)
+            .retry();
+        await drainMicrotasks(turns: 60);
+        expect(status(container), RequiredLibraryRebuildStatus.complete);
+        expect(await version(), 1004);
+        expect(await erased(), isNull);
+        expect(await erasedFrom(), isNull);
+        expect(container.read(cacheUpgradeGateProvider), isFalse);
+      }
+
+      for (final reason in [
+        manual,
+        RequiredLibraryRebuildReason.playbackRecovery,
+      ]) {
+        test('is rebuilt at the next start: ${reason.name}', () async {
+          final first = await visit(reason);
+          expect(cacheReset.resets, 1);
+          expect(await erased(), 1004);
+          first.dispose();
+
+          final second = await visit();
+          expect(second.read(cacheUpgradeGateProvider), isTrue);
+          expect(syncs.last.methods, ['forceFullSync']);
+          expect(cacheReset.resets, 1);
+          await finish(second);
+        }, skip: !sqliteAvailable);
+      }
+
+      test('before its erase erases once at the next start', () async {
+        await marker(1);
+        final container = await visit();
+        expect(container.read(cacheUpgradeGateProvider), isTrue);
+        expect(cacheReset.resets, 1);
+        expect(await erased(), 1004);
+        await finish(container);
+      }, skip: !sqliteAvailable);
+
+      test('after its commit needs no server', () async {
+        final first = await visit(manual);
+        first.dispose();
+        await database.librarySyncDao.writeState(
+          LibrarySyncStateTableCompanion(
+            serverId: Value(server.id!),
+            currentGeneration: const Value(3),
+          ),
+        );
+        final second = await visit(
+          upgrade,
+          null,
+          serverReachabilityControllerProvider.overrideWith(
+            () => _MutableReachability(ServerReachabilityStatus.offline),
+          ),
+        );
+        expect(status(second), RequiredLibraryRebuildStatus.complete);
+        expect(syncCalls(), 1);
+        expect(cacheReset.resets, 1);
+        expect(await erased(), isNull);
+      }, skip: !sqliteAvailable);
+
+      test('is not made up by a finished one, which erases again', () async {
+        for (var reset = 1; reset <= 2; reset++) {
+          final container = await visit(manual);
+          expect(cacheReset.resets, reset);
+          syncs.last.result = done;
+          await container
+              .read(requiredLibraryRebuildControllerProvider(manual).notifier)
+              .retry();
+          await drainMicrotasks(turns: 60);
+          expect(await erased(), isNull);
+          expect(container.read(cacheUpgradeGateProvider), isFalse);
+          container.dispose();
+        }
+      }, skip: !sqliteAvailable);
+
+      test('leaves no marker when the lease is refused', () async {
+        engine.leaseFree = false;
+        await visit(manual);
+        expect(cacheReset.resets, 0);
+        expect(await erased(), isNull);
+      }, skip: !sqliteAvailable);
+
+      test('resets without a marker when the version is unreadable', () async {
+        await visit(manual, null, null, () async => null);
+        expect(cacheReset.resets, 1);
+        expect(syncCalls(), 1);
+        expect(await erased(), isNull);
+      }, skip: !sqliteAvailable);
+    });
 
     group('a reset the person asked for erases under the sync lease', () {
       const manual = RequiredLibraryRebuildReason.manualCacheReset;
@@ -3819,10 +3934,10 @@ void main() {
           RequiredLibraryRebuildReason.playbackRecovery,
         ]) {
           healing('of the erased library is applied: ${reason.name}', () async {
-            // A plain reset keeps the current version: no sign of a commit.
-            if (reason != upgrade) {
-              await database.cacheSystemStateDao.markVersion(1004);
-            }
+            // A plain reset, and its rebuild after a restart, start with the
+            // current version: no sign of a commit.
+            await database.cacheSystemStateDao.markVersion(1004);
+            if (reason == upgrade) await marker(1);
             final container = await openHeld(
               reason: reason,
               afterRun: (run) async {
@@ -3915,7 +4030,7 @@ void main() {
         for (final (name, reason, committed, confirms) in [
           ('only kept rows', upgrade, false, true),
           ('a committed album', upgrade, true, false),
-          ('no renewal marker', manual, false, false),
+          ('a manual reset', manual, false, true),
         ]) {
           healing('without the erased generation, $name', () async {
             if (reason == upgrade) {

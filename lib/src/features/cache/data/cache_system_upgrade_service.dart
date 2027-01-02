@@ -2,7 +2,8 @@ import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
 
-/// Renews committed libraries when the app major/minor cache epoch changes.
+/// Renews committed libraries when the app major/minor cache epoch changes,
+/// and finishes a renewal or reset that was cut off after its erase.
 class CacheSystemUpgradeService {
   new({
     required this.database,
@@ -36,8 +37,12 @@ class CacheSystemUpgradeService {
   Future<bool> needsReset() async {
     final epoch = await currentEpoch();
     if (epoch == null) return false;
-    final stored = await database.cacheSystemStateDao.getVersion();
-    if (stored == epoch) return false;
+    final state = database.cacheSystemStateDao;
+    if (await state.getVersion() == epoch &&
+        await state.getVersion(id: CacheSystemStateDao.renewalStartedId) ==
+            null) {
+      return false;
+    }
     final committed = await hasCommittedCatalog();
     if (committed == null) return false;
     if (!committed) {
@@ -107,7 +112,7 @@ class CacheSystemUpgradeService {
         await state.markVersion(1006, id: id);
       });
 
-  /// Erases for the renewal to [epoch], once: a start that finds it already
+  /// Erases for the renewal or reset to [epoch], once: a start that finds it already
   /// done only rebuilds, so a rebuild that fails erases nothing again.
   ///
   /// The marker is written before anything is erased (from then on only a
