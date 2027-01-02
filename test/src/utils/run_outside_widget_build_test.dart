@@ -109,9 +109,7 @@ void main() {
       ),
     );
 
-    testWidgets('a session that appears stale is applied after the build', (
-      tester,
-    ) async {
+    Future<void> staleSessionIsApplied(WidgetTester tester) async {
       container.read(_configSource.notifier).set(const AsyncData(_alice));
       await buildFirstFrame(tester);
       await tester.pump();
@@ -122,6 +120,20 @@ void main() {
       expect(engine.requests, isNotEmpty);
       expect(engineZones, contains('bound'));
       await settleAndDispose(tester);
+    }
+
+    testWidgets(
+      'a session that appears stale is applied after the build',
+      staleSessionIsApplied,
+    );
+
+    group('with the settings already loaded', () {
+      setUp(() => container.read(appSettingsProvider.future));
+
+      testWidgets(
+        'a session that appears stale is applied after the build',
+        staleSessionIsApplied,
+      );
     });
 
     testWidgets('a later delivery supersedes a deferred one', (tester) async {

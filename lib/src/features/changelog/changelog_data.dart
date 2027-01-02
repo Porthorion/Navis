@@ -230,6 +230,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Signing in right after the app starts no longer skips the first library check.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Retry on the first sync page now asks your server at once.',
         type: ChangelogEntryType.fix,
       ),
