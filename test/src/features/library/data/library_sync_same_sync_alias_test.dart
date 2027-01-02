@@ -735,7 +735,8 @@ void downloadRelinkTests() {
       serve([p.copyWith(starred: star)]);
       await sync();
       final file = await download('p');
-      serve([n1.copyWith(starred: star)]);
+      // The server did not move the star: only the link can keep the like.
+      serve([n1]);
       artistPages(['a2']);
       await reset();
       await sync();
