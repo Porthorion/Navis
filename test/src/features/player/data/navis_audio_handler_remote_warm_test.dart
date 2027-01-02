@@ -2867,6 +2867,26 @@ void main() {
       expect(named.toSet(), {'song-2'});
     });
 
+    test('a swap whose index follows late names and writes no other song '
+        '(#1898)', () async {
+      final scrobbles = NoopScrobbleService();
+      await setUpDesktop(scrobbles: scrobbles);
+      await finishSidecarOf('song-0');
+      final named = <String?>[];
+      final items = handler.mediaItem.listen((item) => named.add(item?.id));
+      addTearDown(items.cancel);
+      player.indexFollowsLate = true;
+      await handler.playFromIndex(2);
+      await settleQueue(handler);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(isFile(0), isTrue);
+      expect(player.index, 2);
+      final history = await database.select(database.playHistoryTable).get();
+      expect(named, isNot(contains('song-3')));
+      expect(history.map((row) => row.songId), ['song-2']);
+      expect(scrobbles.nowPlaying, ['song-2']);
+    });
+
     // Row 2 plays; row 0's swap is held at its native insert.
     Future<Completer<void>> holdSwapBehindSong2() async {
       final gate = Completer<void>();

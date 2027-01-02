@@ -1280,6 +1280,17 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     await pumpEventQueue(times: 5);
   }
 
+  /// Like media_kit (#1898): an edit in front of the playing row returns with
+  /// the old index, and its index event arrives right after.
+  bool indexFollowsLate = false;
+
+  void _followLate(int rows) => Timer.run(() {
+    if (disposed) return;
+    index = index! + rows;
+    indexEvents.add(index);
+    playbackEvents.add(playbackEvent);
+  });
+
   /// just_audio lists the shorter sequence before the index follows.
   bool staleIndexOnRemove = false;
 
@@ -1304,6 +1315,10 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     }
     final before = playbackEvent;
     queuedSources.removeAt(index);
+    if (indexFollowsLate && this.index != null && index < this.index!) {
+      _followLate(-1);
+      return;
+    }
     if (removalReports case final reports?) {
       removalReports = null;
       for (final reported in reports) {
@@ -1701,6 +1716,10 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
         final before = playbackEvent;
         batchMutationCount++;
         queuedSources.insertAll(at, sources);
+        if (indexFollowsLate && index != null && at <= index!) {
+          _followLate(sources.length);
+          return;
+        }
         if (index != null && at <= index!) index = index! + sources.length;
         indexEvents.add(index);
         afterInsertSources?.call();
