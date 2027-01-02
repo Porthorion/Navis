@@ -239,7 +239,7 @@ void _copiesTests() {
   /// A rating and a local playlist place, as only this device has them.
   Future<void> choose(String songId) async {
     await database.customStatement(
-      "UPDATE songs SET user_rating = 4, starred = 1767225600 "
+      'UPDATE songs SET user_rating = 4, starred = 1767225600 '
       "WHERE id = '$songId'",
     );
     await database.customStatement(
