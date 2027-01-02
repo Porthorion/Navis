@@ -478,6 +478,7 @@ extension _NavisNavigation on NavisAudioHandler {
           }
           // The target can sound as soon as the player moves to it.
           _lowerHeldGain(_queueItems.elementAtOrNull(index));
+          var oldFileFailure = false;
           try {
             if (_player.processingState != ProcessingState.loading) {
               await _runTimedPlayerOperation(
@@ -485,7 +486,10 @@ extension _NavisNavigation on NavisAudioHandler {
                 operation: 'manual queue navigation',
                 action: () async {
                   try {
-                    await _seekPlayerToIndex(index, token: token);
+                    oldFileFailure = await _seekPlayerToIndex(
+                      index,
+                      token: token,
+                    );
                   } on PlayerException {
                     seekFailed = true;
                     rethrow;
@@ -503,6 +507,7 @@ extension _NavisNavigation on NavisAudioHandler {
             // the desired index rather than accepting that no-op as success;
             // `audioSource` alone is only the first playlist child.
             if (_player.processingState == ProcessingState.loading ||
+                oldFileFailure ||
                 _remoteSourceFailed &&
                     !_isRemoteStreamKind(_currentSourceKind) ||
                 _player.currentIndex != index) {

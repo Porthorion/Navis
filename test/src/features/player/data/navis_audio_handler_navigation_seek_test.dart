@@ -7005,6 +7005,192 @@ void main() {
     });
   });
 
+  // just_audio still gives a new listener the failed player's last event, and
+  // repeats it on a seek (#1907).
+  group('a tap at the moment a jump failed', () {
+    for (final stream in [false, true]) {
+      test(
+        stream
+            ? 'a failed stream is left to its retry'
+            : 'a failed file is loaded again and plays',
+        () async {
+          final directory = await Directory.systemTemp.createTemp('navis-tap-');
+          final (handler, player, database) = await createHandler(
+            directory,
+            2,
+            sidecarStreams: stream,
+          );
+          addTearDown(() async {
+            await handler.disposeHandler();
+            await database.close();
+            await directory.delete(recursive: true);
+          });
+          await handler.replaceQueue(
+            ['song-0', 'song-1'],
+            startIndex: 1,
+            expandMatchFlows: false,
+          );
+          await handler.play();
+          await pumpEventQueue();
+          player
+            ..state = ProcessingState.idle
+            ..errorCode = 2;
+          player.playbackEvents.add(player.playbackEvent);
+          await pumpEventQueue();
+          final loads = player.sourceLoads;
+          final seeks = player.seekCalls;
+          // A native seek answers after the replayed failure is delivered.
+          final answer = player.seekGate = Completer<void>();
+          addTearDown(() {
+            if (!answer.isCompleted) answer.complete();
+          });
+
+          await handler.skipToQueueItem(1);
+          await pumpEventQueue();
+
+          // A file is loaded by the tap, a stream by its retry.
+          expect(player.seekCalls, seeks + 1);
+          expect(player.sourceLoads, loads + 1);
+          expect(player.audibleSongId, 'song-1');
+        },
+      );
+    }
+
+    test('a file that fails again is not loaded a second time', () async {
+      final directory = await Directory.systemTemp.createTemp('navis-tap-');
+      final (handler, player, database) = await createHandler(directory, 2);
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      await handler.replaceQueue(
+        ['song-0', 'song-1'],
+        startIndex: 1,
+        expandMatchFlows: false,
+      );
+      await handler.play();
+      await pumpEventQueue();
+      player
+        ..state = ProcessingState.idle
+        ..errorCode = 2;
+      player.playbackEvents.add(player.playbackEvent);
+      await pumpEventQueue();
+      final loads = player.sourceLoads;
+      player
+        ..loadErrorAfterApply = PlayerException(2, 'Source error', 1)
+        ..loadErrorEmitsEvent = true;
+      final answer = player.seekGate = Completer<void>();
+      addTearDown(answer.complete);
+
+      await handler.skipToQueueItem(1);
+      await pumpEventQueue();
+
+      expect(player.loadErrorsThrown, 1);
+      expect(player.sourceLoads, loads + 1);
+      expect(player.audibleSongId, isNull);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(handler.snapshot.isLoading, isFalse);
+    });
+
+    test(
+      'a file that did not open and was passed over is loaded again',
+      () async {
+        final directory = await Directory.systemTemp.createTemp('navis-tap-');
+        final downloader = BridgeSidecar();
+        const next = 'ext-deezer-song-1';
+        final (handler, player, database) = await createHandler(
+          directory,
+          1,
+          desktopRuntimeOverride: true,
+          sidecarStreams: true,
+          sidecarDownloader: downloader,
+          nextSongPrefetchAllowed: false,
+          seed: (database) async {
+            await database.libraryDao.upsertSongs([
+              SongsTableCompanion.insert(id: next, title: 'Next'),
+            ]);
+            final file = File('${directory.path}/song-0.mp3');
+            await file.writeAsBytes([1, 2, 3]);
+            await database.cacheDao.upsertCachedTrack(
+              CachedTracksTableCompanion.insert(
+                songId: 'song-0',
+                filePath: file.path,
+                fileSize: 3,
+                format: 'mp3',
+                cacheType: CacheType.permanent,
+                downloadStatus: DownloadStatus.complete,
+                lastAccessedAt: DateTime.now(),
+              ),
+            );
+          },
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        await handler.replaceQueue(
+          ['song-0', next],
+          startIndex: 0,
+          expandMatchFlows: false,
+        );
+        await handler.play();
+        await pumpEventQueue();
+        // The player stays on the failed file while the app, which has passed
+        // it over, waits for the next song's download.
+        player
+          ..state = ProcessingState.idle
+          ..errorCode = 2; // MediaKitPlayer.kUnopenedFileErrorCode
+        player.playbackEvents.add(player.playbackEvent);
+        await until(() => downloader.activeSongId == next);
+        expect(handler.snapshot.currentSongId, next);
+        final loads = player.sourceLoads;
+
+        await handler.skipToQueueItem(0);
+        // The superseded download wait leaves the lane at its next poll.
+        await until(() => !handler.snapshot.isLoading);
+
+        expect(player.sourceLoads, loads + 1);
+        expect(player.audibleSongId, 'song-0');
+      },
+    );
+
+    test('a file that newly fails during a jump is not loaded again', () async {
+      final directory = await Directory.systemTemp.createTemp('navis-tap-');
+      final (handler, player, database) = await createHandler(directory, 2);
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      await handler.replaceQueue(
+        ['song-0', 'song-1'],
+        startIndex: 1,
+        expandMatchFlows: false,
+      );
+      await handler.play();
+      await pumpEventQueue();
+      final loads = player.sourceLoads;
+      final entered = player.seekEntered = Completer<void>();
+      final answer = player.seekGate = Completer<void>();
+
+      final tap = handler.skipToQueueItem(0);
+      await entered.future;
+      player
+        ..index = 0
+        ..state = ProcessingState.idle
+        ..errorCode = 2;
+      player.playbackEvents.add(player.playbackEvent);
+      await tap;
+      answer.complete();
+      await pumpEventQueue();
+
+      expect(player.sourceLoads, loads);
+      expect(player.audibleSongId, isNull);
+    });
+  });
+
   // #374: Play on a finished queue must restart it at song 0. The fake's
   // seek flips `completed` to `ready` before it emits, which hides the bug.
   // On Android (ExoPlayer; a2-r4b transport trace seq 523-532) the seek to

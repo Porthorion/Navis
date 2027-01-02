@@ -223,6 +223,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Tapping a song the moment a jump in it fails now tries it again instead of doing nothing.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Play in a playlist\'s song menu now starts the song you picked, even if the playlist changed while the menu was open.',
         type: ChangelogEntryType.fix,
       ),

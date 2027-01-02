@@ -172,7 +172,11 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// Android answers a seek only once the song is ready: late for a slow
   /// server, never for a song that fails (#1770). The player's error, or a
   /// newer command ([token]), ends the wait as well.
-  Future<void> _seekPlayerToIndex(int index, {OperationToken? token}) async {
+  ///
+  /// True when a file on the target's row had failed before this seek and that
+  /// ended the wait: the player still holds the failure, so the caller has to
+  /// load the file (#1907).
+  Future<bool> _seekPlayerToIndex(int index, {OperationToken? token}) async {
     final player = _player;
     final previous = player.currentIndex;
     if (player.processingState == ProcessingState.completed) {
@@ -180,7 +184,17 @@ extension _NavisQueueWindow on NavisAudioHandler {
     }
     // By source: a row removed before it moves the target's index.
     final target = player.sequence.elementAtOrNull(index);
+    // The target's own kind: a passed-over song's successor may be current.
+    final targetIsStream = _isRemoteStreamKind(
+      _queueItems.elementAtOrNull(index)?.extras?['sourceKind'] as String?,
+    );
     final failed = Completer<void>();
+    var oldFileFailure = false;
+    // The stream replays its last event and the seek repeats it (#1907): the
+    // failure of a player that had already failed is that one.
+    final stale =
+        player.processingState == ProcessingState.idle &&
+        player.playbackEvent.errorCode != null;
     final failures = player.playbackEventStream.listen((event) {
       final code = event.errorCode;
       if (code == null ||
@@ -188,11 +202,15 @@ extension _NavisQueueWindow on NavisAudioHandler {
           failed.isCompleted) {
         return;
       }
-      // The song being left can still fail. That only ends the wait, and
-      // the caller loads the target.
+      // The song being left can still fail, and a file can have failed before.
+      // That only ends the wait, and the caller loads the target. A failed
+      // stream is reported: its retry starts from there.
       final at = event.currentIndex;
       if (at == null ||
           !identical(player.sequence.elementAtOrNull(at), target)) {
+        failed.complete();
+      } else if (stale && !targetIsStream) {
+        oldFileFailure = true;
         failed.complete();
       } else {
         failed.completeError(PlayerException(code, event.errorMessage, index));
@@ -235,6 +253,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
     if (_player.processingState != ProcessingState.completed) {
       _endedSeekEcho = null;
     }
+    return oldFileFailure;
   }
 
   /// [_seekPlayerToIndex] out of an ended queue; false when the player failed

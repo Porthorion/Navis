@@ -931,7 +931,14 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
   /// How many more Plays fail that way after the current one; the song's
   /// loads keep succeeding until the last.
   int failOnPlayRepeats = 0;
-  StateError? loadErrorAfterApply;
+  Object? loadErrorAfterApply;
+
+  /// Loads that failed with [loadErrorAfterApply] so far.
+  int loadErrorsThrown = 0;
+
+  /// A [PlayerException] load error also reaches the event stream first, as
+  /// native reports a failed sink (#1428).
+  bool loadErrorEmitsEvent = false;
 
   @override
   PlaybackEvent get playbackEvent => PlaybackEvent(
@@ -947,15 +954,31 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
     errorMessage: errorCode == null ? null : 'Source error',
   );
 
+  bool get _failed => state == ProcessingState.idle && errorCode != null;
+
   @override
-  Stream<PlaybackEvent> get playbackEventStream =>
-      playbackEvents.stream.doOnCancel(() async {
-        final gate = listenerCancelGate;
-        if (gate == null) return;
-        listenerCancelGate = null;
-        listenerCancelEntered?.complete();
-        await gate.future;
-      });
+  Stream<PlaybackEvent> get playbackEventStream {
+    // Single-subscription, so [listenerCancelGate] really holds the canceller:
+    // a broadcast stream does not hand back the cancel's future.
+    final events = StreamController<PlaybackEvent>(sync: true);
+    final source = playbackEvents.stream.listen(
+      events.add,
+      onError: events.addError,
+      onDone: events.close,
+    );
+    // just_audio's stream is a BehaviorSubject: a new listener gets the last
+    // event, so a failure again.
+    if (_failed) events.add(playbackEvent);
+    events.onCancel = () async {
+      await source.cancel();
+      final gate = listenerCancelGate;
+      if (gate == null) return;
+      listenerCancelGate = null;
+      listenerCancelEntered?.complete();
+      await gate.future;
+    };
+    return events.stream;
+  }
 
   @override
   Stream<int?> get currentIndexStream => indexEvents.stream;
@@ -1586,8 +1609,13 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
     // A reload after a failure reports its error-free state, as native does.
     if (clearedError && errorCode == null) playbackEvents.add(playbackEvent);
     if (loadErrorAfterApply case final error?) {
+      loadErrorsThrown++;
       loadErrorAfterApply = null;
       state = ProcessingState.idle;
+      if (loadErrorEmitsEvent && error is PlayerException) {
+        errorCode = error.code;
+        playbackEvents.add(playbackEvent);
+      }
       throw error;
     }
     if (loadedGate case final held?) {
@@ -1704,6 +1732,9 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
       throw StateError('native seek failed');
     }
     await _hangIf('seek');
+    // just_audio's seek repeats the last event, a failure included, before
+    // the platform answers.
+    if (_failed) playbackEvents.add(playbackEvent);
     final gate = seekGate;
     seekGate = null;
     if (gate != null) {
