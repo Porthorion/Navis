@@ -631,11 +631,29 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// A relink deletes the row under the old id, so a row read before it is
   /// read again under the library's, as for [_rowsForDeferredEntries]. A row
   /// the library still has, and a remote copy, keep what they were queued
-  /// with. [stored] holds renames the player has not been told of yet.
+  /// with. [askDatabase] also follows renames the player has not been told of
+  /// yet. When the library cannot be read the rows stay as they are.
   Future<List<SongsTableData>> _relinkedRows(
-    List<SongsTableData> rows, [
-    Map<String, String> stored = const {},
-  ]) async {
+    List<SongsTableData> rows, {
+    bool askDatabase = false,
+  }) async {
+    try {
+      final stored = askDatabase
+          ? await _libraryDao.attachedDatabase.songIdentityDao.getAliasesFor([
+              for (final row in rows) row.id,
+            ])
+          : const <String, String>{};
+      return await _rowsAfterRelink(rows, stored);
+    } on Object catch (error, stackTrace) {
+      AppLogger.warning('Relinked rows not read. $error\n$stackTrace');
+      return rows;
+    }
+  }
+
+  Future<List<SongsTableData>> _rowsAfterRelink(
+    List<SongsTableData> rows,
+    Map<String, String> stored,
+  ) async {
     String target(SongsTableData row) =>
         stored[row.id] ?? _canonicalSongId(row.id);
     bool renamed(SongsTableData row) =>

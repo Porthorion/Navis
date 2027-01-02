@@ -16992,6 +16992,32 @@ void main() {
       },
     );
 
+    test('a queue fill goes on when the stored renames cannot be read '
+        '(#1850)', () async {
+      final directory = await Directory.systemTemp.createTemp('relink-');
+      final (handler, _, database) = await createHandler(
+        directory,
+        12,
+        wrapResolver: (base) =>
+            GatedSourceResolver(base)..goneSongId = 'song-10',
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      final ids = [for (var i = 0; i < 12; i++) 'song-$i'];
+      final rows = await database.libraryDao.getSongsByIds(ids);
+      await database.customStatement('DROP TABLE entity_identity_aliases');
+      await handler.replaceQueueWithData(
+        rows,
+        expandMatchFlows: false,
+        autoPlay: false,
+      );
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(handler.snapshot.queueSongIds, [...ids]..removeAt(10));
+    });
+
     for (final committed in [true, false]) {
       test('a row relinked while the queue fills stays queued'
           '${committed ? '' : ', the player not told yet'} (#1850)', () async {

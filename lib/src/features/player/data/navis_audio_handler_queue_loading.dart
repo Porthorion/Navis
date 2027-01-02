@@ -2317,12 +2317,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     ];
     if (failed.isNotEmpty) {
       final rows = [for (final i in failed) batch[i]];
-      final reread = await _relinkedRows(
-        rows,
-        await _libraryDao.attachedDatabase.songIdentityDao.getAliasesFor([
-          for (final row in rows) row.id,
-        ]),
-      );
+      final reread = await _relinkedRows(rows, askDatabase: true);
       batch = [...batch];
       for (var j = 0; j < failed.length; j++) {
         if (identical(reread[j], rows[j])) continue;
