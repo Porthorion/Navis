@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
@@ -94,7 +96,10 @@ void main() {
                 );
                 expect(
                   theme.switchTheme.thumbColor!.resolve({WidgetState.selected}),
-                  Colors.white,
+                  // White where it reaches 3:1 on the accent.
+                  _contrast(Colors.white, scheme.primary) >= 3
+                      ? Colors.white
+                      : scheme.onPrimary,
                 );
                 expect(
                   theme.switchTheme.trackColor!.resolve({WidgetState.selected}),
@@ -198,5 +203,66 @@ void main() {
       resolve(const ColorAdjustment(controls: NavisControlColor.white)),
       same(whiteTheme),
     );
+  });
+
+  test('a switched-on toggle shows its knob on every accent', () {
+    double c(Color a, Color b) {
+      final la = a.computeLuminance(), lb = b.computeLuminance();
+      return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+    }
+
+    const on = <Set<WidgetState>>[
+      {WidgetState.selected},
+      {WidgetState.selected, WidgetState.hovered},
+      {WidgetState.selected, WidgetState.focused},
+      {WidgetState.selected, WidgetState.pressed},
+    ];
+    final seeds = <Color>[
+      for (final preset in presetColors) preset.color,
+      Colors.white,
+      const Color(0xFFF5F5F5),
+      const Color(0xFF9E9E9E),
+      Colors.black,
+    ];
+    final faults = <String>[];
+    for (final seed in seeds) {
+      for (final style in NavisColorStyle.values) {
+        for (final controls in NavisControlColor.values) {
+          final adj = ColorAdjustment(controls: controls);
+          for (final (mode, theme) in [
+            ('light', buildLightTheme(seed, style: style, adjustment: adj)),
+            ('dark', buildDarkTheme(seed, style: style, adjustment: adj)),
+            ('oled', buildOledTheme(seed, style: style, adjustment: adj)),
+          ]) {
+            final scheme = theme.colorScheme;
+            final toggle = theme.switchTheme;
+            final name = '$seed ${style.name} $mode ${controls.name}';
+            final white = controls == NavisControlColor.white;
+            for (final states in on) {
+              final thumb = toggle.thumbColor!.resolve(states)!;
+              // Without White Controls the track is Material's: primary.
+              final track =
+                  toggle.trackColor?.resolve(states) ?? scheme.primary;
+              final ratio = c(thumb, track);
+              if (ratio < 3) faults.add('$name $states $ratio');
+              if (white && c(Colors.white, scheme.primary) >= 3) {
+                expect(thumb, Colors.white, reason: name);
+              }
+            }
+            // Off and disabled look as before.
+            expect(toggle.thumbColor!.resolve({}), white ? Colors.white : null);
+            expect(toggle.trackColor?.resolve({}), isNull);
+            expect(
+              toggle.thumbColor!.resolve({
+                WidgetState.disabled,
+                WidgetState.selected,
+              }),
+              isNull,
+            );
+          }
+        }
+      }
+    }
+    expect(faults, isEmpty, reason: faults.take(12).join('\n'));
   });
 }

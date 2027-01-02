@@ -290,7 +290,8 @@ void main() {
       expect(SliderTheme.of(inner).thumbColor, Colors.white);
       expect(
         SwitchTheme.of(inner).thumbColor!.resolve({WidgetState.selected}),
-        Colors.white,
+        // Dark primary is too pale for a white knob.
+        mode == 'light' ? Colors.white : scheme.onPrimary,
       );
       expect(
         SwitchTheme.of(inner).trackColor!.resolve({WidgetState.selected}),

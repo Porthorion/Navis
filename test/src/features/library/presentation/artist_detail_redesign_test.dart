@@ -453,6 +453,7 @@ void main() {
       (Size(390, 800), 2, false),
       (Size(1400, 900), 1, false),
       (Size(1400, 900), 2, false),
+      (Size(1400, 900), 1, true),
       // The name fills the whole desktop photo.
       (Size(1400, 700), 2, true),
       (Size(900, 600), 2, true),
@@ -493,7 +494,8 @@ void main() {
           while (i < stops.length - 2 && t > stops[i + 1]) {
             i++;
           }
-          final part = (t - stops[i]) / (stops[i + 1] - stops[i]);
+          final length = stops[i + 1] - stops[i];
+          final part = length == 0 ? 1.0 : (t - stops[i]) / length;
           return lerpDouble(
                 scrim().alphas[i],
                 scrim().alphas[i + 1],
@@ -502,9 +504,12 @@ void main() {
               255;
         }
 
+        // The phone photo runs behind the app bar, which darkens the top.
+        final phone = size.width < 600;
+        // Here the name fills the whole photo, up to its top.
+        final textFills = desktop && textScale == 2 && size.height < 900;
+
         void expectTodaysScrim() {
-          // The phone photo runs behind the app bar, which darkens the top.
-          final phone = size.width < 600;
           expect(scrim().alphas, <int>[phone ? 0x99 : 0x55, 0, 0xF2]);
           expect(scrim().stops, <double>[0, phone ? 0.45 : 0.35, 1]);
         }
@@ -521,7 +526,10 @@ void main() {
         expect(shadows(), isEmpty);
         // Never weaker than without Flat, or the light app bar icons and the
         // name lose their ground on a white photo.
-        for (var i = 0; i <= 50; i++) {
+        // No top fade where nothing lies on the photo: no app bar, no text.
+        final bare = !phone && !textFills;
+        if (bare) expect(alphaAt(0), 0);
+        for (var i = bare ? 18 : 0; i <= 50; i++) {
           expect(
             alphaAt(i / 50),
             greaterThanOrEqualTo(today[i] - 0.005),

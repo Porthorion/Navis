@@ -218,9 +218,14 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+<<<<<<< HEAD
         'When the next song could not be opened, it no longer starts partway through on the second try.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.ios},
+=======
+        'A switch that is on shows its knob with White Controls, and keeps it while you hover over or press it.',
+        type: ChangelogEntryType.fix,
+>>>>>>> github/dev
       ),
       ChangelogEntry(
         'Rating an album on a phone now opens a small window, so the stars no longer run past the edge of the screen.',
