@@ -316,6 +316,27 @@ void _copiesTests() {
     }, skip: !sqliteAvailable);
   }
 
+  test(
+    'opening a renamed album after a reset moves a single download at once',
+    () async {
+      serve([p, ...rest]);
+      await sync();
+      final file = await download('p');
+      await database.libraryDao.clearLibraryData();
+      serve([
+        _song('p2', album: 'album2', albumName: 'New', mbid: 'm', liked: true),
+        ...rest,
+      ]);
+
+      await engine.hydrateAlbum('album2');
+
+      expect(await aliases(), {'p': 'p2'});
+      expect(await downloads(), {'p2': file.path});
+      expect(file.existsSync(), isTrue);
+    },
+    skip: !sqliteAvailable,
+  );
+
   // Such a playlist also takes the album id off the songs it names.
   test('playlist entries without album ids keep both files', () async {
     serve([p, c, ...rest]);
