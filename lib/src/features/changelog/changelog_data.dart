@@ -199,7 +199,7 @@ enum ChangelogHighlightIcon {
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.7',
-    summary: 'Navis 1.5.7 is a small release with fixes for playlists and liked songs.',
+    summary: 'Navis 1.5.7 is a small release with fixes for playlists, liked songs and downloads.',
     entries: [
       ChangelogEntry(
         'Playing your liked songs now queues only those songs, not every song from your liked albums.',
