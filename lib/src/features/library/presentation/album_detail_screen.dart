@@ -366,9 +366,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
         ((album.value?.songs.isNotEmpty ?? false) || _filterQuery.isNotEmpty);
     final searchTooltip = MaterialLocalizations.of(context).searchFieldLabel;
     final windowSize = MediaQuery.sizeOf(context);
-    final portraitPhone =
+    final narrowPhone =
         adaptiveContext.isPhoneFormFactor &&
-        MediaQuery.orientationOf(context) == Orientation.portrait;
+        (MediaQuery.orientationOf(context) == Orientation.portrait ||
+            // Split screen: wider than tall, yet the expanded stars need 474 px.
+            windowSize.width < 480);
     // Layout (pane width): the cover-left header row. Platform (desktopMode):
     // DesktopFrame, height bands, row actions.
     final headerRow =
@@ -1819,9 +1821,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                             _updateAlbumRating(next),
                                           ),
                                           iconOnly:
-                                              portraitPhone &&
+                                              narrowPhone &&
                                               constraints.maxWidth < 360,
-                                          onOpen: portraitPhone
+                                          onOpen: narrowPhone
                                               ? () => unawaited(
                                                   _showAlbumRatingDialog(
                                                     albumRating,
@@ -3319,6 +3321,13 @@ class _RatingButtonState extends State<_RatingButton>
       duration: const Duration(milliseconds: 240),
     );
     _anim = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic);
+  }
+
+  @override
+  void didUpdateWidget(_RatingButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The window became too narrow for the open stars.
+    if (widget.onOpen != null && oldWidget.onOpen == null) _ctrl.value = 0;
   }
 
   @override

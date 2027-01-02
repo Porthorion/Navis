@@ -791,6 +791,37 @@ void main() {
       });
     }
 
+    for (final (label, start, end) in const <(String, Size, Size)>[
+      ('a split screen wider than tall', Size(390, 380), Size(390, 380)),
+      ('turning with the stars open', Size(590, 380), Size(380, 590)),
+    ]) {
+      testWidgets('$label ends in a row that fits', (tester) async {
+        await seed(null);
+        await pump(tester, size: start, context: _phone);
+        await tester.dragUntilVisible(
+          rate,
+          find.byType(CustomScrollView).first,
+          const Offset(0, -80),
+        );
+        await tester.pump(const Duration(milliseconds: 600));
+        if (start != end) {
+          await tester.tap(rate);
+          await settle(tester);
+          expect(find.byIcon(Icons.close), findsOneWidget);
+          tester.view.physicalSize = end * tester.view.devicePixelRatio;
+          await settle(tester);
+        }
+        expect(find.byIcon(Icons.close), findsNothing);
+        await tester.ensureVisible(rate);
+        await settle(tester);
+        await tester.tap(rate);
+        await settle(tester);
+        expect(dialog, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await dispose(tester);
+      });
+    }
+
     testWidgets('a rating cleared elsewhere shows cleared and can be set', (
       tester,
     ) async {
