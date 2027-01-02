@@ -628,6 +628,31 @@ extension _NavisQueueWindow on NavisAudioHandler {
     ];
   }
 
+  /// A relink deletes the row under the old id, so a row read before it is
+  /// read again under the library's, as for [_rowsForDeferredEntries]. A row
+  /// the library still has, and a remote copy, keep what they were queued
+  /// with.
+  Future<List<SongsTableData>> _relinkedRows(List<SongsTableData> rows) async {
+    bool renamed(SongsTableData row) =>
+        !row.isExternal && _canonicalSongId(row.id) != row.id;
+    final ids = [
+      for (final row in rows.where(renamed)) ...[
+        row.id,
+        _canonicalSongId(row.id),
+      ],
+    ];
+    if (ids.isEmpty) return rows;
+    final byId = <String, SongsTableData>{
+      for (final song in await _libraryDao.getSongsByIds(ids)) song.id: song,
+    };
+    return [
+      for (final row in rows)
+        renamed(row) && !byId.containsKey(row.id)
+            ? byId[_canonicalSongId(row.id)] ?? row
+            : row,
+    ];
+  }
+
   /// The first of [rows] whose song in [songs] can play now, null when none
   /// can. [check] throws once the search is no longer wanted.
   Future<int?> _firstPlayable(

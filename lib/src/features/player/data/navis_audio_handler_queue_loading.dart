@@ -1948,10 +1948,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
     final nextSong = _gaplessNextSong(songs, clampedIndex);
     final nextFuture = nextSong == null
         ? null
-        : _prepareSingleItemForQueueFill(nextSong).then<_PreparedQueueItem?>(
-            (item) => item,
-            onError: (Object _) => null,
-          );
+        : _relinkedRows([nextSong])
+              .then((rows) => _prepareSingleItemForQueueFill(rows.single))
+              .then<_PreparedQueueItem?>(
+                (item) => item,
+                onError: (Object _) => null,
+              );
 
     // Resolve the target song's playback source.
     _PreparedQueueItem startItem;
@@ -2291,6 +2293,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Each resolution is independent and mostly waits on a database or file
     // check, so resolve the batch concurrently. Results keep queue order.
     final resolveWatch = Stopwatch()..start();
+    // A relink may have landed since these rows were read.
+    batch = await _relinkedRows(batch);
     var from = 0;
     var to = batch.length;
     var resolved = await Future.wait([

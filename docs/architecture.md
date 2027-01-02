@@ -9644,7 +9644,9 @@ just before `remapSongIdentity` rewrites the rows (including the saved
 queue's); waiting there for queue work deadlocked the database and the queue
 lane whenever the lane held work that read the database, or the edit's own
 save. Deferred songs are read by canonical id, so a song remapped before the
-queue caught up still resolves.
+queue caught up still resolves. Rows a running fill (or the iOS preloaded next
+song) read before the relink are read again once the relink has deleted them.
+The system queue keeps the radio station while radio plays.
 
 The newest rename of a song id wins: renaming B back to A drops A's own older
 rename, in the player and in the stored row. Cycles stored by older versions
