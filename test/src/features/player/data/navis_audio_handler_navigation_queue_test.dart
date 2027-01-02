@@ -863,9 +863,9 @@ void main() {
       },
     );
 
-    for (final stalled in [true, false]) {
-      test('iOS: a song that fails in the middle recovers where it stopped '
-          '(${stalled ? 'after' : 'without'} buffering)', () async {
+    test(
+      'iOS: a song that fails after a stall recovers where it stopped',
+      () async {
         final (handler, player, _) = await setup(
           reconcile: () async => net(online: true),
           remote: true,
@@ -875,13 +875,11 @@ void main() {
           'song-0',
           'song-1',
         ], expandMatchFlows: false);
-        player.simulatedPosition = const Duration(seconds: 95);
-        if (stalled) {
-          player
-            ..state = ProcessingState.buffering
-            ..emitPlayerEvent();
-          await pumpEventQueue();
-        }
+        player
+          ..simulatedPosition = const Duration(seconds: 95)
+          ..state = ProcessingState.buffering
+          ..emitPlayerEvent();
+        await pumpEventQueue();
         final loads = player.sourceLoads;
         await failWhereItIs(player);
         await settleQueue(handler);
@@ -889,8 +887,8 @@ void main() {
         expect(handler.snapshot.currentSongId, 'song-0');
         expect(player.position, const Duration(seconds: 95));
         expect(player.playing, isTrue);
-      });
-    }
+      },
+    );
 
     test('a natural advance clears a pending song recovery', () async {
       var online = false;

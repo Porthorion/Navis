@@ -759,4 +759,5 @@ it stopped too early, and another song started. It now compares with the index f
 `AudioPlayer.m` moved `_index` at a song change but left `_updatePosition` at the ended song's last stamp (its seek
 target, say). If the next item had already failed, the idle error event carried that position and recovery resumed
 the new song there. `onComplete` (next song and Repeat All) now stamps 0 before it broadcasts, and the
-`currentItem` observer re-reads the position when AVQueuePlayer skipped an item on its own.
+`currentItem` observer does the same when AVQueuePlayer skipped an item on its own. `checkForDiscontinuity` waits
+until the row's item is the heard one, so it cannot stamp the ended item's end into a new Repeat All round.

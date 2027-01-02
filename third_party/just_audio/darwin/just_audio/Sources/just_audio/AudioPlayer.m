@@ -724,6 +724,10 @@ static UriAudioSource *uriSourceOf(IndexedAudioSource *source) {
 
 - (void)checkForDiscontinuity {
     if (!_playing || CMTIME_IS_VALID(_seekPos) || _processingState == psCompleted) return;
+    // Navis (#1853): at a song change _index moves before the source's item is the heard one (one-song
+    // Repeat All flips later), so the source may still read the ended item's position.
+    if (_index < (int)_indexedAudioSources.count &&
+        _indexedAudioSources[_index].playerItem != _player.currentItem) return;
     int position = [self getCurrentPosition];
     if (@available(macOS 10.12, iOS 10.0, *)) {
         // I45 (#526): buffering is timeControlStatus's job here. Only re-stamp the
@@ -1405,7 +1409,7 @@ static UriAudioSource *uriSourceOf(IndexedAudioSource *source) {
                 //NSLog(@"Queue change detected. Adjusting index from %d -> %d", _index, expectedIndex);
                 _index = expectedIndex;
                 [self updateEndAction];
-                [self updatePosition]; // Navis (#1853): the stamp was the old song's
+                [self stampStartOfItem]; // Navis (#1853): the stamp was the old song's
                 [self broadcastPlaybackEvent];
             }
         }
