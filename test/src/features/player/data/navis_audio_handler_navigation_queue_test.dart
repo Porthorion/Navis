@@ -17080,6 +17080,46 @@ void main() {
       expect(handler.snapshot.queueSongIds, ['song-0', 'song-3', 'song-2']);
     });
 
+    test('a restart with a stored cycle plays the song the library has '
+        '(#1850)', () async {
+      final directory = await Directory.systemTemp.createTemp('relink-');
+      final (handler, _, database) = await createHandler(directory, 4);
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      // As an older version stored a rename and then the rename back. The
+      // retired id sorts last, the order that lost the live one.
+      for (final (old, target) in [('song-1', 'zz-b'), ('zz-b', 'song-1')]) {
+        await database
+            .into(database.entityIdentityAliasTable)
+            .insert(
+              EntityIdentityAliasTableCompanion.insert(
+                entityType: 'song',
+                oldId: old,
+                newId: target,
+                matchReason: 'manualReview',
+                matchedAt: DateTime.utc(2026),
+              ),
+            );
+      }
+      // What the app's start feeds the player.
+      await handler.applySongIdentityAliases({
+        for (final alias in await database.songIdentityDao.getAliases())
+          alias.oldSongId: alias.canonicalSongId,
+      });
+      final rows = await database.libraryDao.getSongsByIds(['song-1']);
+      await handler.replaceQueueWithData(
+        rows,
+        expandMatchFlows: false,
+        autoPlay: false,
+      );
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(await saved(database), ['song-1']);
+    });
+
     // #1850: the newest rename of an id wins.
     for (final (name, renames, plays) in [
       (
@@ -17103,6 +17143,14 @@ void main() {
         'a chain applied at once, its later rename first',
         [
           {'gone-b': 'song-1', 'gone-a': 'gone-b'},
+        ],
+        'gone-a',
+      ),
+      (
+        'a chain over an older rename, its earlier rename first',
+        [
+          {'gone-b': 'gone-a'},
+          {'gone-a': 'gone-b', 'gone-b': 'song-1'},
         ],
         'gone-a',
       ),

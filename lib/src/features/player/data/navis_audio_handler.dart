@@ -4706,9 +4706,9 @@ class NavisAudioHandler extends BaseAudioHandler
     for (final target in normalized.values) {
       if (!normalized.containsKey(target)) _songIdentityAliases.remove(target);
     }
-    for (final entry in normalized.entries) {
-      _songIdentityAliases[entry.key] = _canonicalSongId(entry.value);
-    }
+    // All in before any is followed: one at a time would walk into an older
+    // entry that a later one of the batch replaces.
+    _songIdentityAliases.addAll(normalized);
     for (final key in _songIdentityAliases.keys.toList(growable: false)) {
       _songIdentityAliases[key] = _canonicalSongId(_songIdentityAliases[key]!);
     }
