@@ -2826,6 +2826,26 @@ void main() {
       expect(named.toSet(), {'song-2'});
     });
 
+    test('a swap whose index follows late names and writes no other song '
+        '(#1898)', () async {
+      final scrobbles = NoopScrobbleService();
+      await setUpDesktop(scrobbles: scrobbles);
+      await finishSidecarOf('song-0');
+      final named = <String?>[];
+      final items = handler.mediaItem.listen((item) => named.add(item?.id));
+      addTearDown(items.cancel);
+      player.indexFollowsLate = true;
+      await handler.playFromIndex(2);
+      await settleQueue(handler);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(isFile(0), isTrue);
+      expect(player.index, 2);
+      final history = await database.select(database.playHistoryTable).get();
+      expect(named, isNot(contains('song-3')));
+      expect(history.map((row) => row.songId), ['song-2']);
+      expect(scrobbles.nowPlaying, ['song-2']);
+    });
+
     // Row 2 plays; row 0's swap is held at its native insert.
     Future<Completer<void>> holdSwapBehindSong2() async {
       final gate = Completer<void>();
@@ -2913,6 +2933,133 @@ void main() {
       expect(named.toSet(), {'song-2', 'song-3'});
       expect(history.map((row) => row.songId), isNot(contains('song-4')));
       expect(scrobbles.nowPlaying, isNot(contains('song-4')));
+      expectShown('song-3', 3);
+    });
+
+    // The song ends (to row 3), or the player goes straight to row 4, while
+    // the insert is held: the index is then two or more past the old one.
+    for (final row in [3, 4]) {
+      test('a player that reaches row $row during the insert names no song '
+          'after it (#1898)', () async {
+        final scrobbles = NoopScrobbleService();
+        await setUpDesktop(scrobbles: scrobbles);
+        final gate = await holdSwapBehindSong2();
+        final named = <String?>[];
+        final items = handler.mediaItem.listen((item) => named.add(item?.id));
+        addTearDown(items.cancel);
+        row == 3 ? player.finishCurrentTrack() : player.moveTo(row);
+        await pumpEventQueue();
+        // The old index during the removal, then the followed one.
+        await swapReporting(gate, [row + 1, row]);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final history = await database.select(database.playHistoryTable).get();
+        final after = 'song-${row + 1}';
+        expect(named, isNot(contains(after)));
+        expect(history.map((entry) => entry.songId), isNot(contains(after)));
+        expect(scrobbles.nowPlaying, isNot(contains(after)));
+        expect(scrobbles.nowPlaying.where((id) => id == 'song-$row'), [
+          'song-$row',
+        ]);
+        expectShown('song-$row', row);
+      });
+    }
+
+    test('a player that goes back during the insert keeps naming its own '
+        'song (#1898)', () async {
+      await setUpDesktop();
+      final gate = await holdSwapBehindSong2();
+      player.moveTo(1);
+      await pumpEventQueue();
+      await swapReporting(gate, [2, 1]);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expectShown('song-1', 1);
+    });
+
+    test('a later row tapped during the insert waits for it (#1898)', () async {
+      await setUpDesktop();
+      final gate = await holdSwapBehindSong2();
+      final tap = handler.playFromIndex(4);
+      await pumpEventQueue();
+      expect(player.index, 2);
+      gate.complete();
+      await tap;
+      await pumpEventQueue();
+      await settleQueue(handler);
+      expectShown('song-4', 4);
+    });
+
+    for (final interruption in ['a removal that fails', 'a Stop']) {
+      test('$interruption during the swap leaves no flag or pin for the next '
+          'jump (#1898)', () async {
+        final scrobbles = NoopScrobbleService();
+        await setUpDesktop(scrobbles: scrobbles);
+        final gate = await holdSwapBehindSong2();
+        if (interruption == 'a Stop') {
+          Future<void>? stopped;
+          // Stop arrives while the repair waits for the index.
+          player.afterInsertSources = () => stopped = handler.stop();
+          gate.complete();
+          await pumpEventQueue();
+          await stopped!;
+          player.afterInsertSources = null;
+        } else {
+          final removal = Completer<void>();
+          player
+            ..removeGate = removal
+            ..removeEntered = Completer<void>();
+          gate.complete();
+          await player.removeEntered!.future;
+          removal.completeError(StateError('native remove failed'));
+        }
+        await pumpEventQueue();
+        await handler.playFromIndex(3);
+        await handler.play();
+        await settleQueue(handler);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        player.playbackEvents.add(player.playbackEvent);
+        await pumpEventQueue();
+        expect(handler.mediaItem.value?.id, 'song-3');
+        expect(handler.snapshot.currentSongId, 'song-3');
+        expect(scrobbles.nowPlaying.last, 'song-3');
+        final history = await database.select(database.playHistoryTable).get();
+        expect(history.last.songId, 'song-3');
+        // A swap flag left behind would hold back every submission.
+        player.simulatedPosition =
+            player.simulatedDuration - const Duration(seconds: 1);
+        player.playbackEvents.add(player.playbackEvent);
+        await until(
+          () => scrobbles.submissions.contains('song-3'),
+          reason: 'song-3 submitted',
+        );
+      });
+    }
+
+    test('a song that ends while a late-index removal runs gives way to the '
+        'next, written once (#1898)', () async {
+      final scrobbles = NoopScrobbleService();
+      await setUpDesktop(scrobbles: scrobbles);
+      final gate = await holdSwapBehindSong2();
+      final named = <String?>[];
+      final items = handler.mediaItem.listen((item) => named.add(item?.id));
+      addTearDown(items.cancel);
+      final removal = Completer<void>();
+      player
+        ..indexFollowsLate = true
+        ..removeGate = removal
+        ..removeEntered = Completer<void>();
+      gate.complete();
+      await player.removeEntered!.future;
+      await pumpEventQueue();
+      player.finishCurrentTrack();
+      await pumpEventQueue();
+      removal.complete();
+      await pumpEventQueue();
+      await settleQueue(handler);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final history = await database.select(database.playHistoryTable).get();
+      expect(named.toSet(), {'song-2', 'song-3'});
+      expect(history.map((row) => row.songId), ['song-2', 'song-3']);
+      expect(scrobbles.nowPlaying, ['song-2', 'song-3']);
       expectShown('song-3', 3);
     });
 
@@ -3289,6 +3436,7 @@ void main() {
       Set<String> plain = const {},
       Set<String> bridged = const {},
       Set<String>? hungLoadSongs,
+      ScrobbleService? scrobbles,
     }) async {
       sidecar = BridgeSidecar();
       final previous = desktopRefetchGuard;
@@ -3302,6 +3450,7 @@ void main() {
         sidecar: sidecar,
         startIndex: startIndex,
         timeouts: timeouts ?? NavisPlaybackTimeouts(remoteLoad: remoteLoad),
+        scrobbleService: scrobbles,
         hungLoadSongs: hungLoadSongs,
         wrapResolver: (base) => probe = SwapProbeResolver(base)
           ..bridge.addAll(bridged)
@@ -3571,6 +3720,31 @@ void main() {
         expect(warmEnd(id)['outcome'], 'complete');
         sidecar.bytes = 0;
       }
+    });
+
+    test('Back onto a song whose swap runs inside the jump, with an index that '
+        'follows late, names and writes no other song (#1898)', () async {
+      final scrobbles = NoopScrobbleService();
+      await setUpCold(startIndex: 3, scrobbles: scrobbles);
+      final named = <String?>[];
+      final items = handler.mediaItem.listen((item) => named.add(item?.id));
+      addTearDown(items.cancel);
+      player.indexFollowsLate = true;
+      final navigation = handler.skipToPrevious();
+      await onSidecar('song-2');
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      await idle(500);
+      expect(warmEnd('song-2')['outcome'], 'complete');
+      expect(isFile(2), isTrue);
+      final history = await database.select(database.playHistoryTable).get();
+      expect(named, isNot(contains('song-4')));
+      expect(history.map((row) => row.songId), isNot(contains('song-4')));
+      expect(scrobbles.nowPlaying, isNot(contains('song-4')));
+      expect(handler.mediaItem.value?.id, 'song-2');
+      expect(handler.snapshot.currentSongId, 'song-2');
+      expect(player.index, 2);
     });
 
     test('the sidecar ends without a pending swap but with a file on disk: '

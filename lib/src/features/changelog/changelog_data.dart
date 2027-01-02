@@ -199,7 +199,7 @@ enum ChangelogHighlightIcon {
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.7',
-    summary: 'Navis 1.5.7 is a small release with fixes for playlists, liked songs and downloads.',
+    summary: 'Navis 1.5.7 is a small release with fixes for playback, playlists, liked songs and downloads.',
     entries: [
       ChangelogEntry(
         'Playing your liked songs now queues only those songs, not every song from your liked albums.',
@@ -208,6 +208,11 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'A song that fails just as you move to it is tried again instead of staying silent at 0:00.',
         type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Jumping to another song no longer adds a song you never heard to your listening history or shows it as now playing.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
         'Two downloaded copies of the same recording both keep their file after the library is rebuilt.',
