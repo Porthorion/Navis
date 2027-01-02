@@ -5,7 +5,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
-import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
@@ -160,8 +159,9 @@ void _copiesTests() {
     await folder.delete(recursive: true);
   });
 
-  final p = _song('p', mbid: 'm', liked: true);
-  final c = _song('c', album: 'comp', mbid: 'm');
+  // Two albums with one name: only their ids tell them apart.
+  final p = _song('p', albumName: 'Hits', mbid: 'm', liked: true);
+  final c = _song('c', album: 'comp', albumName: 'Hits', mbid: 'm');
   final rest = [
     _song('q', title: 'Other'),
     // Keeps the large-deletion guard out of the way.
@@ -200,7 +200,7 @@ void _copiesTests() {
 
   Future<void> sync() async {
     final state = await engine.executeSyncPlan(
-      syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+      await repairPlanAfterDialog(database),
     );
     expect(
       state.status,
@@ -235,6 +235,50 @@ void _copiesTests() {
     for (final alias in await database.songIdentityDao.getAliases())
       alias.oldSongId: alias.canonicalSongId,
   };
+
+  /// A rating and a local playlist place, as only this device has them.
+  Future<void> choose(String songId) async {
+    await database.customStatement(
+      "UPDATE songs SET user_rating = 4, starred = 1767225600 "
+      "WHERE id = '$songId'",
+    );
+    await database.customStatement(
+      "INSERT INTO playlists (id, name, is_local) VALUES ('loc', 'Loc', 1)",
+    );
+    await database.customStatement(
+      'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
+      "VALUES ('loc', '$songId', 0)",
+    );
+  }
+
+  /// [newId] took over [oldId]: one row, one file, and what the user chose.
+  Future<void> expectMerged(
+    String oldId,
+    String newId,
+    File oldFile,
+    File newFile, {
+    Map<String, String> others = const {},
+  }) async {
+    expect(await aliases(), {oldId: newId});
+    expect(await database.libraryDao.getSongById(oldId), isNull);
+    expect(await downloads(), {newId: newFile.path, ...others});
+    expect((oldFile.existsSync(), newFile.existsSync()), (false, true));
+  }
+
+  Future<void> expectChoices(String songId) async {
+    final row = (await database.libraryDao.getSongById(songId))!;
+    expect(row.starred, isNotNull);
+    expect(row.userRating, 4);
+    final places = await database
+        .customSelect(
+          "SELECT song_id FROM playlist_songs WHERE playlist_id = 'loc'",
+        )
+        .get();
+    expect(
+      [for (final place in places) place.read<String>('song_id')],
+      [songId],
+    );
+  }
 
   /// p and c are synced and downloaded, then the library is reset.
   Future<(File, File)> downloadBothAndReset() async {
@@ -289,19 +333,6 @@ void _copiesTests() {
     expect(row.starred, isNotNull);
   }, skip: !sqliteAvailable);
 
-  test('a full sync over artist pages that omit the album keeps both '
-      'files', () async {
-    final files = await downloadBothAndReset();
-    api.fastPathErrors[0] = const SubsonicNotFoundException(message: 'no');
-    api.artistDetails['artist'] = api.artists.single.copyWith(
-      albums: [api.albumDetails['comp']!, api.albumDetails['fill']!],
-    );
-
-    await sync();
-
-    await expectBoth(files);
-  }, skip: !sqliteAvailable);
-
   test(
     'a new server id on the same album still merges two downloads',
     () async {
@@ -338,4 +369,162 @@ void _copiesTests() {
     expect(await downloads(), {'n1': file.path});
     expect(file.existsSync(), isTrue);
   }, skip: !sqliteAvailable);
+
+  for (final reset in [null, 'the re-issue', 'the full syncs']) {
+    test('a song re-issued with its renamed album merges two downloads '
+        '(reset before ${reset ?? 'nothing'})', () async {
+      final old = _song('p', album: 'solo', mbid: 'm');
+      serve([old, ...rest]);
+      await sync();
+      final oldFile = await download('p');
+      await choose('p');
+      if (reset == 'the re-issue') {
+        await database.libraryDao.clearLibraryData();
+        await sync();
+      }
+
+      serve([
+        _song('n1', album: 'renamed', albumName: 'Renamed', mbid: 'm'),
+        ...rest,
+      ]);
+      expect(
+        (await engine.hydrateAlbum('renamed')).status,
+        LibrarySyncStatus.succeeded,
+      );
+      final newFile = await download('n1');
+      if (reset == 'the full syncs') {
+        await database.libraryDao.clearLibraryData();
+      }
+      await sync();
+      await sync();
+
+      await expectMerged('p', 'n1', oldFile, newFile);
+      await expectChoices('n1');
+    }, skip: !sqliteAvailable);
+  }
+
+  test('opening the album merges a re-issue on it that a full sync left '
+      'contested', () async {
+    serve([p, c, ...rest]);
+    await sync();
+    final oldFile = await download('p');
+    final copy = await download('c');
+    await choose('p');
+    serve([_song('n1', albumName: 'Hits', mbid: 'm'), c, ...rest]);
+    await sync();
+    await sync();
+    // Contested: p and c could each be the other's new id.
+    expect(await aliases(), isEmpty);
+    expect(
+      (await database.libraryDao.getSongById('p'))!.serverDeletedAt,
+      isNotNull,
+    );
+    final newFile = await download('n1');
+
+    await engine.hydrateAlbum('album');
+
+    await expectMerged('p', 'n1', oldFile, newFile, others: {'c': copy.path});
+    await expectChoices('n1');
+  }, skip: !sqliteAvailable);
+
+  test('opening the album after a reset merges a re-issue on it', () async {
+    serve([_song('p', mbid: 'm', liked: true), ...rest]);
+    await sync();
+    final oldFile = await download('p');
+    await database.libraryDao.clearLibraryData();
+    serve([_song('n1', mbid: 'm'), ...rest]);
+    final newFile = await download('n1');
+    expect(
+      (await database.libraryDao.getSongById('p'))!.serverDeletedAt,
+      isNull,
+    );
+
+    await engine.hydrateAlbum('album');
+
+    await expectMerged('p', 'n1', oldFile, newFile);
+  }, skip: !sqliteAvailable);
+
+  test('a playlist entry without an album id merges two downloads', () async {
+    serve([_song('p', mbid: 'm', liked: true), ...rest]);
+    await sync();
+    final oldFile = await download('p');
+    await database.libraryDao.clearLibraryData();
+    final newFile = await download('n1');
+    const playlist = Playlist(id: 'pl', name: 'Mix', songCount: 1);
+    api.playlists.add(playlist);
+    api.playlistDetails['pl'] = playlist.copyWith(
+      entries: const [
+        Song(
+          id: 'n1',
+          title: 'Track',
+          artist: 'Artist',
+          artistId: 'artist',
+          track: 1,
+          duration: 100,
+          musicBrainzId: 'm',
+        ),
+      ],
+    );
+
+    await engine.hydratePlaylist('pl');
+
+    await expectMerged('p', 'n1', oldFile, newFile);
+  }, skip: !sqliteAvailable);
+
+  test('a re-issue inside an album whose answer stays short merges two '
+      'downloads', () async {
+    serve([_song('p', mbid: 'm', liked: true), ...rest]);
+    await sync();
+    final oldFile = await download('p');
+    await database.libraryDao.clearLibraryData();
+    serve([_song('n1', mbid: 'm'), ...rest]);
+    api.albumDetails['album'] = api.albumDetails['album']!.copyWith(
+      songCount: 3,
+    );
+    final newFile = await download('n1');
+
+    await engine.executeSyncPlan(await repairPlanAfterDialog(database));
+
+    await expectMerged('p', 'n1', oldFile, newFile);
+  }, skip: !sqliteAvailable);
+
+  for (final reset in [false, true]) {
+    test('a song the server still lists keeps both files while its album is '
+        'not listed (${reset ? 'after a reset' : 'live row'})', () async {
+      final old = _song('p', album: 'solo', mbid: 'm', liked: true);
+      // Enough albums for the sync to ask the server's song list.
+      final more = [
+        for (var i = 0; i < 6; i++) _song('x$i', album: 'x$i', title: 'X$i'),
+      ];
+      serve([old, c, ...rest, ...more]);
+      await sync();
+      final files = (await download('p'), await download('c'));
+      if (reset) await database.libraryDao.clearLibraryData();
+
+      serve([c, ...rest, ...more]);
+      api.bulkSongPages[0] = [old];
+      api.calls.clear();
+      await sync();
+
+      expect(api.calls, contains(startsWith('searchSongsPage')));
+      await expectBoth(files);
+    }, skip: !sqliteAvailable);
+  }
+
+  test(
+    'a new album id named only with punctuation merges two downloads',
+    () async {
+      serve([_song('p', albumName: '+', mbid: 'm'), ...rest]);
+      await sync();
+      final oldFile = await download('p');
+      serve([_song('n1', album: 'again', albumName: '+', mbid: 'm'), ...rest]);
+      final newFile = await download('n1');
+
+      await sync();
+      await sync();
+
+      await expectMerged('p', 'n1', oldFile, newFile);
+    },
+    skip: !sqliteAvailable,
+  );
 }

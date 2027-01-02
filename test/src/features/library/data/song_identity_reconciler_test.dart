@@ -930,8 +930,8 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    // #1887 keeps two downloads of differently named albums apart, but an
-    // external copy is named after its remote release.
+    // #1887 keeps two downloads apart while the old song may be live, but not
+    // for an external copy.
     for (final (tier, mbid, duration) in [
       ('MBID', 'd1e0a99e-1894-457b-ba6a-985eeef4d0c4', 242),
       ('single-copy', null, 239),
@@ -962,7 +962,7 @@ void main() {
         }
 
         if (tier == 'opened album') {
-          // Hydration does not merge two library downloads.
+          // Library downloads would be kept apart.
           final songs = await database.select(database.songsTable).get();
           final session = SongIdentityReconciler(database.songIdentityDao)
               .startSession(
@@ -970,7 +970,7 @@ void main() {
                   for (final song in songs)
                     if (song.id != 'lib') song,
                 ],
-                mergeDownloads: false,
+                mayBeLive: (_, _) => true,
               );
           await session.reconcile([
             for (final song in songs)

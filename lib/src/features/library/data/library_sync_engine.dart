@@ -733,6 +733,13 @@ class _NewestAlbumHealthProbe {
   final int debtStreak;
 }
 
+/// Whether both rows name an album, and not the same one. A song retained as
+/// removed from the server has no album id.
+bool _onOtherAlbum(SongsTableData old, SongsTableData canonical) =>
+    old.albumId != null &&
+    canonical.albumId != null &&
+    old.albumId != canonical.albumId;
+
 class DriftLibrarySyncEngine implements SyncPlanExecutor {
   new({
     required this._api,
@@ -4505,6 +4512,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final deferredCacheFiles = <String>[];
     final provisionalSongs = await _database.songIdentityDao
         .getProvisionalSongs(serverId: serverId);
+    // Albums this generation has not read: their songs may still be live.
+    final unreadAlbumIds = <String>{};
+    bool mayBeLive(SongsTableData old, SongsTableData canonical) =>
+        _onOtherAlbum(old, canonical) &&
+        (unreadAlbumIds.contains(old.albumId) ||
+            metrics.listedSongIds.contains(old.id));
     final identitySession = provisionalSongs.isEmpty
         ? null
         : SongIdentityReconciler(
@@ -4512,7 +4525,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             onBeforeRemap: onBeforeSongIdentityRemap,
             readActiveSongId: readActiveSongId,
             deferredFileDeletions: deferredCacheFiles,
-          ).startSession(provisionalSongs: provisionalSongs);
+          ).startSession(
+            provisionalSongs: provisionalSongs,
+            mayBeLive: mayBeLive,
+          );
     final analysis = await LibraryCatalogDiffAnalyzer(
       _database,
       readActivePlayback: () =>
@@ -4554,6 +4570,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         throw const SyncCancelledException();
       }
       final beforeCatalog = await _database.libraryDao.getCatalogCounts();
+      unreadAlbumIds.addAll(
+        await _database.librarySyncCandidateDao.getPendingAlbumIds(
+          serverId: serverId,
+          generation: generation,
+        ),
+      );
       // Where a liked or rated album that left went can show in its songs'
       // recording ids. Read before the upserts below: a song that keeps its id
       // moves to its new album there.
@@ -4886,12 +4908,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                 .where((song) => !knownProvisionalIds.contains(song.id))
                 .toList(growable: false);
         if (lateProvisionalSongs.isNotEmpty) {
-          lateIdentitySession = SongIdentityReconciler(
-            _database.songIdentityDao,
-            onBeforeRemap: onBeforeSongIdentityRemap,
-            readActiveSongId: readActiveSongId,
-            deferredFileDeletions: deferredCacheFiles,
-          ).startSession(provisionalSongs: lateProvisionalSongs);
+          lateIdentitySession =
+              SongIdentityReconciler(
+                _database.songIdentityDao,
+                onBeforeRemap: onBeforeSongIdentityRemap,
+                readActiveSongId: readActiveSongId,
+                deferredFileDeletions: deferredCacheFiles,
+              ).startSession(
+                provisionalSongs: lateProvisionalSongs,
+                mayBeLive: mayBeLive,
+              );
           await _reconcileSongIdentitySession(
             lateIdentitySession,
             serverId: serverId,
@@ -7669,10 +7695,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           readActiveSongId: readActiveSongId,
           deferredFileDeletions: metrics.identityDeletions,
         ).startSession(
-          // One album or playlist does not show whether the other copy is
-          // still on the server, so two downloads are never merged here
-          // (#1887).
-          mergeDownloads: false,
+          // One album or playlist does not show that a song of another album
+          // is gone (#1887).
+          mayBeLive: _onOtherAlbum,
           provisionalSongs: await _database.songIdentityDao.getProvisionalSongs(
             serverId: metrics.serverId,
           ),

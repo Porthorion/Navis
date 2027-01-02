@@ -187,17 +187,17 @@ class SongIdentityReconciler {
         (song.duration ?? 0) >= _minSingleCopySeconds;
   }
 
-  /// A merge of two songs that both own a finished download deletes one of the
-  /// two files. Library songs merge then only when both name the same album,
-  /// and not at all without [mergeDownloads] (#1887). An external copy is named
-  /// after its remote release and always merges.
+  /// [mayBeLive] tells whether an old song may still be on the server. A merge
+  /// of two songs that both own a finished download deletes one of the two
+  /// files, so it waits while that holds (#1887). An external copy is not asked
+  /// about and always merges.
   SongIdentityReconciliationSession startSession({
     required List<SongsTableData> provisionalSongs,
     bool allowSingleCopy = false,
-    bool mergeDownloads = true,
+    bool Function(SongsTableData old, SongsTableData canonical)? mayBeLive,
   }) => SongIdentityReconciliationSession._(
     this,
-    mergeDownloads,
+    mayBeLive,
     _ProvisionalIdentityIndex(
       this,
       provisionalSongs,
@@ -230,13 +230,6 @@ class SongIdentityReconciler {
     return canonical == null || provisional == null || canonical == provisional;
   }
 
-  /// Both rows name an album, and it is the same one.
-  bool _sameAlbumName(SongsTableData a, SongsTableData b) {
-    final album = _normalizeIdentityMetadata(a.albumName ?? '');
-    return album.isNotEmpty &&
-        album == _normalizeIdentityMetadata(b.albumName ?? '');
-  }
-
   String _normalizeIdentityMetadata(String value) {
     return value
         .toLowerCase()
@@ -257,11 +250,11 @@ class SongIdentityReconciler {
 /// ambiguous for every claimant regardless of page arrival order, instead of
 /// silently honoring whichever row streamed first.
 class SongIdentityReconciliationSession {
-  new _(this._reconciler, this._mergeDownloads, this._index);
+  new _(this._reconciler, this._mayBeLive, this._index);
 
   final SongIdentityReconciler _reconciler;
   final _ProvisionalIdentityIndex _index;
-  final bool _mergeDownloads;
+  final bool Function(SongsTableData, SongsTableData)? _mayBeLive;
   final List<SongIdentityAlias> _aliases = <SongIdentityAlias>[];
   final List<SongIdentityAmbiguous> _ambiguousCases = <SongIdentityAmbiguous>[];
   final List<_ClaimDecision> _claims = <_ClaimDecision>[];
@@ -358,11 +351,7 @@ class SongIdentityReconciliationSession {
       final oldSongId = decision.provisional.id;
       // Left as an unmatched row: no review entry, nothing counted.
       if (!decision.provisional.isExternal &&
-          (!_mergeDownloads ||
-              !_reconciler._sameAlbumName(
-                canonicalSong,
-                decision.provisional,
-              )) &&
+          (_mayBeLive?.call(decision.provisional, canonicalSong) ?? false) &&
           await _reconciler._identityDao.bothDownloaded(
             oldSongId,
             canonicalSong.id,
