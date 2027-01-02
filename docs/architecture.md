@@ -11239,8 +11239,9 @@ contract.
   A merge deletes one of two finished permanent downloads, so it waits while the
   old song may still be on the server: it names another album id than the new
   song, and in a full sync that album has not been read or the server still
-  lists the old song. Album and playlist hydration cannot tell, so another album
-  id is enough there. A song retained as removed has no album id. An external
+  lists the old song. Album and playlist hydration cannot tell, so there it
+  waits for any other album id, a missing one included, until the old song is
+  marked removed. A full sync merges a song without an album id. An external
   copy always merges (#1887).
 - **Album/artist relinking.** Candidate staging tables carry
   `release_mbid`/`artist_mbid` (schema 80) promoted from OpenSubsonic

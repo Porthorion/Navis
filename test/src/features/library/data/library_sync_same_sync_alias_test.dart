@@ -444,18 +444,15 @@ void _copiesTests() {
     await expectMerged('p', 'n1', oldFile, newFile);
   }, skip: !sqliteAvailable);
 
-  test('a playlist entry without an album id merges two downloads', () async {
-    serve([_song('p', mbid: 'm', liked: true), ...rest]);
-    await sync();
-    final oldFile = await download('p');
-    await database.libraryDao.clearLibraryData();
-    final newFile = await download('n1');
+  test('a playlist entry without an album id keeps both files after a '
+      'reset', () async {
+    final files = await downloadBothAndReset();
     const playlist = Playlist(id: 'pl', name: 'Mix', songCount: 1);
     api.playlists.add(playlist);
     api.playlistDetails['pl'] = playlist.copyWith(
       entries: const [
         Song(
-          id: 'n1',
+          id: 'c',
           title: 'Track',
           artist: 'Artist',
           artistId: 'artist',
@@ -468,7 +465,7 @@ void _copiesTests() {
 
     await engine.hydratePlaylist('pl');
 
-    await expectMerged('p', 'n1', oldFile, newFile);
+    await expectBoth(files);
   }, skip: !sqliteAvailable);
 
   test('a re-issue inside an album whose answer stays short merges two '
@@ -510,6 +507,31 @@ void _copiesTests() {
       await expectBoth(files);
     }, skip: !sqliteAvailable);
   }
+
+  test('a removed song the server lists again merges two downloads', () async {
+    serve([_song('p', mbid: 'm', liked: true), ...rest]);
+    await sync();
+    final oldFile = await download('p');
+    serve(rest);
+    await sync();
+    await sync();
+    final gone = (await database.libraryDao.getSongById('p'))!;
+    expect((gone.albumId, gone.serverDeletedAt != null), (null, true));
+
+    // Enough albums for the sync to ask the server's song list.
+    serve([
+      _song('n1', mbid: 'm'),
+      ...rest,
+      for (var i = 0; i < 8; i++) _song('x$i', album: 'x$i', title: 'X$i'),
+    ]);
+    api.bulkSongPages[0] = [_song('p', mbid: 'm')];
+    api.calls.clear();
+    final newFile = await download('n1');
+    await sync();
+
+    expect(api.calls, contains(startsWith('searchSongsPage')));
+    await expectMerged('p', 'n1', oldFile, newFile);
+  }, skip: !sqliteAvailable);
 
   test(
     'a new album id named only with punctuation merges two downloads',

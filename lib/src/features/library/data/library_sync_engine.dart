@@ -733,13 +733,6 @@ class _NewestAlbumHealthProbe {
   final int debtStreak;
 }
 
-/// Whether both rows name an album, and not the same one. A song retained as
-/// removed from the server has no album id.
-bool _onOtherAlbum(SongsTableData old, SongsTableData canonical) =>
-    old.albumId != null &&
-    canonical.albumId != null &&
-    old.albumId != canonical.albumId;
-
 class DriftLibrarySyncEngine implements SyncPlanExecutor {
   new({
     required this._api,
@@ -4512,10 +4505,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final deferredCacheFiles = <String>[];
     final provisionalSongs = await _database.songIdentityDao
         .getProvisionalSongs(serverId: serverId);
-    // Albums this generation has not read: their songs may still be live.
+    // Albums this generation has not read: their songs may still be live. A
+    // song retained as removed has no album id, so it merges.
     final unreadAlbumIds = <String>{};
     bool mayBeLive(SongsTableData old, SongsTableData canonical) =>
-        _onOtherAlbum(old, canonical) &&
+        old.albumId != null &&
+        old.albumId != canonical.albumId &&
         (unreadAlbumIds.contains(old.albumId) ||
             metrics.listedSongIds.contains(old.id));
     final identitySession = provisionalSongs.isEmpty
@@ -7696,8 +7691,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           deferredFileDeletions: metrics.identityDeletions,
         ).startSession(
           // One album or playlist does not show that a song of another album
-          // is gone (#1887).
-          mayBeLive: _onOtherAlbum,
+          // is gone, and a playlist entry may name no album (#1887).
+          mayBeLive: (old, canonical) =>
+              old.albumId != canonical.albumId && old.serverDeletedAt == null,
           provisionalSongs: await _database.songIdentityDao.getProvisionalSongs(
             serverId: metrics.serverId,
           ),
