@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Rating an album on a phone now opens a small window, so the stars no longer run past the edge of the screen.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Flat Surfaces now also removes the shadows, glows and gradients it missed, such as on the Genre and Radio tiles, the cast icon, sliders and the full cover on Now Playing.',
         type: ChangelogEntryType.fix,
       ),

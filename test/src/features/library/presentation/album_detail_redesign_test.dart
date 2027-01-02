@@ -1,6 +1,7 @@
 import 'dart:ui' show Tristate;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -567,6 +568,203 @@ void main() {
     }
   });
 
+  // #1852: on a portrait phone Rate opens a dialog; expanding in the row ran
+  // past the screen edge.
+  group('phone album rating', () {
+    final rate = find.byTooltip('Rating');
+    final dialog = find.byType(AlertDialog);
+    Finder star(int i) => find.descendant(
+      of: dialog,
+      matching: find.bySemanticsLabel(RegExp('^Rate $i star')),
+    );
+
+    Future<void> seed(int? rating) async {
+      await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
+        // No artist row in this database, so no foreign key to it.
+        _album().album.toCompanion(true).copyWith(artistId: const Value(null)),
+      ]);
+      await database.libraryDao.setEntityRating('album', 'album-1', rating);
+    }
+
+    Future<int?> stored() async =>
+        (await database.select(database.albumsTable).getSingle()).userRating;
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      // Long enough for a page transition to leave the old page offstage.
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    Future<void> open(WidgetTester tester) async {
+      await tester.tap(rate);
+      await settle(tester);
+    }
+
+    for (final width in const <double>[320, 360, 390, 430]) {
+      for (final scale in const <double>[1, 1.3, 2]) {
+        testWidgets('$width at text scale $scale: dialog, nothing past edge', (
+          tester,
+        ) async {
+          await seed(3);
+          await pump(
+            tester,
+            size: Size(width, 844),
+            context: _phone,
+            textScale: scale,
+          );
+          await tester.pump();
+          for (final button in <Finder>[
+            rate,
+            find.byTooltip('Show menu').first,
+          ]) {
+            expect(tester.getRect(button).right, lessThanOrEqualTo(width));
+          }
+          await open(tester);
+          expect(dialog, findsOneWidget);
+          for (var i = 1; i <= 5; i++) {
+            expect(tester.getRect(star(i)).right, lessThanOrEqualTo(width));
+          }
+          expect(tester.takeException(), isNull);
+          await dispose(tester);
+        });
+      }
+    }
+
+    testWidgets('320: icon-only, 48 px, name and rating announced', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await seed(3);
+      await pump(tester, size: const Size(320, 844), context: _phone);
+      await tester.pump();
+      expect(find.text('3/5'), findsNothing);
+      // The tap target, which is larger than the drawn button.
+      final target = tester.getSize(
+        find.ancestor(of: rate, matching: find.byType(IconButton)),
+      );
+      expect(target.width, greaterThanOrEqualTo(48));
+      expect(target.height, greaterThanOrEqualTo(48));
+      final data = tester
+          .getSemantics(find.byIcon(Icons.star_rounded).first)
+          .getSemanticsData();
+      expect(data.label, 'Rating');
+      expect(data.value, '3/5');
+      handle.dispose();
+      await dispose(tester);
+    });
+
+    testWidgets('a choice saves and closes; the same star clears', (
+      tester,
+    ) async {
+      await seed(null);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      await open(tester);
+      await tester.tap(star(4));
+      await settle(tester);
+      expect(dialog, findsNothing);
+      expect(await stored(), 4);
+      expect(find.text('4/5'), findsOneWidget);
+
+      await open(tester);
+      await tester.tap(star(4));
+      await settle(tester);
+      expect(await stored(), isNull);
+      await dispose(tester);
+    });
+
+    testWidgets('Cancel and back leave the rating alone', (tester) async {
+      await seed(2);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      await open(tester);
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(dialog, findsNothing);
+
+      await open(tester);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(dialog, findsNothing);
+      expect(find.byType(AlbumDetailScreen), findsOneWidget);
+      expect(await stored(), 2);
+      await dispose(tester);
+    });
+
+    testWidgets('a double tap neither pops the page nor clears', (
+      tester,
+    ) async {
+      await seed(null);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      // The page must be poppable for a stray second pop to show.
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const AdaptiveContextScope(
+            adaptiveContext: _phone,
+            child: AlbumDetailScreen(albumId: 'album-1'),
+          ),
+        ),
+      );
+      await settle(tester);
+      await open(tester);
+      await tester.tap(star(4));
+      // The dialog is leaving, so this one lands on nothing.
+      await tester.tap(star(4), warnIfMissed: false);
+      await settle(tester);
+      expect(dialog, findsNothing);
+      expect(navigator.canPop(), isTrue);
+      expect(await stored(), 4);
+      await dispose(tester);
+    });
+
+    testWidgets('a change while the dialog is open shows in it', (
+      tester,
+    ) async {
+      await seed(1);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      await open(tester);
+      await database.libraryDao.setEntityRating('album', 'album-1', 5);
+      await settle(tester);
+      expect(
+        find.descendant(of: dialog, matching: find.byIcon(Icons.star)),
+        findsNWidgets(5),
+      );
+      await dispose(tester);
+    });
+
+    testWidgets('a choice after the page closed still saves', (tester) async {
+      await seed(null);
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      final page = MaterialPageRoute<void>(
+        builder: (_) => const AdaptiveContextScope(
+          adaptiveContext: _phone,
+          child: AlbumDetailScreen(albumId: 'album-1'),
+        ),
+      );
+      navigator.push(page);
+      await settle(tester);
+      await open(tester);
+      navigator.removeRoute(page);
+      await settle(tester);
+      await tester.tap(star(3));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(dialog, findsNothing);
+      expect(await stored(), 3);
+      await dispose(tester);
+    });
+
+    testWidgets('wide layout still rates in the row', (tester) async {
+      await seed(null);
+      await pump(tester, size: const Size(1280, 800), context: _desktop);
+      await tester.tap(rate);
+      await settle(tester);
+      expect(dialog, findsNothing);
+      expect(find.byIcon(Icons.close), findsOneWidget);
+      await dispose(tester);
+    });
+  });
+
   // N6 P2b: the song menu opens as an anchored popover on tablets, the bottom
   // sheet on phones.
   group('song menu', () {
@@ -605,6 +803,34 @@ void main() {
       await tester.longPress(find.text('Wide Track 1'));
       await tester.pump(const Duration(seconds: 1));
       expectPopover();
+      await dispose(tester);
+    });
+
+    testWidgets('tablet: Rating opens the dialog; a star saves and closes it', (
+      tester,
+    ) async {
+      // The song row alone: no album row here for its foreign key.
+      await database
+          .into(database.songsTable)
+          .insert(
+            _songs.first.toCompanion(true).copyWith(albumId: const Value(null)),
+          );
+      await pump(tester, size: const Size(1280, 800), context: _touch);
+      await tester.longPress(find.text('Wide Track 1'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(
+        find.descendant(of: popover, matching: find.text('Rating')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.bySemanticsLabel('Rate 3 stars'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(AlbumDetailScreen), findsOneWidget);
+      final song = await database.select(database.songsTable).getSingle();
+      expect(song.userRating, 3);
       await dispose(tester);
     });
 

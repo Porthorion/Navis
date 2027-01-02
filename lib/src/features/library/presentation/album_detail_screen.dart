@@ -1806,11 +1806,13 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                                 ),
                                         ),
                                         const SizedBox(width: 4),
+                                        // A dialog, not the expanding stars:
+                                        // those ran past a phone's edge.
                                         _RatingButton(
                                           rating: albumRating,
-                                          loading: _isUpdatingRating,
-                                          onChanged: (next) => unawaited(
-                                            _updateAlbumRating(next),
+                                          iconOnly: constraints.maxWidth < 360,
+                                          onOpen: () => unawaited(
+                                            _showAlbumRatingDialog(albumRating),
                                           ),
                                         ),
                                         const Spacer(),
@@ -2419,42 +2421,58 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     }
   }
 
-  Future<void> _showSongRatingDialog(SongsTableData song) {
+  Future<void> _showSongRatingDialog(SongsTableData song) => _showRatingDialog(
+    rating: (ref) => ref.watch(songRatingProvider(song.id)).asData?.value,
+    save: (next, ref) => setSongRating(song.id, next, ref),
+  );
+
+  Future<void> _showAlbumRatingDialog(int? fallback) {
+    final albumId = widget.albumId;
+    return _showRatingDialog(
+      rating: (ref) =>
+          ref.watch(albumRatingProvider(albumId)).asData?.value ?? fallback,
+      save: (next, ref) => setAlbumRating(albumId, next, ref),
+    );
+  }
+
+  /// [save] gets the dialog's own ref, so a choice still counts when the page
+  /// has closed underneath.
+  Future<void> _showRatingDialog({
+    required int? Function(WidgetRef ref) rating,
+    required Future<void> Function(int rating, WidgetRef ref) save,
+  }) {
     final l10n = AppLocalizations.of(context)!;
     return showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.ratingTitle),
         content: Consumer(
-          builder: (_, ratingRef, _) {
-            final rating = ratingRef
-                .watch(songRatingProvider(song.id))
-                .asData
-                ?.value;
-            return RatingWidget(
-              rating: rating,
-              onChanged: (next) {
-                unawaited(
-                  setSongRating(song.id, next, ref)
-                      .then((_) {
-                        if (dialogContext.mounted) {
-                          Navigator.of(dialogContext).pop();
-                        }
-                      })
-                      .catchError((_) {
-                        if (mounted) {
-                          showAppNotice(
-                            context,
-                            message: l10n.ratingUpdateFailed,
-                            level: AppNoticeLevel.error,
-                          );
-                        }
-                      }),
-                );
-              },
-            );
-          },
+          builder: (_, ratingRef, _) => RatingWidget(
+            rating: rating(ratingRef),
+            onChanged: (next) {
+              unawaited(
+                save(next, ratingRef).catchError((_) {
+                  if (mounted) {
+                    showAppNotice(
+                      context,
+                      message: l10n.ratingUpdateFailed,
+                      level: AppNoticeLevel.error,
+                    );
+                  }
+                }),
+              );
+              // At once, not after the save: the Navigator then swallows a
+              // second tap, which would otherwise pop the page underneath.
+              Navigator.of(dialogContext).pop();
+            },
+          ),
         ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.cancelAction),
+          ),
+        ],
       ),
     );
   }
@@ -3244,15 +3262,20 @@ const double _kRatingHeight = 40;
 
 /// Collapsed: an outlined button showing a star icon with "Rate" or "n/5".
 /// Expanded: an inline row of 5 tappable stars with hover-fill on desktop.
+/// With [onOpen] it never expands: a tap hands over to the caller.
 class _RatingButton extends StatefulWidget {
   const new({
     required this.rating,
-    required this.onChanged,
+    this.onChanged,
+    this.onOpen,
+    this.iconOnly = false,
     this.loading = false,
   });
 
   final int? rating;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int>? onChanged;
+  final VoidCallback? onOpen;
+  final bool iconOnly;
   final bool loading;
 
   @override
@@ -3306,7 +3329,7 @@ class _RatingButtonState extends State<_RatingButton>
   void _confirm(int value) {
     // Tapping the current rating deselects it (sets to 0).
     final next = value == (widget.rating ?? 0) ? 0 : value;
-    widget.onChanged(next);
+    widget.onChanged!(next);
     _collapse();
   }
 
@@ -3327,7 +3350,36 @@ class _RatingButtonState extends State<_RatingButton>
     // scales. The star retains the action, while its tooltip and semantics
     // preserve its name for discovery.
     final showCollapsedLabel =
-        MediaQuery.textScalerOf(context).scale(13) <= 16.9;
+        !widget.iconOnly && MediaQuery.textScalerOf(context).scale(13) <= 16.9;
+    // The star alone says nothing about the rating to a screen reader.
+    final hiddenRating = hasRating
+        ? l10n.ratingValueShort(widget.rating!)
+        : null;
+    if (widget.onOpen != null && !showCollapsedLabel) {
+      return IconButton(
+        tooltip: l10n.ratingTitle,
+        onPressed: widget.onOpen,
+        // The pill as drawn elsewhere, inside a 48 px tap target.
+        style: IconButton.styleFrom(
+          backgroundColor: cs.surfaceContainerHigh,
+          fixedSize: const Size(_kIconOnlyWidth, _kRatingHeight),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(pillRadius),
+          ),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          visualDensity: VisualDensity.standard,
+        ),
+        icon: Semantics(
+          label: l10n.ratingTitle,
+          value: hiddenRating,
+          child: Icon(
+            hasRating ? Icons.star_rounded : Icons.star_border_rounded,
+            size: 16,
+            color: hasRating ? cs.secondary : cs.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
     final collapsedWidth = showCollapsedLabel
         ? _kCollapsedWidth
         : _kIconOnlyWidth;
@@ -3452,7 +3504,9 @@ class _RatingButtonState extends State<_RatingButton>
                           child: Tooltip(
                             message: l10n.ratingTitle,
                             child: InkWell(
-                              onTap: widget.loading ? null : _expand,
+                              onTap: widget.loading
+                                  ? null
+                                  : widget.onOpen ?? _expand,
                               borderRadius: BorderRadius.circular(pillRadius),
                               child: SizedBox(
                                 width: collapsedWidth,
