@@ -11837,11 +11837,13 @@ download naming throws when all 100 collision candidates are occupied.
    (no cascade): a waiting download is dropped when its row is missing, and one
    the server no longer has is hidden by the rebuild like any deleted song.
    Library songs with a finished permanent download are kept the same way, so
-   the download follows a new server id at the first sync; that sync also
-   matches a download it keeps because the old id left the catalog. Loading one
-   album or playlist before the rebuild leaves these waiting downloads alone
-   (a copy of the recording there could take the file), so only the full sync
-   links them.
+   the download follows a new server id at the first full sync. That sync
+   leaves a waiting download alone when it did not read the song's album (or
+   got a short answer, or no artist page lists the album) or an index lists the
+   song without its row. Loading one album or playlist before the rebuild
+   leaves these waiting downloads alone too. In any sync, two songs that both
+   own a finished download are merged only when their album names match, so no
+   second file is deleted.
    It also keeps every hidden song the user chose
    (see Hidden songs are listed). Retained songs and parents become provisional,
    hidden songs excepted.

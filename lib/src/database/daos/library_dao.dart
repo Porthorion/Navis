@@ -152,7 +152,6 @@ class RetainedServerSongsResult {
   const new({
     this.deferredCacheFiles = const <String>[],
     this.retainedUnavailableIds = const <String>[],
-    this.keptDownloadCount = 0,
   });
 
   final List<String> deferredCacheFiles;
@@ -160,9 +159,6 @@ class RetainedServerSongsResult {
   /// Rows kept because they own user state or references; candidates for
   /// recovery review rather than silent deletion.
   final List<String> retainedUnavailableIds;
-
-  /// Rows kept only for their finished download; not listed for review.
-  final int keptDownloadCount;
 }
 
 class LibraryCatalogCounts {
@@ -4053,7 +4049,6 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     final now = DateTime.now();
     final deferredCacheFiles = <String>[];
     final retainedUnavailableIds = <String>[];
-    var keptDownloadCount = 0;
     const chunkSize = 500;
     for (final chunk in chunked(ids, chunkSize)) {
       await attachedDatabase.songIdentityDao.recordLeavingSongs(chunk);
@@ -4075,7 +4070,6 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           preservedIds.add(cache.songId);
         }
       }
-      keptDownloadCount += preservedIds.length;
       final ownedIds = await _ownedSongIds(
         chunk.where((id) => !preservedIds.contains(id)).toList(),
       );
@@ -4148,7 +4142,6 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     return RetainedServerSongsResult(
       deferredCacheFiles: deferredCacheFiles,
       retainedUnavailableIds: retainedUnavailableIds,
-      keptDownloadCount: keptDownloadCount,
     );
   }
 

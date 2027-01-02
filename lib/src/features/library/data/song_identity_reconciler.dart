@@ -139,7 +139,11 @@ class SongIdentityReconciler {
     final candidates = await _identityDao.getLibrarySongsByMatchTitle(
       copies.map((song) => song.title),
     );
-    final session = startSession(provisionalSongs: copies);
+    // An external copy is named after its remote release: it still merges.
+    final session = startSession(
+      provisionalSongs: copies,
+      keepDownloadsApart: false,
+    );
     await session.reconcile(candidates);
     await session.finalize();
     final aliases = <SongIdentityAlias>[...session.summary.aliases];
@@ -163,6 +167,7 @@ class SongIdentityReconciler {
         final single = startSession(
           provisionalSongs: remaining,
           allowSingleCopy: true,
+          keepDownloadsApart: false,
         );
         await single.reconcile(singleCandidates);
         await single.finalize();
@@ -190,8 +195,10 @@ class SongIdentityReconciler {
   SongIdentityReconciliationSession startSession({
     required List<SongsTableData> provisionalSongs,
     bool allowSingleCopy = false,
+    bool keepDownloadsApart = true,
   }) => SongIdentityReconciliationSession._(
     this,
+    keepDownloadsApart,
     _ProvisionalIdentityIndex(
       this,
       provisionalSongs,
@@ -244,10 +251,14 @@ class SongIdentityReconciler {
 /// ambiguous for every claimant regardless of page arrival order, instead of
 /// silently honoring whichever row streamed first.
 class SongIdentityReconciliationSession {
-  new _(this._reconciler, this._index);
+  new _(this._reconciler, this._keepDownloadsApart, this._index);
 
   final SongIdentityReconciler _reconciler;
   final _ProvisionalIdentityIndex _index;
+
+  /// Merging deletes one of two download files, so rows of differently named
+  /// albums that both own one stay two songs (#1833).
+  final bool _keepDownloadsApart;
   final List<SongIdentityAlias> _aliases = <SongIdentityAlias>[];
   final List<SongIdentityAmbiguous> _ambiguousCases = <SongIdentityAmbiguous>[];
   final List<_ClaimDecision> _claims = <_ClaimDecision>[];
@@ -342,6 +353,22 @@ class SongIdentityReconciliationSession {
       await _reconciler._identityDao.markCanonical(canonicalSong.id);
     } else {
       final oldSongId = decision.provisional.id;
+      final album = _reconciler._normalizeIdentityMetadata(
+        canonicalSong.albumName ?? '',
+      );
+      // Left as an unmatched row: no review entry, nothing counted.
+      if (_keepDownloadsApart &&
+          (album.isEmpty ||
+              album !=
+                  _reconciler._normalizeIdentityMetadata(
+                    decision.provisional.albumName ?? '',
+                  )) &&
+          await _reconciler._identityDao.bothDownloaded(
+            oldSongId,
+            canonicalSong.id,
+          )) {
+        return;
+      }
       final wasActive = _reconciler.readActiveSongId?.call() == oldSongId;
       await _reconciler.onBeforeRemap?.call(<String, String>{
         oldSongId: canonicalSong.id,

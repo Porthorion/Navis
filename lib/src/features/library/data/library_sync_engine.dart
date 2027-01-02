@@ -4242,6 +4242,49 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     return listed;
   }
 
+  /// Ids of the downloads waiting since a library reset whose song this run
+  /// neither staged nor can call gone.
+  Future<Set<String>> _unseenWaitingDownloads(
+    List<SongsTableData> provisionalSongs, {
+    required int serverId,
+    required int generation,
+    required Set<String>? artistPageAlbumIds,
+    required _SyncRunMetrics metrics,
+  }) async {
+    if (provisionalSongs.isEmpty) return const <String>{};
+    final free = {
+      for (final song in await _database.songIdentityDao.getProvisionalSongs(
+        serverId: serverId,
+        leaveWaitingDownloads: true,
+      ))
+        song.id,
+    };
+    final waiting = [
+      for (final song in provisionalSongs)
+        if (!free.contains(song.id)) song,
+    ];
+    if (waiting.isEmpty) return const <String>{};
+    final staged = await _database.librarySyncCandidateDao.getSongIds(
+      serverId: serverId,
+      generation: generation,
+    );
+    final unread = (await _database.librarySyncCandidateDao.getPendingAlbumIds(
+      serverId: serverId,
+      generation: generation,
+    )).toSet();
+    return {
+      for (final song in waiting)
+        if (!staged.contains(song.id) &&
+            (unread.contains(song.albumId) ||
+                // A believed short answer does not free a download.
+                metrics.believedShortAlbumIds.contains(song.albumId) ||
+                (artistPageAlbumIds != null &&
+                    !artistPageAlbumIds.contains(song.albumId)) ||
+                metrics.listedSongIds.contains(song.id)))
+          song.id,
+    };
+  }
+
   /// Leaves the candidate collecting (or held) and logs why promotion waits.
   Future<void> _deferPromotion({
     required int serverId,
@@ -4505,6 +4548,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final deferredCacheFiles = <String>[];
     final provisionalSongs = await _database.songIdentityDao
         .getProvisionalSongs(serverId: serverId);
+    // A copy would take a waiting download whose own song this run did not
+    // see, so that row is not offered to the session (#1833). It stays in
+    // [provisionalSongs], which keeps the late pass off it too.
+    final held = await _unseenWaitingDownloads(
+      provisionalSongs,
+      serverId: serverId,
+      generation: generation,
+      artistPageAlbumIds: artistPageAlbumIds,
+      metrics: metrics,
+    );
     final identitySession = provisionalSongs.isEmpty
         ? null
         : SongIdentityReconciler(
@@ -4512,7 +4565,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             onBeforeRemap: onBeforeSongIdentityRemap,
             readActiveSongId: readActiveSongId,
             deferredFileDeletions: deferredCacheFiles,
-          ).startSession(provisionalSongs: provisionalSongs);
+          ).startSession(
+            provisionalSongs: [
+              for (final song in provisionalSongs)
+                if (!held.contains(song.id)) song,
+            ],
+          );
     final analysis = await LibraryCatalogDiffAnalyzer(
       _database,
       readActivePlayback: () =>
@@ -4838,7 +4896,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
       // Ids only: rows are re-read in chunks after the late identity pass.
       final retainedForReview = <String>[];
-      var keptDownloadCount = 0;
       await for (final staleSongs in _keysetPages(
         fetch: (afterId) => _database.librarySyncCandidateDao.getStaleSongsPage(
           serverId: serverId,
@@ -4868,7 +4925,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         deferredCacheFiles.addAll(removal.deferredCacheFiles);
         retainedUnavailableCount += removal.retainedUnavailableIds.length;
         retainedForReview.addAll(removal.retainedUnavailableIds);
-        keptDownloadCount += removal.keptDownloadCount;
       }
 
       // Rows this promotion just kept as provisional (downloads of rebuilt
@@ -4877,9 +4933,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // then. Only promotions that kept rows pay for this pass.
       SongIdentityReconciliationSession? lateIdentitySession;
       var lateProvisionalSongs = const <SongsTableData>[];
-      if (preserved.songIds.isNotEmpty ||
-          retainedUnavailableCount > 0 ||
-          keptDownloadCount > 0) {
+      if (preserved.songIds.isNotEmpty || retainedUnavailableCount > 0) {
         final knownProvisionalIds = <String>{
           for (final song in provisionalSongs) song.id,
         };

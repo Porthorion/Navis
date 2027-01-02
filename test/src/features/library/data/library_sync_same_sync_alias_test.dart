@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 
 import 'dart:io';
@@ -120,10 +123,11 @@ Song _song(
   String title = 'Track',
   String? mbid,
   bool liked = false,
+  String? albumName,
 }) => Song(
   id: id,
   title: title,
-  album: 'Name $album',
+  album: albumName ?? 'Name $album',
   albumId: album,
   artist: 'Artist',
   artistId: 'artist',
@@ -164,7 +168,7 @@ void downloadRelinkTests() {
       for (final id in {for (final song in songs) song.albumId!})
         Album(
           id: id,
-          name: 'Name $id',
+          name: songs.firstWhere((song) => song.albumId == id).album!,
           artistId: 'artist',
           artist: 'Artist',
           songCount: songs.where((song) => song.albumId == id).length,
@@ -245,6 +249,8 @@ void downloadRelinkTests() {
         serve([_song('n1', liked: liked)]);
         if (resetFirst) await reset();
         await sync();
+        // Without a reset the link comes one sync late, as for any song.
+        if (!resetFirst) await sync();
 
         expect(await downloads(), {'n1': file.path});
         expect(file.existsSync(), isTrue);
@@ -280,6 +286,7 @@ void downloadRelinkTests() {
         serve([_song('n1')]);
         if (resetFirst) await reset();
         await sync();
+        if (!resetFirst) await sync();
 
         final rows = await downloads();
         expect(rows.keys, ['n1']);
@@ -536,23 +543,180 @@ void downloadRelinkTests() {
     skip: !sqliteAvailable,
   );
 
-  test('only a finished download counts as kept for the late pass', () async {
-    serve([_song('p'), _song('q', title: 'Other')]);
-    await sync();
-    await download('p');
-    final dao = database.libraryDao;
+  // A download's file is never deleted, and a download never moves, because
+  // one run did not see its song. p has a copy c on a compilation.
+  final p = _song('p', mbid: 'm');
+  final c = _song('c', album: 'comp', mbid: 'm');
+  final rest = [
+    _song('q', title: 'Other'),
+    // Keeps the large-deletion guard out of the way.
+    for (var i = 0; i < 60; i++) _song('f$i', album: 'fill', title: 'F$i'),
+  ];
 
-    final without = await dao.retainOrRemoveServerSongs(
-      await dao.getSongsByIds(['q']),
-    );
-    final kept = await dao.retainOrRemoveServerSongs(
-      await dao.getSongsByIds(['p']),
-    );
+  // getAlbum decides: the album list carries no songs.
+  void serveHeaders(List<Song> songs) {
+    serve(songs);
+    api.fastPathPages[0] = [
+      for (final album in api.fastPathPages[0]!)
+        album.copyWith(songs: const <Song>[]),
+    ];
+  }
 
-    expect(without.keptDownloadCount, 0);
-    expect(kept.keptDownloadCount, 1);
-    expect(kept.retainedUnavailableIds, isEmpty);
-  }, skip: !sqliteAvailable);
+  void heal() {
+    api.albumErrors.clear();
+    api.bulkSongPages.clear();
+    api.fastPathErrors.clear();
+  }
+
+  final bad = <String, (bool, void Function())>{
+    'no reset, p omitted': (false, () => serveHeaders([c, ...rest])),
+    'reset, album timeout': (
+      true,
+      () => api.albumErrors['album'] = TimeoutException('t'),
+    ),
+    'reset, short album': (
+      true,
+      () => api.albumDetails['album'] = api.albumDetails['album']!.copyWith(
+        songs: [rest.first],
+      ),
+    ),
+    'reset, short album listing p': (
+      true,
+      () => api.albumDetails['album'] = api.albumDetails['album']!.copyWith(
+        songCount: 3,
+      ),
+    ),
+    'reset, index lists p': (
+      true,
+      () {
+        api.albumErrors['album'] = TimeoutException('t');
+        api.bulkSongPages[0] = [p, c, ...rest];
+      },
+    ),
+    'reset, artist pages omit the album': (
+      true,
+      () {
+        api.fastPathErrors[0] = const SubsonicNotFoundException(message: 'no');
+        api.artistDetails['artist'] = api.artists.single.copyWith(
+          albums: [
+            for (final album in api.albumDetails.values)
+              if (album.id != 'album') album,
+          ],
+        );
+      },
+    ),
+  };
+
+  for (final MapEntry(key: name, value: (resetFirst, broken)) in bad.entries) {
+    for (final (copyDownloaded, liked, times) in [
+      (true, false, 1),
+      (false, false, 1),
+      (false, true, 1),
+      (true, false, 2),
+      (false, false, 2),
+    ]) {
+      // Two omissions without a reset are a removal, as on dev (below).
+      if (!resetFirst && times == 2) continue;
+      test('$name, $times time(s), copy downloaded=$copyDownloaded, '
+          'liked=$liked: the downloads stay', () async {
+        final original = p.copyWith(starred: liked ? DateTime.utc(2026) : null);
+        serveHeaders([original, c, ...rest]);
+        await sync();
+        final files = {'p': await download('p')};
+        if (copyDownloaded) files['c'] = await download('c');
+        final kept = {for (final e in files.entries) e.key: e.value.path};
+        if (resetFirst) await reset();
+
+        Future<void> expectUntouched() async {
+          expect(await downloads(), kept);
+          expect(files.values.every((file) => file.existsSync()), isTrue);
+          expect(await aliases(), isEmpty);
+        }
+
+        for (var i = 0; i < times; i++) {
+          broken();
+          await sync();
+          await expectUntouched();
+          heal();
+        }
+        serveHeaders([original, c, ...rest]);
+        await sync();
+
+        await expectUntouched();
+        final row = (await database.libraryDao.getSongById('p'))!;
+        expect(row.isProvisional, isFalse);
+        expect(row.serverDeletedAt, isNull);
+      }, skip: !sqliteAvailable);
+    }
+  }
+
+  for (final resetFirst in [false, true]) {
+    for (final copyDownloaded in [true, false]) {
+      test('p gone for good, reset=$resetFirst, copy '
+          'downloaded=$copyDownloaded: no file is deleted', () async {
+        serve([p, c, ...rest]);
+        await sync();
+        final files = [await download('p')];
+        if (copyDownloaded) files.add(await download('c'));
+        serve([c, ...rest]);
+        if (resetFirst) await reset();
+        for (var i = 0; i < 3; i++) {
+          await sync();
+        }
+
+        expect(files.every((file) => file.existsSync()), isTrue);
+        // Only a copy without its own file takes the download.
+        expect(
+          (await downloads()).keys,
+          unorderedEquals(copyDownloaded ? ['p', 'c'] : ['c']),
+        );
+      }, skip: !sqliteAvailable);
+    }
+  }
+
+  // Dev parity: the second omission is a removal, and the copy takes over a
+  // download it does not have itself. The file stays.
+  for (final copyDownloaded in [true, false]) {
+    test('no reset, p omitted twice, copy downloaded=$copyDownloaded: no file '
+        'is deleted', () async {
+      serve([p, c, ...rest]);
+      await sync();
+      final files = [await download('p')];
+      if (copyDownloaded) files.add(await download('c'));
+      serve([c, ...rest]);
+      await sync();
+      await sync();
+      serve([p, c, ...rest]);
+      await sync();
+
+      expect(files.every((file) => file.existsSync()), isTrue);
+      expect(
+        (await downloads()).keys,
+        unorderedEquals(copyDownloaded ? ['p', 'c'] : ['c']),
+      );
+    }, skip: !sqliteAvailable);
+  }
+
+  for (final (name, albumName, newDownloaded) in [
+    ('same album name', 'Name album', false),
+    ('same album name, new id downloaded', 'Name album', true),
+    ('renamed album', 'Renamed', false),
+  ]) {
+    test('new song and album ids after a reset, $name: linked at the first '
+        'sync', () async {
+      serve([p]);
+      await sync();
+      final old = await download('p');
+      final own = newDownloaded ? await download('n1') : null;
+      serve([_song('n1', album: 'a2', albumName: albumName, mbid: 'm')]);
+      await reset();
+      await sync();
+
+      expect(await songIds(), ['n1']);
+      expect(await downloads(), {'n1': (own ?? old).path});
+      expect((own ?? old).existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+  }
 
   test('signing out still removes a downloaded song', () async {
     serve([_song('p')]);
