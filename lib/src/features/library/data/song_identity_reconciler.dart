@@ -187,14 +187,20 @@ class SongIdentityReconciler {
         (song.duration ?? 0) >= _minSingleCopySeconds;
   }
 
+  /// [mayBeLive] tells whether an old song may still be on the server. A merge
+  /// of two songs that both own a finished download deletes one of the two
+  /// files, so it waits while that holds (#1887). An external copy is not asked
+  /// about and always merges.
   Future<SongIdentityReconciliationSession> startSession({
     List<SongsTableData>? provisionalSongs,
     bool allowSingleCopy = false,
+    bool Function(SongsTableData old, SongsTableData canonical)? mayBeLive,
   }) async {
     final provisional =
         provisionalSongs ?? await _identityDao.getProvisionalSongs();
     return SongIdentityReconciliationSession._(
       this,
+      mayBeLive,
       _ProvisionalIdentityIndex(
         this,
         provisional,
@@ -248,10 +254,11 @@ class SongIdentityReconciler {
 /// ambiguous for every claimant regardless of page arrival order, instead of
 /// silently honoring whichever row streamed first.
 class SongIdentityReconciliationSession {
-  new _(this._reconciler, this._index);
+  new _(this._reconciler, this._mayBeLive, this._index);
 
   final SongIdentityReconciler _reconciler;
   final _ProvisionalIdentityIndex _index;
+  final bool Function(SongsTableData, SongsTableData)? _mayBeLive;
   final List<SongIdentityAlias> _aliases = <SongIdentityAlias>[];
   final List<SongIdentityAmbiguous> _ambiguousCases = <SongIdentityAmbiguous>[];
   final List<_ClaimDecision> _claims = <_ClaimDecision>[];
@@ -346,6 +353,15 @@ class SongIdentityReconciliationSession {
       await _reconciler._identityDao.markCanonical(canonicalSong.id);
     } else {
       final oldSongId = decision.provisional.id;
+      // Left as an unmatched row: no review entry, nothing counted.
+      if (!decision.provisional.isExternal &&
+          (_mayBeLive?.call(decision.provisional, canonicalSong) ?? false) &&
+          await _reconciler._identityDao.bothDownloaded(
+            oldSongId,
+            canonicalSong.id,
+          )) {
+        return;
+      }
       final wasActive = _reconciler.readActiveSongId?.call() == oldSongId;
       await _reconciler.onBeforeRemap?.call(<String, String>{
         oldSongId: canonicalSong.id,

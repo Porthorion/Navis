@@ -206,6 +206,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Two downloaded copies of the same recording both keep their file after the library is rebuilt.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A song you drag to a new place in a server playlist now stays there, instead of jumping back until your server has answered.',
         type: ChangelogEntryType.fix,
       ),

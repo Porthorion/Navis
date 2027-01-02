@@ -919,6 +919,63 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    // #1887 keeps two downloads apart while the old song may be live, but not
+    // for an external copy.
+    for (final (tier, mbid, duration) in [
+      ('MBID', 'd1e0a99e-1894-457b-ba6a-985eeef4d0c4', 242),
+      ('single-copy', null, 239),
+      ('opened album', 'd1e0a99e-1894-457b-ba6a-985eeef4d0c4', 242),
+    ]) {
+      test('a downloaded external copy still merges ($tier)', () async {
+        final directory = await Directory.systemTemp.createTemp('navis-ext-');
+        addTearDown(() => directory.delete(recursive: true));
+        await insert(library());
+        await insert(
+          remote(album: 'Set Fire to the Rain')
+              .copyWith(recordingMbid: Value(mbid), duration: Value(duration)),
+        );
+        for (final id in ['ext-deezer-song-8086130', 'lib']) {
+          final file = File('${directory.path}/$id.audio')
+            ..writeAsBytesSync(<int>[1, 2, 3]);
+          await database.cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: id,
+              filePath: file.path,
+              fileSize: 3,
+              format: 'mp3',
+              lastAccessedAt: DateTime.utc(2026),
+              cacheType: CacheType.permanent,
+              downloadStatus: DownloadStatus.complete,
+            ),
+          );
+        }
+
+        if (tier == 'opened album') {
+          // Library downloads would be kept apart.
+          final songs = await database.select(database.songsTable).get();
+          final session = await SongIdentityReconciler(database.songIdentityDao)
+              .startSession(
+                provisionalSongs: [
+                  for (final song in songs)
+                    if (song.id != 'lib') song,
+                ],
+                mayBeLive: (_, _) => true,
+              );
+          await session.reconcile([
+            for (final song in songs)
+              if (song.id == 'lib') song,
+          ]);
+          await session.finalize();
+        } else {
+          expect(await refreshAndRelink(<String>['ext-deezer-song-8086130']), {
+            'ext-deezer-song-8086130': 'lib',
+          });
+        }
+        final cached = await database.select(database.cachedTracksTable).get();
+        expect(cached.map((row) => row.songId), ['lib']);
+      }, skip: !sqliteAvailable);
+    }
+
     test('the playing remote copy keeps its cache file', () async {
       final directory = await Directory.systemTemp.createTemp('navis-relink-');
       addTearDown(() => directory.delete(recursive: true));
