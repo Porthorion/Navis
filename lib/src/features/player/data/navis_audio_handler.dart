@@ -634,6 +634,9 @@ class NavisAudioHandler extends BaseAudioHandler
   /// moves the index one song at a time, during a removal and after an insert.
   Timer? _reorderStepsTimer;
 
+  /// A repair's removal is running: the anchor holds whatever row is reported.
+  bool _rowSwapInFlight = false;
+
   _SeekPreview? _seekPreview;
   Timer? _seekPreviewExpiry;
 

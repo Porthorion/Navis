@@ -3078,6 +3078,37 @@ void main() {
         });
       }
 
+      test('the repair of a left offset stream never names another song '
+          '(#1851)', () async {
+        final (handler, player) = await setup(mobile: true);
+        // A row behind the next song for the stale index to name.
+        await handler.addQueueItem(handler.queue.value.first);
+        await settleQueue(handler);
+        await clockTo47(player);
+        final loads = player.sourceLoads;
+        player.finishCurrentTrack(endPosition: const Duration(seconds: 47));
+        await until(() => player.sourceLoads > loads);
+        await drain(handler);
+        expect(current(player).positionOffset, const Duration(seconds: 47));
+        final gate = Completer<void>();
+        player
+          ..insertGate = gate
+          ..insertEntered = Completer<void>();
+        await handler.skipToNext();
+        await player.insertEntered!.future;
+        final named = <String?>[];
+        final items = handler.mediaItem.listen((item) => named.add(item?.id));
+        addTearDown(items.cancel);
+        player.staleIndexOnRemove = true;
+        gate.complete();
+        await drain(handler);
+        expect(
+          (player.sequence[1] as UriAudioSource).positionOffset,
+          Duration.zero,
+        );
+        expect(named.toSet(), {'song-2'});
+      });
+
       test('a user skip does not reopen the departed song (mobile)', () async {
         final (handler, player) = await setup(mobile: true);
         await clockTo47(player);

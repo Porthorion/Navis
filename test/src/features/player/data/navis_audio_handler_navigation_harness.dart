@@ -1280,6 +1280,15 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     await pumpEventQueue(times: 5);
   }
 
+  /// just_audio lists the shorter sequence before the index follows.
+  bool staleIndexOnRemove = false;
+
+  /// For the next [removeAudioSourceAt]: the indices the player reports while
+  /// it runs, each at [removalReportPosition], in place of the usual one
+  /// (#1851).
+  List<int>? removalReports;
+  Duration removalReportPosition = Duration.zero;
+
   int rangeRemovals = 0;
   Completer<void>? removeGate;
   Completer<void>? removeEntered;
@@ -1295,7 +1304,26 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     }
     final before = playbackEvent;
     queuedSources.removeAt(index);
-    if (this.index != null && index < this.index!) this.index = this.index! - 1;
+    if (removalReports case final reports?) {
+      removalReports = null;
+      for (final reported in reports) {
+        this.index = reported;
+        simulatedPosition = removalReportPosition;
+        indexEvents.add(reported);
+        playbackEvents.add(playbackEvent);
+        await pumpEventQueue(times: 3);
+      }
+      return;
+    }
+    if (staleIndexOnRemove && this.index != null && index < this.index!) {
+      indexEvents.add(this.index);
+      await pumpEventQueue(times: 3);
+      this.index = this.index! - 1;
+      indexEvents.add(this.index);
+      await pumpEventQueue(times: 3);
+    } else if (this.index != null && index < this.index!) {
+      this.index = this.index! - 1;
+    }
     if (emitQueueEditDiscontinuity && before.currentIndex == index) {
       simulatedPosition = Duration.zero;
     }

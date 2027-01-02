@@ -252,7 +252,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
   /// Whether the anchor holds although the player may report any row.
   bool get _reorderStepping =>
-      _reorderMetadataAnchor != null && (_reorderStepsTimer?.isActive ?? false);
+      _reorderMetadataAnchor != null &&
+      (_rowSwapInFlight || (_reorderStepsTimer?.isActive ?? false));
 
   /// Holds the anchor whatever row the player reports, until the edit is done
   /// and its last index event had time to arrive. The song itself may have
@@ -267,6 +268,26 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _handleScrobbleSignals();
       }
     });
+  }
+
+  /// A repair's removal returned, so the player's index counts again: a song
+  /// that ended during it reports the very index the anchor held against.
+  void _releaseSwapPin() {
+    // Confirmed during the removal: the player event did the rest.
+    final held = _reorderMetadataAnchor != null;
+    _resolveCurrentQueueMetadata(); // drops a confirmed anchor
+    if (_disposeHandlerStarted ||
+        !held ||
+        _reorderStepping ||
+        // A failed player has not moved on; its index may never follow.
+        _player.processingState == ProcessingState.idle) {
+      return;
+    }
+    _reorderMetadataAnchor = null;
+    final item = _resolveCurrentQueueMetadata().mediaItem;
+    if (!_isLoading && item != null) _setCurrentMediaItem(item);
+    _afterQueueEdit(context: 'offset entry repair settled');
+    _handleScrobbleSignals();
   }
 
   void _clearPendingLogicalQueue() {
