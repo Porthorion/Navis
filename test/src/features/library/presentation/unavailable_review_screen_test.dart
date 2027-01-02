@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor, Value;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1378,16 +1379,27 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Two rows; the lower one is answered, up to the confirm dialog.
-    Future<(NavisDatabase, int)> openDialog(
+    // Two rows; the lower one is asked for its replacement.
+    Future<(NavisDatabase, int)> openPicker(
       WidgetTester tester, {
+      String button = 'Find Match',
       _Handler? handler,
       AppNoticeController? notices,
+      _HeldSearch? search,
     }) async {
-      final (database, serverId) = await _seedServer();
+      final (database, serverId) = await _seedServer(interceptor: search);
       for (final (id, title) in [('a', 'Alpha'), ('b', 'Beta')]) {
         await _song(database, id, title, tombstoned: true, liked: true);
-        await _review(database, serverId, id, title);
+        await database.librarySyncDao.recordRecoveryReview(
+          serverId: serverId,
+          entityType: 'song',
+          oldId: id,
+          savedTitle: title,
+          reason: 'missingFromCatalog',
+          candidateJson: id == 'b' && button != 'Find Match'
+              ? '{"candidateIds":["b-new"]}'
+              : null,
+        );
       }
       await _song(database, 'b-new', 'Beta');
       await _pumpScreen(
@@ -1397,9 +1409,24 @@ void main() {
         handler: handler,
         notices: notices,
       );
-      await press(tester, 'Find Match');
-      await press(tester, 'Beta');
+      search?.gate = Completer<void>();
+      await press(tester, button);
       return (database, serverId);
+    }
+
+    // The lower row is answered, up to the confirm dialog.
+    Future<(NavisDatabase, int)> openDialog(
+      WidgetTester tester, {
+      _Handler? handler,
+      AppNoticeController? notices,
+    }) async {
+      final opened = await openPicker(
+        tester,
+        handler: handler,
+        notices: notices,
+      );
+      await press(tester, 'Beta');
+      return opened;
     }
 
     // A sync closes the upper row, which rebuilds the answered one away.
@@ -1413,6 +1440,54 @@ void main() {
       database.markTablesUpdated([database.libraryRecoveryReviewTable]);
       await tester.pumpAndSettle();
       expect(find.text('Alpha'), findsNothing);
+    }
+
+    for (final button in ['Find Match', 'Possible Replacements']) {
+      testWidgets('a $button choice survives a rebuilt row', (tester) async {
+        final (database, _) = await openPicker(tester, button: button);
+        await dropUpperRow(tester, database);
+        await press(tester, 'Beta');
+        await press(tester, 'Relink');
+        expect(await relinked(database), ['b-new']);
+        await _tearDown(tester);
+      });
+    }
+
+    testWidgets('a row rebuilt during the search still gets its picker', (
+      tester,
+    ) async {
+      final search = _HeldSearch();
+      final (database, _) = await openPicker(tester, search: search);
+      await dropUpperRow(tester, database);
+      search.gate!.complete();
+      await tester.pumpAndSettle();
+      await press(tester, 'Beta');
+      await press(tester, 'Relink');
+      expect(await relinked(database), ['b-new']);
+      await _tearDown(tester);
+    });
+
+    for (final gone in ['server', 'sign-in', 'database', 'page']) {
+      testWidgets('no dialog when the $gone changed under the picker', (
+        tester,
+      ) async {
+        final (database, serverId) = await openPicker(tester);
+        final other = gone == 'database' ? createTestDatabase() : database;
+        if (other != database) addTearDown(other.close);
+        await _pumpScreen(
+          tester,
+          other,
+          gone == 'server' ? serverId + 1 : serverId,
+          signedOut: gone == 'sign-in',
+          // Another widget around the screen: a new page takes its place.
+          paneColumn: gone == 'page' ? 800 : null,
+        );
+        await press(tester, 'Beta');
+        expect(find.text('Relink'), findsNothing);
+        expect(await relinked(database), isEmpty);
+        expect(await relinked(other), isEmpty);
+        await _tearDown(tester);
+      });
     }
 
     testWidgets('the running player is told the new id', (tester) async {
@@ -1520,55 +1595,63 @@ void main() {
       );
     }
 
-    testWidgets('the playing song keeps its cache file', (tester) async {
-      final directory = Directory.systemTemp.createTempSync('relink-');
-      addTearDown(() => directory.deleteSync(recursive: true));
-      const paths = MethodChannel('plugins.flutter.io/path_provider');
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        paths,
-        (_) async => directory.path,
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    for (final playing in ['b', 'b-new']) {
+      testWidgets('the playing $playing keeps its cache file', (tester) async {
+        final directory = Directory.systemTemp.createTempSync('relink-');
+        addTearDown(() => directory.deleteSync(recursive: true));
+        const paths = MethodChannel('plugins.flutter.io/path_provider');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           paths,
-          null,
-        ),
-      );
-      final handler = _Handler(playing: 'b');
-      final (database, _) = await openDialog(tester, handler: handler);
-      final rolling = Directory('${directory.path}/audio/rolling')
-        ..createSync(recursive: true);
-      final old = File('${rolling.path}/old.audio')..writeAsBytesSync([1]);
-      final replacement = File('${rolling.path}/new.audio')
-        ..writeAsBytesSync([1, 2]);
-      for (final (id, file, type) in [
-        ('b', old, CacheType.rolling),
-        ('b-new', replacement, CacheType.permanent),
-      ]) {
-        await database.cacheDao.upsertCachedTrack(
-          CachedTracksTableCompanion.insert(
-            songId: id,
-            filePath: file.path,
-            fileSize: file.lengthSync(),
-            format: 'mp3',
-            lastAccessedAt: DateTime(2026),
-            cacheType: type,
-            downloadStatus: DownloadStatus.complete,
+          (_) async => directory.path,
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            paths,
+            null,
           ),
         );
-      }
-      await tester.tap(find.text('Relink'));
-      // The cleanup looks at real files: let each step finish.
-      for (var step = 0; step < 40; step++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      expect(await relinked(database), ['b-new']);
-      expect(old.existsSync(), isTrue);
-      await _tearDown(tester);
-    });
+        final handler = _Handler(playing: playing);
+        final (database, _) = await openDialog(tester, handler: handler);
+        final rolling = Directory('${directory.path}/audio/rolling')
+          ..createSync(recursive: true);
+        final old = File('${rolling.path}/old.audio')..writeAsBytesSync([1]);
+        final replacement = File('${rolling.path}/new.audio')
+          ..writeAsBytesSync([1, 2]);
+        for (final (id, file, type) in [
+          // The rolling copy loses to the download, whichever id it has.
+          ('b', old, playing == 'b' ? CacheType.rolling : CacheType.permanent),
+          (
+            'b-new',
+            replacement,
+            playing == 'b' ? CacheType.permanent : CacheType.rolling,
+          ),
+        ]) {
+          await database.cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: id,
+              filePath: file.path,
+              fileSize: file.lengthSync(),
+              format: 'mp3',
+              lastAccessedAt: DateTime(2026),
+              cacheType: type,
+              downloadStatus: DownloadStatus.complete,
+            ),
+          );
+        }
+        await tester.tap(find.text('Relink'));
+        // The cleanup looks at real files: let each step finish.
+        for (var step = 0; step < 40; step++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(await relinked(database), ['b-new']);
+        expect(old.existsSync(), isTrue);
+        expect(replacement.existsSync(), isTrue);
+        await _tearDown(tester);
+      });
+    }
 
     for (final type in ['album', 'artist']) {
       testWidgets('an $type answer tells the player nothing', (tester) async {
@@ -1609,8 +1692,25 @@ class _Handler extends InertPlaybackHandler {
   }
 }
 
-Future<(NavisDatabase, int)> _seedServer() async {
-  final database = createTestDatabase();
+/// Holds the song search until [gate] completes.
+class _HeldSearch extends QueryInterceptor {
+  Completer<void>? gate;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (statement.contains('song_search_text')) await gate?.future;
+    return await executor.runSelect(statement, args);
+  }
+}
+
+Future<(NavisDatabase, int)> _seedServer({
+  QueryInterceptor? interceptor,
+}) async {
+  final database = createTestDatabase(interceptor: interceptor);
   addTearDown(database.close);
   final serverId = await database
       .into(database.serverConfigTable)

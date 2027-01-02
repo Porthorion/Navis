@@ -457,6 +457,54 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test(
+      'the sweep later removes the file a relink kept for the player',
+      () async {
+        final rolling = Directory(p.join(tempDir.path, 'audio', 'rolling'))
+          ..createSync(recursive: true);
+        final kept = await _writeFile(rolling, 'new.audio', 4);
+        final download = await _writeFile(tempDir, 'old.audio', 4);
+        for (final (id, file, type) in [
+          ('old-song', download, CacheType.permanent),
+          ('new-song', kept, CacheType.rolling),
+        ]) {
+          await _insertSong(database, id);
+          await database.cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: id,
+              filePath: file.path,
+              fileSize: 4,
+              format: 'mp3',
+              lastAccessedAt: DateTime.now(),
+              cacheType: type,
+              downloadStatus: DownloadStatus.complete,
+            ),
+          );
+        }
+
+        await database.songIdentityDao.remapSongIdentity(
+          oldSongId: 'old-song',
+          canonicalSongId: 'new-song',
+          matchReason: 'manualReview',
+          playingSongId: 'new-song',
+        );
+        expect(kept.existsSync(), isTrue);
+
+        kept.setLastModifiedSync(
+          DateTime.now().subtract(const Duration(hours: 3)),
+        );
+        await manager.cleanupOrphanedRollingFiles();
+
+        expect(kept.existsSync(), isFalse);
+        expect(download.existsSync(), isTrue);
+        expect(
+          (await database.cacheDao.getCachedTrack('new-song'))?.filePath,
+          download.path,
+        );
+      },
+      skip: !sqliteAvailable,
+    );
+
     test('cleanup protects recently active orphan audio files', () async {
       final rollingDirectory = Directory(
         p.join(tempDir.path, 'audio', 'rolling'),

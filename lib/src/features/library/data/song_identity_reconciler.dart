@@ -398,7 +398,8 @@ class SongIdentityReconciliationSession {
           )) {
         return;
       }
-      final wasActive = _reconciler.readActiveSongId?.call() == oldSongId;
+      // Read first: [onBeforeRemap] moves the player to the new id.
+      final playingSongId = _reconciler.readActiveSongId?.call();
       await _reconciler.onBeforeRemap?.call(<String, String>{
         oldSongId: canonicalSong.id,
       });
@@ -406,7 +407,7 @@ class SongIdentityReconciliationSession {
         oldSongId: oldSongId,
         canonicalSongId: canonicalSong.id,
         matchReason: decision.reason.name,
-        retainOldCacheFile: wasActive,
+        playingSongId: playingSongId,
         deferredFileDeletions: _reconciler.deferredFileDeletions,
       );
       _aliases.add(remap.alias);

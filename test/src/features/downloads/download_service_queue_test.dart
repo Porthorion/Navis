@@ -9368,7 +9368,7 @@ void main() {
                 oldSongId: 'song-0',
                 canonicalSongId: 'song-1',
                 matchReason: 'recordingMbid',
-                retainOldCacheFile: true,
+                playingSongId: 'song-0',
               );
             }
             return null;
