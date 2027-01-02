@@ -754,3 +754,9 @@ when a new native player is active, or after dispose.
 `concatenatingRemoveRange` in `AudioPlayer.m` compared rows of the old list with `_index` while the same loop lowered it.
 With more than about half of the rows before the playing song removed in one call (the trim of a long queue does that)
 it stopped too early, and another song started. It now compares with the index from before the removal.
+
+### iOS: a song change kept the ended song's position (#1853)
+`AudioPlayer.m` moved `_index` at a song change but left `_updatePosition` at the ended song's last stamp (its seek
+target, say). If the next item had already failed, the idle error event carried that position and recovery resumed
+the new song there. `onComplete` (next song and Repeat All) now stamps 0 before it broadcasts, and the
+`currentItem` observer re-reads the position when AVQueuePlayer skipped an item on its own.

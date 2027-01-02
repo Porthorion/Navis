@@ -1076,6 +1076,13 @@ static UriAudioSource *uriSourceOf(IndexedAudioSource *source) {
     _updateTime = (long long)([[NSDate date] timeIntervalSince1970] * 1000.0);
 }
 
+// Navis (#1853): _index moved on to the next song. It starts at 0; the old stamp is the ended song's, and an
+// error for a song that already failed carries the stamp as it is. Reads nothing from the new item.
+- (void)stampStartOfItem {
+    _updatePosition = 0;
+    _updateTime = (long long)([[NSDate date] timeIntervalSince1970] * 1000.0);
+}
+
 - (void)load:(NSDictionary *)source initialPosition:(CMTime)initialPosition initialIndex:(NSNumber *)initialIndex result:(FlutterResult)result {
     [self noteBoostLoad]; // before the flush
     [self noteEqualizerFlush];
@@ -1242,12 +1249,14 @@ static UriAudioSource *uriSourceOf(IndexedAudioSource *source) {
     } else if (_loopMode == lmLoopAll) {
         [endedSource seek:kCMTimeZero];
         _index = [_order[([_orderInv[_index] intValue] + 1) % _order.count] intValue];
+        [self stampStartOfItem];
         [self broadcastPlaybackEvent];
         _justAdvanced = YES;
     } else if ([_orderInv[_index] intValue] + 1 < [_order count]) {
         [endedSource seek:kCMTimeZero];
         _index = [_order[([_orderInv[_index] intValue] + 1)] intValue];
         [self updateEndAction];
+        [self stampStartOfItem];
         [self broadcastPlaybackEvent];
         _justAdvanced = YES;
     } else {
@@ -1396,6 +1405,7 @@ static UriAudioSource *uriSourceOf(IndexedAudioSource *source) {
                 //NSLog(@"Queue change detected. Adjusting index from %d -> %d", _index, expectedIndex);
                 _index = expectedIndex;
                 [self updateEndAction];
+                [self updatePosition]; // Navis (#1853): the stamp was the old song's
                 [self broadcastPlaybackEvent];
             }
         }

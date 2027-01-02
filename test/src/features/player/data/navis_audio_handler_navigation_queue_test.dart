@@ -295,6 +295,7 @@ void main() {
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
       bool Function()? readCanStream,
       PlaybackTransportTrace? trace,
+      bool? ios,
     }) async {
       final directory = await Directory.systemTemp.createTemp('navis-idle-');
       final created = await createHandler(
@@ -307,6 +308,7 @@ void main() {
         recoveredNetwork: recovered,
         sidecarStreams: remote,
         timeouts: timeouts,
+        iosRuntimeOverride: ios,
       );
       addTearDown(() async {
         await created.$1.disposeHandler();
@@ -821,6 +823,73 @@ void main() {
         ..errorCode = 0;
       player.playbackEvents.add(nativeError(0));
       await pumpEventQueue();
+    }
+
+    Future<void> failWhereItIs(ControllableAudioPlayer player) async {
+      player
+        ..state = ProcessingState.idle
+        ..isPlaying = false
+        ..errorCode = 0;
+      player.playbackEvents.add(player.playbackEvent);
+      await pumpEventQueue(times: 100);
+    }
+
+    // #1853: recovery reloads at the position the player reports. These guard
+    // the handler's half; no Dart test reaches AudioPlayer.m, which stamps 0
+    // where the song changes.
+    test(
+      'iOS: a song that fails at the change of songs recovers from its start',
+      () async {
+        final (handler, player, _) = await setup(
+          reconcile: () async => net(online: true),
+          remote: true,
+          ios: true,
+        );
+        await handler.replaceQueue([
+          'song-0',
+          'song-1',
+        ], expandMatchFlows: false);
+        await handler.seek(const Duration(seconds: 172));
+        player.finishCurrentTrack();
+        await pumpEventQueue();
+        expect(handler.snapshot.currentSongId, 'song-1');
+        final loads = player.sourceLoads;
+        await failWhereItIs(player);
+        await settleQueue(handler);
+        expect(player.sourceLoads, greaterThan(loads));
+        expect(handler.snapshot.currentSongId, 'song-1');
+        expect(player.position, Duration.zero);
+        expect(player.playing, isTrue);
+      },
+    );
+
+    for (final stalled in [true, false]) {
+      test('iOS: a song that fails in the middle recovers where it stopped '
+          '(${stalled ? 'after' : 'without'} buffering)', () async {
+        final (handler, player, _) = await setup(
+          reconcile: () async => net(online: true),
+          remote: true,
+          ios: true,
+        );
+        await handler.replaceQueue([
+          'song-0',
+          'song-1',
+        ], expandMatchFlows: false);
+        player.simulatedPosition = const Duration(seconds: 95);
+        if (stalled) {
+          player
+            ..state = ProcessingState.buffering
+            ..emitPlayerEvent();
+          await pumpEventQueue();
+        }
+        final loads = player.sourceLoads;
+        await failWhereItIs(player);
+        await settleQueue(handler);
+        expect(player.sourceLoads, greaterThan(loads));
+        expect(handler.snapshot.currentSongId, 'song-0');
+        expect(player.position, const Duration(seconds: 95));
+        expect(player.playing, isTrue);
+      });
     }
 
     test('a natural advance clears a pending song recovery', () async {

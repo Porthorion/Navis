@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'When the next song could not be opened, it no longer starts partway through on the second try.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Rating an album on a phone now opens a small window, so the stars no longer run past the edge of the screen.',
         type: ChangelogEntryType.fix,
       ),
