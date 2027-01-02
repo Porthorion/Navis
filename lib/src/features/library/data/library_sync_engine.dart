@@ -4330,6 +4330,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final deferredCacheFiles = <String>[];
     final provisionalSongs = await _database.songIdentityDao
         .getProvisionalSongs();
+    // Albums this generation has not read: their songs may still be live. A
+    // song retained as removed has no album id, so it merges.
+    final unreadAlbumIds = <String>{};
+    bool mayBeLive(SongsTableData old, SongsTableData canonical) =>
+        old.albumId != null &&
+        old.albumId != canonical.albumId &&
+        (unreadAlbumIds.contains(old.albumId) ||
+            metrics.listedSongIds.contains(old.id));
     final identitySession = provisionalSongs.isEmpty
         ? null
         : await SongIdentityReconciler(
@@ -4337,7 +4345,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             onBeforeRemap: onBeforeSongIdentityRemap,
             readActiveSongId: readActiveSongId,
             deferredFileDeletions: deferredCacheFiles,
-          ).startSession(provisionalSongs: provisionalSongs);
+          ).startSession(
+            provisionalSongs: provisionalSongs,
+            mayBeLive: mayBeLive,
+          );
     final analysis = await LibraryCatalogDiffAnalyzer(
       _database,
       readActivePlayback: () =>
@@ -4379,6 +4390,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         throw const SyncCancelledException();
       }
       final beforeCatalog = await _database.libraryDao.getCatalogCounts();
+      unreadAlbumIds.addAll(
+        await _database.librarySyncCandidateDao.getPendingAlbumIds(
+          serverId: serverId,
+          generation: generation,
+        ),
+      );
       // Where a liked or rated album that left went can show in its songs'
       // recording ids. Read before the upserts below: a song that keeps its id
       // moves to its new album there.
@@ -4706,12 +4723,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                 .where((song) => !knownProvisionalIds.contains(song.id))
                 .toList(growable: false);
         if (lateProvisionalSongs.isNotEmpty) {
-          lateIdentitySession = await SongIdentityReconciler(
-            _database.songIdentityDao,
-            onBeforeRemap: onBeforeSongIdentityRemap,
-            readActiveSongId: readActiveSongId,
-            deferredFileDeletions: deferredCacheFiles,
-          ).startSession(provisionalSongs: lateProvisionalSongs);
+          lateIdentitySession =
+              await SongIdentityReconciler(
+                _database.songIdentityDao,
+                onBeforeRemap: onBeforeSongIdentityRemap,
+                readActiveSongId: readActiveSongId,
+                deferredFileDeletions: deferredCacheFiles,
+              ).startSession(
+                provisionalSongs: lateProvisionalSongs,
+                mayBeLive: mayBeLive,
+              );
           await _reconcileSongIdentitySession(
             lateIdentitySession,
             serverId: serverId,
@@ -7456,12 +7477,19 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       return;
     }
     final canonicalSongs = await _database.libraryDao.getSongsByIds(ids);
-    final session = metrics.identitySession ??= await SongIdentityReconciler(
-      _database.songIdentityDao,
-      onBeforeRemap: onBeforeSongIdentityRemap,
-      readActiveSongId: readActiveSongId,
-      deferredFileDeletions: metrics.identityDeletions,
-    ).startSession();
+    final session = metrics.identitySession ??=
+        await SongIdentityReconciler(
+          _database.songIdentityDao,
+          onBeforeRemap: onBeforeSongIdentityRemap,
+          readActiveSongId: readActiveSongId,
+          deferredFileDeletions: metrics.identityDeletions,
+        ).startSession(
+          // One album or playlist does not show that a song of another album
+          // is gone, and a playlist entry may name no album (#1887).
+          mayBeLive: (old, canonical) =>
+              old.serverDeletedAt == null &&
+              (old.albumId == null || old.albumId != canonical.albumId),
+        );
     final before = session.summary;
     await session.reconcile(canonicalSongs);
     // Targeted hydration resolves claims per batch: the album's complete

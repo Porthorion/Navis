@@ -346,6 +346,18 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     return query.get();
   }
 
+  /// Whether both songs own a finished permanent download.
+  Future<bool> bothDownloaded(String first, String second) async {
+    for (final id in [first, second]) {
+      final row = await _cacheRow(id);
+      if (row?.cacheType != CacheType.permanent ||
+          row?.downloadStatus != DownloadStatus.complete) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// External provisional rows among [ids] (remote catalog copies).
   Future<List<SongsTableData>> getExternalProvisionalSongs(
     Iterable<String> ids,
