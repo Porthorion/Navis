@@ -978,6 +978,8 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     errorMessage: errorCode == null ? null : errorText,
   );
 
+  bool get _failed => state == ProcessingState.idle && errorCode != null;
+
   @override
   Stream<PlaybackEvent> get playbackEventStream {
     // Single-subscription, so [listenerCancelGate] really holds the canceller:
@@ -988,6 +990,9 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
       onError: events.addError,
       onDone: events.close,
     );
+    // just_audio's stream is a BehaviorSubject: a new listener gets the last
+    // event, so a failure again.
+    if (_failed) events.add(playbackEvent);
     events.onCancel = () async {
       await source.cancel();
       final gate = listenerCancelGate;
@@ -1741,6 +1746,9 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
       throw StateError('native seek failed');
     }
     await _hangIf('seek');
+    // just_audio's seek repeats the last event, a failure included, before
+    // the platform answers.
+    if (_failed) playbackEvents.add(playbackEvent);
     final gate = seekGate;
     seekGate = null;
     if (gate != null) {

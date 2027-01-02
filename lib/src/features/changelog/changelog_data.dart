@@ -263,6 +263,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
+        'Tapping a song the moment a jump in it fails now tries it again instead of doing nothing.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Signing in right after the app starts no longer skips the first library check.',
         type: ChangelogEntryType.fix,
       ),
