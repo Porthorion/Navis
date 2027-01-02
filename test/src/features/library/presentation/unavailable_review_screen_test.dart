@@ -1378,16 +1378,26 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Two rows; the lower one is answered, up to the confirm dialog.
-    Future<(NavisDatabase, int)> openDialog(
+    // Two rows; the lower one is asked for its replacement.
+    Future<(NavisDatabase, int)> openPicker(
       WidgetTester tester, {
+      String button = 'Find Match',
       _Handler? handler,
       AppNoticeController? notices,
     }) async {
       final (database, serverId) = await _seedServer();
       for (final (id, title) in [('a', 'Alpha'), ('b', 'Beta')]) {
         await _song(database, id, title, tombstoned: true, liked: true);
-        await _review(database, serverId, id, title);
+        await database.librarySyncDao.recordRecoveryReview(
+          serverId: serverId,
+          entityType: 'song',
+          oldId: id,
+          savedTitle: title,
+          reason: 'missingFromCatalog',
+          candidateJson: id == 'b' && button != 'Find Match'
+              ? '{"candidateIds":["b-new"]}'
+              : null,
+        );
       }
       await _song(database, 'b-new', 'Beta');
       await _pumpScreen(
@@ -1397,9 +1407,23 @@ void main() {
         handler: handler,
         notices: notices,
       );
-      await press(tester, 'Find Match');
-      await press(tester, 'Beta');
+      await press(tester, button);
       return (database, serverId);
+    }
+
+    // The lower row is answered, up to the confirm dialog.
+    Future<(NavisDatabase, int)> openDialog(
+      WidgetTester tester, {
+      _Handler? handler,
+      AppNoticeController? notices,
+    }) async {
+      final opened = await openPicker(
+        tester,
+        handler: handler,
+        notices: notices,
+      );
+      await press(tester, 'Beta');
+      return opened;
     }
 
     // A sync closes the upper row, which rebuilds the answered one away.
@@ -1413,6 +1437,40 @@ void main() {
       database.markTablesUpdated([database.libraryRecoveryReviewTable]);
       await tester.pumpAndSettle();
       expect(find.text('Alpha'), findsNothing);
+    }
+
+    for (final button in ['Find Match', 'Possible Replacements']) {
+      testWidgets('a $button choice survives a rebuilt row', (tester) async {
+        final (database, _) = await openPicker(tester, button: button);
+        await dropUpperRow(tester, database);
+        await press(tester, 'Beta');
+        await press(tester, 'Relink');
+        expect(await relinked(database), ['b-new']);
+        await _tearDown(tester);
+      });
+    }
+
+    for (final gone in ['server', 'sign-in', 'database', 'page']) {
+      testWidgets('no dialog when the $gone changed under the picker', (
+        tester,
+      ) async {
+        final (database, serverId) = await openPicker(tester);
+        final other = gone == 'database' ? createTestDatabase() : database;
+        if (other != database) addTearDown(other.close);
+        await _pumpScreen(
+          tester,
+          other,
+          gone == 'server' ? serverId + 1 : serverId,
+          signedOut: gone == 'sign-in',
+          // Another widget around the screen: a new page takes its place.
+          paneColumn: gone == 'page' ? 800 : null,
+        );
+        await press(tester, 'Beta');
+        expect(find.text('Relink'), findsNothing);
+        expect(await relinked(database), isEmpty);
+        expect(await relinked(other), isEmpty);
+        await _tearDown(tester);
+      });
     }
 
     testWidgets('the running player is told the new id', (tester) async {

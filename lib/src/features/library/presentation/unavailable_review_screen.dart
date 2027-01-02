@@ -667,6 +667,13 @@ class _Header {
   }
 }
 
+/// What a choice needs after its row is gone.
+typedef _Origin = ({
+  NavisDatabase database,
+  ProviderContainer container,
+  BuildContext page,
+});
+
 class _ReviewCard extends ConsumerWidget {
   const new({
     required this.entry,
@@ -772,29 +779,29 @@ class _ReviewCard extends ConsumerWidget {
   }
 
   Future<void> _findMatch(BuildContext context, WidgetRef ref) async {
-    final database = ref.read(navisDatabaseProvider);
+    final origin = _origin(context, ref);
+    final (:database, :page, container: _) = origin;
     final title = entry.savedTitle?.trim();
     if (title == null || title.isEmpty) {
       return;
     }
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = AppLocalizations.of(page)!;
     switch (entry.entityType) {
       case 'album':
         final candidates = await database.libraryDao.searchAlbumsLocal(
           title,
           limit: 25,
         );
-        if (!context.mounted) return;
+        if (!page.mounted) return;
         final selected = await _pickFromCandidates<AlbumsTableData>(
-          context,
+          page,
           candidates,
           (album) => album.name,
           (album) => album.artistName ?? '',
         );
-        if (selected != null && context.mounted) {
+        if (selected != null) {
           await _previewAndApply(
-            context,
-            ref,
+            origin,
             newTitle: selected.name,
             newSubtitle: selected.artistName ?? '',
             newId: selected.id,
@@ -805,17 +812,16 @@ class _ReviewCard extends ConsumerWidget {
           title,
           limit: 25,
         );
-        if (!context.mounted) return;
+        if (!page.mounted) return;
         final selected = await _pickFromCandidates<ArtistsTableData>(
-          context,
+          page,
           candidates,
           (artist) => artist.name,
           (artist) => '',
         );
-        if (selected != null && context.mounted) {
+        if (selected != null) {
           await _previewAndApply(
-            context,
-            ref,
+            origin,
             newTitle: selected.name,
             newSubtitle: '',
             newId: selected.id,
@@ -828,26 +834,25 @@ class _ReviewCard extends ConsumerWidget {
           includeProvisional: false,
         );
         if (candidates.isEmpty) {
-          if (context.mounted) {
+          if (page.mounted) {
             showAppNotice(
-              context,
+              page,
               message: l10n.unavailableReviewNoMatchFound,
               level: AppNoticeLevel.info,
             );
           }
           return;
         }
-        if (!context.mounted) return;
+        if (!page.mounted) return;
         final selected = await _pickFromCandidates<SongsTableData>(
-          context,
+          page,
           candidates,
           (song) => song.title,
           (song) => songArtistLine(song.artists, song.artistName) ?? '',
         );
-        if (selected != null && context.mounted) {
+        if (selected != null) {
           await _previewAndApply(
-            context,
-            ref,
+            origin,
             newTitle: selected.title,
             newSubtitle:
                 songArtistLine(selected.artists, selected.artistName) ?? '',
@@ -862,7 +867,8 @@ class _ReviewCard extends ConsumerWidget {
     WidgetRef ref,
     List<String> candidateIds,
   ) async {
-    final database = ref.read(navisDatabaseProvider);
+    final origin = _origin(context, ref);
+    final (:database, :page, container: _) = origin;
     switch (entry.entityType) {
       case 'album':
         final candidates =
@@ -871,17 +877,16 @@ class _ReviewCard extends ConsumerWidget {
                   (album) => album.id != entry.oldId && !album.isProvisional,
                 )
                 .toList(growable: false);
-        if (!context.mounted) return;
+        if (!page.mounted) return;
         final selected = await _pickFromCandidates<AlbumsTableData>(
-          context,
+          page,
           candidates,
           (album) => album.name,
           (album) => album.artistName ?? '',
         );
-        if (selected != null && context.mounted) {
+        if (selected != null) {
           await _previewAndApply(
-            context,
-            ref,
+            origin,
             newTitle: selected.name,
             newSubtitle: selected.artistName ?? '',
             newId: selected.id,
@@ -894,17 +899,16 @@ class _ReviewCard extends ConsumerWidget {
                   (artist) => artist.id != entry.oldId && !artist.isProvisional,
                 )
                 .toList(growable: false);
-        if (!context.mounted) return;
+        if (!page.mounted) return;
         final selected = await _pickFromCandidates<ArtistsTableData>(
-          context,
+          page,
           candidates,
           (artist) => artist.name,
           (artist) => '',
         );
-        if (selected != null && context.mounted) {
+        if (selected != null) {
           await _previewAndApply(
-            context,
-            ref,
+            origin,
             newTitle: selected.name,
             newSubtitle: '',
             newId: selected.id,
@@ -918,17 +922,16 @@ class _ReviewCard extends ConsumerWidget {
                 ))
                 .where((song) => song.id != entry.oldId && !song.isProvisional)
                 .toList(growable: false);
-        if (!context.mounted) return;
+        if (!page.mounted) return;
         final selected = await _pickFromCandidates<SongsTableData>(
-          context,
+          page,
           candidates,
           (song) => song.title,
           (song) => songArtistLine(song.artists, song.artistName) ?? '',
         );
-        if (selected != null && context.mounted) {
+        if (selected != null) {
           await _previewAndApply(
-            context,
-            ref,
+            origin,
             newTitle: selected.title,
             newSubtitle:
                 songArtistLine(selected.artists, selected.artistName) ?? '',
@@ -937,6 +940,16 @@ class _ReviewCard extends ConsumerWidget {
         }
     }
   }
+
+  /// Read before the first wait: a sync can rebuild this row away (it also
+  /// leaves the list once relinked), and then `ref` and `context` are gone.
+  _Origin _origin(BuildContext context, WidgetRef ref) => (
+    database: ref.read(navisDatabaseProvider),
+    container: ProviderScope.containerOf(context, listen: false),
+    page: context
+        .findAncestorStateOfType<_UnavailableReviewScreenState>()!
+        .context,
+  );
 
   Future<bool> _isLiveSong(NavisDatabase database, String id) async {
     final song = await database.libraryDao.getSongById(id);
@@ -986,29 +999,27 @@ class _ReviewCard extends ConsumerWidget {
   /// Shows the old/new preview with the references the remap carries over
   /// and applies only after explicit confirmation.
   Future<void> _previewAndApply(
-    BuildContext context,
-    WidgetRef ref, {
+    _Origin origin, {
     required String newTitle,
     required String newSubtitle,
     required String newId,
   }) async {
-    if (!context.mounted || newId == entry.oldId) {
+    final (:database, :container, :page) = origin;
+    // The page may belong to another server (or to none) by now.
+    bool sameLibrary() =>
+        container.read(serverConfigStateProvider).asData?.value?.id ==
+            entry.serverId &&
+        identical(container.read(navisDatabaseProvider), database);
+    if (!page.mounted || newId == entry.oldId || !sameLibrary()) {
       return;
     }
-    final l10n = AppLocalizations.of(context)!;
-    // Read before the first wait: a sync can rebuild this row away (it also
-    // leaves the list once relinked), and then `ref` and `context` are gone.
-    final database = ref.read(navisDatabaseProvider);
-    final container = ProviderScope.containerOf(context, listen: false);
-    final page = context
-        .findAncestorStateOfType<_UnavailableReviewScreenState>()!
-        .context;
+    final l10n = AppLocalizations.of(page)!;
     final references = await _collectReferences(database, entry);
-    if (!context.mounted) {
+    if (!page.mounted) {
       return;
     }
     final confirmed = await showDialog<bool>(
-      context: context,
+      context: page,
       builder: (dialogContext) => _RelinkPreviewDialog(
         entry: entry,
         newTitle: newTitle,
@@ -1017,10 +1028,7 @@ class _ReviewCard extends ConsumerWidget {
         references: references,
       ),
     );
-    // The page may belong to another server (or to none) by now.
-    if (confirmed != true ||
-        container.read(serverConfigStateProvider).asData?.value?.id !=
-            entry.serverId) {
+    if (confirmed != true || !sameLibrary()) {
       return;
     }
 
