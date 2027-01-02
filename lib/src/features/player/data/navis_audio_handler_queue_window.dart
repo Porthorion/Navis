@@ -286,18 +286,28 @@ extension _NavisQueueWindow on NavisAudioHandler {
     // By source: a row removed before it moves the target's index.
     final target = player.sequence.elementAtOrNull(index);
     final failed = Completer<void>();
+    // The stream replays its last event and the seek repeats it (#1907): a
+    // failure from before this seek is that, until an event without an error.
+    var stale =
+        player.processingState == ProcessingState.idle &&
+        player.playbackEvent.errorCode != null;
     final failures = player.playbackEventStream.listen((event) {
       final code = event.errorCode;
+      if (code == null) stale = false;
       if (code == null ||
           event.processingState != ProcessingState.idle ||
           failed.isCompleted) {
         return;
       }
-      // The song being left can still fail. That only ends the wait, and
-      // the caller loads the target.
+      // The song being left can still fail, and a file can have failed before.
+      // That only ends the wait, and the caller loads the target. A failed
+      // stream is reported: its retry starts from there.
       final at = event.currentIndex;
       if (at == null ||
-          !identical(player.sequence.elementAtOrNull(at), target)) {
+          !identical(player.sequence.elementAtOrNull(at), target) ||
+          stale &&
+              _remoteSourceFailed &&
+              !_isRemoteStreamKind(_currentSourceKind)) {
         failed.complete();
       } else {
         failed.completeError(PlayerException(code, event.errorMessage, index));

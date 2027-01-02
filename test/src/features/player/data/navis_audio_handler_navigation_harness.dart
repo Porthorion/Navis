@@ -978,6 +978,8 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     errorMessage: errorCode == null ? null : errorText,
   );
 
+  bool get _failed => state == ProcessingState.idle && errorCode != null;
+
   @override
   Stream<PlaybackEvent> get playbackEventStream {
     // Single-subscription, so [listenerCancelGate] really holds the canceller:
@@ -988,6 +990,9 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
       onError: events.addError,
       onDone: events.close,
     );
+    // just_audio's stream is a BehaviorSubject: a new listener gets the last
+    // event, so a failure again.
+    if (_failed) events.add(playbackEvent);
     events.onCancel = () async {
       await source.cancel();
       final gate = listenerCancelGate;
@@ -1752,6 +1757,8 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
       if (call != seekCalls) return;
     }
     if (state == ProcessingState.loading) return;
+    // just_audio's seek repeats the last event, a failure included.
+    if (_failed) playbackEvents.add(playbackEvent);
     if (exoEndedSeek && state == ProcessingState.completed && index != null) {
       // ExoPlayer reports the new window while still STATE_ENDED, then
       // leaves ENDED (#374; a2-r4b transport trace seq 525 and 529).
