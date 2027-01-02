@@ -2977,6 +2977,35 @@ void main() {
       expectShown('song-3', 3);
     });
 
+    test('a song that ends while a late-index removal runs gives way to the '
+        'next, written once (#1898)', () async {
+      final scrobbles = NoopScrobbleService();
+      await setUpDesktop(scrobbles: scrobbles);
+      final gate = await holdSwapBehindSong2();
+      final named = <String?>[];
+      final items = handler.mediaItem.listen((item) => named.add(item?.id));
+      addTearDown(items.cancel);
+      final removal = Completer<void>();
+      player
+        ..indexFollowsLate = true
+        ..removeGate = removal
+        ..removeEntered = Completer<void>();
+      gate.complete();
+      await player.removeEntered!.future;
+      await pumpEventQueue();
+      player.finishCurrentTrack();
+      await pumpEventQueue();
+      removal.complete();
+      await pumpEventQueue();
+      await settleQueue(handler);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final history = await database.select(database.playHistoryTable).get();
+      expect(named.toSet(), {'song-2', 'song-3'});
+      expect(history.map((row) => row.songId), ['song-2', 'song-3']);
+      expect(scrobbles.nowPlaying, ['song-2', 'song-3']);
+      expectShown('song-3', 3);
+    });
+
     test('a player that fails during the swap keeps its song and its recovery '
         '(#1851)', () async {
       final answer = Completer<void>();
@@ -3350,6 +3379,7 @@ void main() {
       Set<String> plain = const {},
       Set<String> bridged = const {},
       Set<String>? hungLoadSongs,
+      ScrobbleService? scrobbles,
     }) async {
       sidecar = BridgeSidecar();
       final previous = desktopRefetchGuard;
@@ -3363,6 +3393,7 @@ void main() {
         sidecar: sidecar,
         startIndex: startIndex,
         timeouts: timeouts ?? NavisPlaybackTimeouts(remoteLoad: remoteLoad),
+        scrobbleService: scrobbles,
         hungLoadSongs: hungLoadSongs,
         wrapResolver: (base) => probe = SwapProbeResolver(base)
           ..bridge.addAll(bridged)
@@ -3646,6 +3677,31 @@ void main() {
         expect(warmEnd(id)['outcome'], 'complete');
         sidecar.bytes = 0;
       }
+    });
+
+    test('Back onto a song whose swap runs inside the jump, with an index that '
+        'follows late, names and writes no other song (#1898)', () async {
+      final scrobbles = NoopScrobbleService();
+      await setUpCold(startIndex: 3, scrobbles: scrobbles);
+      final named = <String?>[];
+      final items = handler.mediaItem.listen((item) => named.add(item?.id));
+      addTearDown(items.cancel);
+      player.indexFollowsLate = true;
+      final navigation = handler.skipToPrevious();
+      await onSidecar('song-2');
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      await idle(500);
+      expect(warmEnd('song-2')['outcome'], 'complete');
+      expect(isFile(2), isTrue);
+      final history = await database.select(database.playHistoryTable).get();
+      expect(named, isNot(contains('song-4')));
+      expect(history.map((row) => row.songId), isNot(contains('song-4')));
+      expect(scrobbles.nowPlaying, isNot(contains('song-4')));
+      expect(handler.mediaItem.value?.id, 'song-2');
+      expect(handler.snapshot.currentSongId, 'song-2');
+      expect(player.index, 2);
     });
 
     test('the sidecar ends without a pending swap but with a file on disk: '
