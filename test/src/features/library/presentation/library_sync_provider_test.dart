@@ -480,22 +480,24 @@ void main() {
       addTearDown(container.dispose);
       container.listen(librarySyncControllerProvider, (_, _) {});
       final controller = container.read(librarySyncControllerProvider.notifier);
-      // Song details come in batches: the check succeeds after the last one.
-      for (var i = 0; i < 10 && await upgrade.needsReset(); i++) {
-        // Stale, and the weekly verification not due: a plain check.
-        await database.librarySyncDao.writeState(
-          LibrarySyncStateTableCompanion(
-            serverId: Value(server.id!),
-            nextAutomaticCheckAt: Value(DateTime.utc(2000)),
-            lastCheckedAt: Value(DateTime.utc(2000)),
-            lastCatalogSyncedAt: Value(DateTime.utc(2000)),
-            lastAuditAt: Value(DateTime.now()),
-            nextEligibleAt: const Value(null),
-          ),
-        );
-        await controller.syncIfStale();
-        await controller.waitForActiveCatalogSync();
-      }
+      // Stale, and the weekly verification not due: a plain check.
+      await database.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: Value(server.id!),
+          nextAutomaticCheckAt: Value(DateTime.utc(2000)),
+          lastCheckedAt: Value(DateTime.utc(2000)),
+          lastCatalogSyncedAt: Value(DateTime.utc(2000)),
+          lastAuditAt: Value(DateTime.now()),
+        ),
+      );
+      await controller.syncIfStale();
+      await controller.waitForActiveCatalogSync();
+      await pumpEventQueue();
+      // One check: the albums are in, song details still to come.
+      expect(
+        container.read(librarySyncControllerProvider).status,
+        LibrarySyncStatus.deferred,
+      );
       expect(await confirmed(), 200);
       // No commit: nothing raised the generation.
       expect(
@@ -524,15 +526,15 @@ void main() {
     }, skip: !sqliteAvailable);
 
     for (final (name, version, refilled, status, cleared) in [
-      ('a finished one', epoch, true, LibrarySyncStatus.succeeded, true),
+      ('a succeeded one', epoch, true, LibrarySyncStatus.succeeded, true),
+      ('a deferred one', epoch, true, LibrarySyncStatus.deferred, true),
+      ('a partial one', epoch, true, LibrarySyncStatus.partial, true),
+      ('a failed one', epoch, true, LibrarySyncStatus.failed, true),
+      ('a cancelled one', epoch, true, LibrarySyncStatus.cancelled, true),
+      ('a thrown one', epoch, true, null, true),
       ('an update due', 1003, true, LibrarySyncStatus.succeeded, false),
-      // The erase came after the check had succeeded.
+      // The erase came after the check.
       ('erased since', epoch, false, LibrarySyncStatus.succeeded, false),
-      ('cancelled', epoch, true, LibrarySyncStatus.cancelled, false),
-      ('deferred', epoch, true, LibrarySyncStatus.deferred, false),
-      ('partial', epoch, true, LibrarySyncStatus.partial, false),
-      ('a held one', epoch, true, LibrarySyncStatus.succeeded, false),
-      ('a collecting one', epoch, true, LibrarySyncStatus.succeeded, false),
     ]) {
       test('the marker after $name', () async {
         final database = createTestDatabase();
@@ -554,25 +556,28 @@ void main() {
               );
         }
         final container = _container(
-          StubLibrarySyncEngine.returning(
-            LibrarySyncState(
+          StubLibrarySyncEngine((request, {onProgress}) async {
+            if (status == null) throw Exception('check failed');
+            return LibrarySyncState(
               status: status,
               stage: LibrarySyncStage.completed,
-              planKind: LibrarySyncPlanKind.deltaReconcile,
-              candidateStatus: switch (name) {
-                'a held one' => 'awaitingDeletionConfirmation',
-                'a collecting one' => 'collecting',
-                _ => null,
-              },
-            ),
-          ),
+            );
+          }),
           database: database,
           server: server,
           extra: [overEpoch],
         );
         addTearDown(container.dispose);
         container.listen(librarySyncControllerProvider, (_, _) {});
-        await container.read(librarySyncControllerProvider.notifier).syncNow();
+        final check = container
+            .read(librarySyncControllerProvider.notifier)
+            .syncNow();
+        if (status == null) {
+          await expectLater(check, throwsException);
+        } else {
+          await check;
+        }
+        await pumpEventQueue();
         expect(await versions.getVersion(id: marker), cleared ? isNull : epoch);
       }, skip: !sqliteAvailable);
     }

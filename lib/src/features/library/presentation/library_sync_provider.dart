@@ -1984,15 +1984,24 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         : 0;
     return await _joinOrQueueCatalogSync(
       priority: priority,
-      start: () => _runSyncOnce(
-        priority: priority,
-        force: force,
-        tolerateUnavailableEngine: tolerateUnavailableEngine,
-        forceFull: forceFull,
-        allowMeteredBroadOverride: allowMeteredBroadOverride,
-        repairOrigin: repairOrigin,
-        confirmation: confirmation,
-      ),
+      start: () {
+        final session = _sessionGeneration;
+        return _runSyncOnce(
+          priority: priority,
+          force: force,
+          tolerateUnavailableEngine: tolerateUnavailableEngine,
+          forceFull: forceFull,
+          allowMeteredBroadOverride: allowMeteredBroadOverride,
+          repairOrigin: repairOrigin,
+          confirmation: confirmation,
+        ).whenComplete(() {
+          // However an ordinary check ends, also by throwing. Not awaited:
+          // the step rechecks what it needs in one transaction.
+          if (!forceFull && ref.mounted && session == _sessionGeneration) {
+            unawaited(_endCutOffReset());
+          }
+        });
+      },
     );
   }
 
@@ -2278,14 +2287,6 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       );
       if (!ref.mounted) return result;
     }
-    if (!forceFull &&
-        result.status == LibrarySyncStatus.succeeded &&
-        // Not held, still collecting, or waiting for song details.
-        result.candidateStatus == null &&
-        (result.pendingHydrationCount ?? 0) == 0) {
-      await _endCutOffReset(result.planKind);
-      if (!ref.mounted) return result;
-    }
     if (result.status == LibrarySyncStatus.succeeded &&
         result.startedAt != null) {
       final aliases = await ref
@@ -2474,31 +2475,34 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     }
   }
 
-  /// An ordinary check that brought albums back ends a cut-off reset: the next
-  /// start shows no rebuild page, which would approve a held deletion by itself,
-  /// and Settings > Sync asks (#1854). An update still due keeps its marker.
-  Future<void> _endCutOffReset(LibrarySyncPlanKind? plan) async {
-    if (plan != LibrarySyncPlanKind.deltaReconcile &&
-        plan != LibrarySyncPlanKind.catalogSnapshot) {
-      return;
-    }
-    final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
-    final database = ref.read(navisDatabaseProvider);
-    final versions = database.cacheSystemStateDao;
-    const marker = CacheSystemStateDao.renewalStartedId;
-    if (serverId == null || await versions.getVersion(id: marker) == null) {
-      return;
-    }
-    final epoch = await ref.read(libraryCacheEpochProvider.future);
-    if (!ref.mounted || epoch == null) return;
-    await database.transaction(() async {
-      // An erase leaves no confirmed album: one made since this run succeeded
-      // keeps its marker.
-      if (await versions.getVersion() == epoch &&
-          await database.libraryDao.hasConfirmedAlbum(serverId: serverId)) {
-        await versions.clearVersion(id: marker);
+  /// An ordinary check ends a cut-off reset once the library holds an album:
+  /// it runs only where no rebuild page holds the app. The next start then
+  /// shows none, which would approve a held deletion by itself, and Settings >
+  /// Sync asks (#1854). An update still due keeps its marker. A process killed
+  /// during that first check keeps it too (accepted).
+  Future<void> _endCutOffReset() async {
+    // Never in place of the run's own result or error.
+    try {
+      final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
+      final database = ref.read(navisDatabaseProvider);
+      final versions = database.cacheSystemStateDao;
+      const marker = CacheSystemStateDao.renewalStartedId;
+      if (serverId == null || await versions.getVersion(id: marker) == null) {
+        return;
       }
-    });
+      final epoch = await ref.read(libraryCacheEpochProvider.future);
+      if (!ref.mounted || epoch == null) return;
+      await database.transaction(() async {
+        // An erase leaves no confirmed album: one made since this run ended
+        // keeps its marker.
+        if (await versions.getVersion() == epoch &&
+            await database.libraryDao.hasConfirmedAlbum(serverId: serverId)) {
+          await versions.clearVersion(id: marker);
+        }
+      });
+    } on Object catch (error) {
+      AppLogger.warning('Ending a cut-off reset failed: ${error.runtimeType}.');
+    }
   }
 
   Future<LibrarySyncState> _executeSync({
