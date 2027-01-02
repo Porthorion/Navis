@@ -136,6 +136,7 @@ class _Rig {
 
   late NavisAudioHandler handler;
   late NavisDatabase database;
+  final scrobbles = NoopScrobbleService();
   late bool _crossfade;
   late Directory directory;
   late HttpServer server;
@@ -221,6 +222,7 @@ class _Rig {
       createLibraryDao: (database) =>
           _LibraryDao(database, () async => await onLookup?.call()),
       deckFactory: _deck,
+      scrobbleService: scrobbles,
       crossfadeDeckFactory: _deck,
       seed: (database) async {
         if (saved != null) return;
@@ -547,6 +549,42 @@ void main() {
     });
     return done.future;
   }
+
+  run('a jump while the song left becomes its file names no other song '
+      '(#1898)', () async {
+    await rig.database.cacheDao.removeCachedTrack('song-0');
+    if (rig.file(0).existsSync()) rig.file(0).deleteSync();
+    await rig.handler.replaceQueue(rig.songs);
+    expect(
+      await rig.until(() => rig.file(0).existsSync() && rig.heard.isNotEmpty),
+      isTrue,
+    );
+    expect(rig.kind, 'directStream');
+    await rig.rest();
+    final named = <String?>[];
+    final items = rig.handler.mediaItem.listen((item) => named.add(item?.id));
+    addTearDown(items.cancel);
+
+    await rig.handler.playFromIndex(3);
+    await rig.expectPlays('song-3');
+
+    final history = await rig.database
+        .select(rig.database.playHistoryTable)
+        .get();
+    expect(
+      (
+        history.map((row) => row.songId).toList()..sort(),
+        rig.scrobbles.nowPlaying,
+        named.toSet(),
+      ).toString(),
+      (
+        ['song-0', 'song-3'],
+        ['song-0', 'song-3'],
+        {'song-0', 'song-3'},
+      ).toString(),
+    );
+    rig.expectQueue();
+  });
 
   final commands = <String, Future<void> Function()>{
     'a tap': () => rig.handler.playFromIndex(1),
