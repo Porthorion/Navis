@@ -366,6 +366,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
         ((album.value?.songs.isNotEmpty ?? false) || _filterQuery.isNotEmpty);
     final searchTooltip = MaterialLocalizations.of(context).searchFieldLabel;
     final windowSize = MediaQuery.sizeOf(context);
+    final portraitPhone =
+        adaptiveContext.isPhoneFormFactor &&
+        MediaQuery.orientationOf(context) == Orientation.portrait;
     // Layout (pane width): the cover-left header row. Platform (desktopMode):
     // DesktopFrame, height bands, row actions.
     final headerRow =
@@ -1806,14 +1809,25 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                                 ),
                                         ),
                                         const SizedBox(width: 4),
-                                        // A dialog, not the expanding stars:
-                                        // those ran past a phone's edge.
+                                        // On a portrait phone the expanding
+                                        // stars run past the edge, so Rate
+                                        // opens a dialog there.
                                         _RatingButton(
                                           rating: albumRating,
-                                          iconOnly: constraints.maxWidth < 360,
-                                          onOpen: () => unawaited(
-                                            _showAlbumRatingDialog(albumRating),
+                                          loading: _isUpdatingRating,
+                                          onChanged: (next) => unawaited(
+                                            _updateAlbumRating(next),
                                           ),
+                                          iconOnly:
+                                              portraitPhone &&
+                                              constraints.maxWidth < 360,
+                                          onOpen: portraitPhone
+                                              ? () => unawaited(
+                                                  _showAlbumRatingDialog(
+                                                    albumRating,
+                                                  ),
+                                                )
+                                              : null,
                                         ),
                                         const Spacer(),
                                         IconButton(
@@ -2429,8 +2443,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
   Future<void> _showAlbumRatingDialog(int? fallback) {
     final albumId = widget.albumId;
     return _showRatingDialog(
-      rating: (ref) =>
-          ref.watch(albumRatingProvider(albumId)).asData?.value ?? fallback,
+      // [fallback] only until the row is read: after that null means cleared.
+      rating: (ref) {
+        final stored = ref.watch(albumRatingProvider(albumId));
+        return stored.hasValue ? stored.value : fallback;
+      },
       save: (next, ref) => setAlbumRating(albumId, next, ref),
     );
   }
