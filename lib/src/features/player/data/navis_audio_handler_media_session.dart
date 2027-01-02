@@ -1543,7 +1543,9 @@ extension _NavisMediaSession on NavisAudioHandler {
         _player.processingState != ProcessingState.loading &&
         !positionIsNextSongs &&
         !clockIsStale &&
-        !_warmMuted;
+        !_warmMuted &&
+        // Under a removal the name may be the song that just ended (#1851).
+        !_rowSwapInFlight;
     if (positionIsHeard &&
         !endedUnmeasured &&
         atScrobbleStart(duration: duration, position: position)) {

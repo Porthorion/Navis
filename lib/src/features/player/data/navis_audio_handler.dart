@@ -532,6 +532,9 @@ class NavisAudioHandler extends BaseAudioHandler
   /// The native index before the edit that set [_reorderMetadataAnchor].
   int? _reorderStaleIndex;
 
+  /// A repair's removal is running: the anchor holds whatever row is reported.
+  bool _rowSwapInFlight = false;
+
   _SeekPreview? _seekPreview;
   Timer? _seekPreviewExpiry;
 

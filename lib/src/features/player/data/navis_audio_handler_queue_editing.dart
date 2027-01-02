@@ -77,6 +77,8 @@ extension _NavisQueueEditing on NavisAudioHandler {
     required String operation,
     // The repair mirrors its twin itself, after the Dart queue is final.
     bool mirrorDeck = true,
+    // Returns once the index event of the insert has arrived (#1898).
+    bool awaitIndex = false,
   }) async {
     // A player that lost the queue (#1774) takes nothing: each song it refuses
     // below would leave the queue as a bad one. Nothing leaves the deferred
@@ -109,9 +111,12 @@ extension _NavisQueueEditing on NavisAudioHandler {
       return _runTimedPlayerOperation(
         generation: _activeLoadGeneration,
         operation: operation,
-        action: () => index >= _queueItems.length
-            ? _player.addAudioSources(sources)
-            : _player.insertAudioSources(index, sources),
+        action: () async {
+          await (index >= _queueItems.length
+              ? _player.addAudioSources(sources)
+              : _player.insertAudioSources(index, sources));
+          if (awaitIndex) await _editIndexArrives();
+        },
         songId: items.first.song.id,
         cancelAfterSuccess: false,
         reloadQueueOnTimeout: true,
@@ -711,6 +716,14 @@ extension _NavisQueueEditing on NavisAudioHandler {
     if (edited) _afterQueueEdit(context: 'offset entry repair');
   }
 
+  /// On desktop an edit returns with its index event sent but still on its way
+  /// through async streams: `currentIndex` is the old one until the next turn
+  /// of the event loop (#1898). The repair reads the index between two edits
+  /// and after them; every other edit holds an anchor instead.
+  Future<void> _editIndexArrives() async {
+    if (_isDesktopRuntime) await Future<void>.delayed(Duration.zero);
+  }
+
   /// Replaces the queue entry [item] with a fresh source; whether it did.
   Future<bool> _repairOffsetEntry(MediaItem item, OperationToken token) async {
     token.checkCancelled();
@@ -786,11 +799,13 @@ extension _NavisQueueEditing on NavisAudioHandler {
     final deckInSync =
         deck != null && deck.sequence.length == _queueItems.length;
     final player = _player;
+    final playing = player.currentIndex;
     final inserted = await _applyMaterialisedInsert(
       prepared,
       at: at + 1,
       operation: 'repair offset entry',
       mirrorDeck: false,
+      awaitIndex: true,
     );
     if (inserted.isEmpty) return false;
     if (!identical(_player, player)) {
@@ -823,12 +838,25 @@ extension _NavisQueueEditing on NavisAudioHandler {
         'target.',
       );
     }
+    // A removal in front of the playing row: the index follows it late (#1851).
+    // Past the old row, the index has followed the insert, maybe with the song
+    // ending on top. At or before it, it is late or went back: not pinned.
+    final pins =
+        playing != null && playing > at && (player.currentIndex ?? 0) > playing;
+    if (pins) {
+      _anchorPlayingRow((row) => _rowAfterMove(row, dropAt, null));
+    }
     final removed = _queueItems.removeAt(dropAt);
-    await _timedQueueEdit(
-      'remove queue item',
-      (player) => player.removeAudioSourceAt(dropAt),
-      songId: removed.id,
-    );
+    _rowSwapInFlight = true;
+    try {
+      await _timedQueueEdit('remove queue item', (player) async {
+        await player.removeAudioSourceAt(dropAt);
+        await _editIndexArrives();
+      }, songId: removed.id);
+    } finally {
+      _rowSwapInFlight = false;
+    }
+    if (pins) _releaseSwapPin(); // another edit's pin stays
     if (deckInSync && !becameCurrent) {
       final mirrored = await _mirrorInsertOnDeck(
         deck,
