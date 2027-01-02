@@ -844,7 +844,8 @@ void downloadRelinkTests() {
       );
       api.albumDetails['album'] = a;
       api.fastPathPages[0] = [
-        for (final x in api.fastPathPages[0]!) x.id == 'album' ? a : x,
+        for (final x in api.fastPathPages[0]!)
+          if (x.id == 'album') a else x,
       ];
       api.starredContent = StarredContent(albums: [a]);
       final listed = [...api.fastPathPages[0]!];
